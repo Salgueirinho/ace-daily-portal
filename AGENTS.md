@@ -15,7 +15,9 @@ bun run check                   # typecheck + bun test; run this after any parse
 bun run typecheck               # bunx tsc --noEmit (covers src and tests)
 
 bun run src/scripts/test-mcp.ts # MCP smoke test; server must already be running
-bun run doctor                  # read-only: paths, install, bridge, logs, auth, server
+bun run doctor                  # read-only: paths, install, bridge, logs, auth, server, startup
+bun run release:check v0.7.0    # tag/version/CHANGELOG consistency (CI runs this on a tag)
+bun run release:notes v0.7.0    # the CHANGELOG section used as the release body
 bun run cli install             # install/update the in-game app
 bun run cli uninstall --yes     # remove the app folder + marker (keeps the loader)
 bun run cli startup on|off      # launch-at-login entry (Startup shortcut / LaunchAgent / autostart)
@@ -40,6 +42,7 @@ bun run build:kspkg             # Track B stub; needs the game + vendor tools
 - `src/server/http.ts` is GET-only retry/backoff (429/5xx); never retry register/withdraw POSTs.
 - `src/server/notifications.ts` computes transition events (registration just opened, server appeared, 10-minute warning); `desktop-notify.ts` sends toasts via PowerShell/osascript/notify-send. `index.ts` refreshes them every 15 s; the bridge snapshot carries `notifications.events` for the in-game toasts.
 - `src/server/mcp.ts` creates one `McpServer` + transport per MCP session; tools are registered in `createMcpServer()`.
+- `.github/workflows/release.yml` runs on `v*` tags: `bun run check`, `release:check`, the exe, the app-loader zip, `SHA256SUMS.txt`, then `gh release create` with the CHANGELOG section as notes. `src/scripts/release.ts` implements the checks; `CHANGELOG.md` is the release body and the version-drift guard.
 - `src/ui/app/portal.js` + `portal.css` are shared by browser and game. `src/ui/ingame/dailyportal.js` is the loader adapter (F7 launcher, file bridge). Don't fork the shared portal for in-game fixes.
 - In-game pages have no network access. Data flows via `src/server/bridge.ts`: server writes `bridge.json` into the app folder; game writes requests to `ui_storage.uistorage` under `dailyportal.outbox`. `/ingame/` previews this in a browser and posts to `/dev/outbox`.
 
@@ -48,6 +51,7 @@ bun run build:kspkg             # Track B stub; needs the game + vendor tools
 - **Adding/renaming a UI file touches three places**: `src/server/assets.ts` (`WEB_FILES`/`APP_FILES`), `src/ui/ingame/app.json`, and the `SOURCES` map in `src/scripts/build-app-loader.ts`. Miss one and the exe/install silently omits or 404s it.
 - Port `41920` comes from `src/server/config.ts`; `ACE_DAILY_PORTAL_PORT` overrides it everywhere (`server`, `main`, `doctor`, `test-mcp`, CORS), but `.claude/launch.json` still names 41920.
 - `src/ui/ingame/app.json` `version` is what the installer reports — it must match `package.json`, and `tests/manifest.test.ts` enforces that plus the `assets.ts`/`SOURCES` registration.
+- **A version bump is three places**: `package.json`, `src/ui/ingame/app.json`, and a new `## [x.y.z]` section in `CHANGELOG.md`; `tests/release.test.ts` and the release workflow refuse a tag without all three.
 - In-game UI must stay Gameface-safe (see the header of `portal.js` and `CSS_PITFALLS` in `build-app-loader.ts`): flexbox only, no grid/`gap`/`text-transform`/`:disabled`/`overflow: auto` scrolling/`Intl`; function expressions, no classes, no `this`.
 - Source edits to `src/ui` do not reach the game until you run `bun run build:app-loader --install` (or `bun run start`). In-game logs: search `[DailyPortal]` in `Saved Games\ACE\Logs`.
 - Mutating HTTP routes reject non-allowlisted `Origin`s (`ALLOWED_ORIGINS` in `index.ts`); requests without `Origin` (CLI, MCP, bridge) pass.

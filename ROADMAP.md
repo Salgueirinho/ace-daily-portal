@@ -100,7 +100,7 @@ inside AC EVO through the ACE UI App Loader.
 | Native main-menu `.kspkg` injection (Track B) | 🚧 stub |
 | MCP `build_kspkg` | 🚧 stub |
 | Uninstall/repair command | ✅ uninstall; install is idempotent repair |
-| Auto-update + release workflow | ⚠️ in-app update check; no published releases yet |
+| Auto-update + release workflow | ✅ tag → exe + app-loader zip + SHA256SUMS; `/api/update` |
 | Tray icon + launch at login (Windows; plist/autostart elsewhere) | ✅ |
 | Proton/Linux save-path auto-detection | ✅ |
 | Clipboard join outside Windows | ✅ pbcopy / wl-copy / xclip / xsel |
@@ -110,9 +110,10 @@ inside AC EVO through the ACE UI App Loader.
 | Feature | State |
 |---|---|
 | Typecheck (`bun run typecheck`) | ✅ |
-| Parser/bridge/auth/manifest/results/startup/update tests (`bun test`) | ✅ 13 suites |
+| Parser/bridge/auth/manifest/results/startup/update/release tests (`bun test`) | ✅ 14 suites |
 | CI on push/PR | ✅ GitHub Actions |
 | Manifest/version drift guard | ✅ `tests/manifest.test.ts` |
+| Release workflow + changelog/version guard | ✅ `release.yml`, `release:check` |
 | Lint/formatter | ❌ |
 | Fixture coverage for login-only markup | ⚠️ synthetic only |
 
@@ -158,13 +159,16 @@ inside AC EVO through the ACE UI App Loader.
   - [x] Windows tray icon (open portal, check for updates, quit) with a silent fallback.
   - [x] `startup on|off` / `--startup`: Startup-folder shortcut, LaunchAgent, autostart entry.
   - [x] Update check against GitHub releases: footer badge, companion line, tray toast, `/api/update`.
-  - [ ] Published releases (and checksums/changelog) are still Phase 3 release engineering.
+  - [x] Published releases: the tag workflow ships the exe, the app-loader zip and checksums.
 - [ ] **Join improvements** — investigate joining without leaving a session; otherwise make the "leave first" flow clearer.
 
 ### Phase 3 — Platform decisions
 
 - [ ] **Track B: finish or officially drop it.** Finishing removes the App Loader dependency but inherits breakage on every game UI patch; Track A already covers menus. Decide explicitly.
-- [ ] **Release engineering** — GitHub Actions producing the exe, checksums, changelog, pinned loader versions.
+- [x] **Release engineering** — GitHub Actions producing the exe, checksums, changelog, pinned loader versions.
+  - [x] `release.yml`: tag → check → cross-compiled exe + app-loader zip + `SHA256SUMS.txt` → GitHub release.
+  - [x] `CHANGELOG.md` is the release body; `release:check` blocks version/tag/notes drift.
+  - [ ] Loader checksum pinning is still blocked upstream (releases publish no hashes); only structure is checked.
 - [ ] **MCP expansion** — prompts, richer resources, dry-run mutations.
 - [ ] **Diagnostics bundle** — one-click zip of sanitized logs/config for bug reports.
 - [ ] **Localization** — only with demand; Gameface rules out `Intl`.
@@ -177,8 +181,8 @@ inside AC EVO through the ACE UI App Loader.
 2. Proton/cross-platform paths (done).
 3. Race notifications (done).
 4. Results/history/standings (done).
-5. Companion UX — tray, startup, update prompt (done; the update prompt needs published releases).
-6. Release workflow, so the exe and update check have something to point at.
+5. Companion UX — tray, startup, update prompt (done).
+6. Release workflow (done — tag `v*` publishes the exe and feeds the update prompt).
 7. Richer race data and discovery (search/pins/presets).
 
 ## Open decisions
@@ -186,7 +190,7 @@ inside AC EVO through the ACE UI App Loader.
 - **Track B** — does removing the App Loader dependency justify patch-by-patch maintenance?
 - **Windows-only** — is Linux/Proton a supported target or a best-effort path?
 - **Results scope** — done: own history + full field per race + season standings; a driver profile page is still open.
-- **Update feed** — the check reads this repository's GitHub releases; nothing is published yet, so it stays silent until the Phase 3 workflow ships tags.
+- **Update feed** — the check reads this repository's `releases/latest`; the tag workflow creates that release, so the prompt starts working with the first pushed tag.
 - **Session expiry** — can acevo.gg's cookie lifetime be read reliably, or stay reactive?
 
 ## Non-goals

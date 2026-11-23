@@ -173,6 +173,28 @@ bun run cli mcp                         # Print MCP endpoint info
 
 ---
 
+## Releasing
+
+Releases are cut from tags; `.github/workflows/release.yml` does the rest.
+
+1. Bump `package.json` and `src/ui/ingame/app.json` together (the manifest test enforces this).
+2. Add a `## [x.y.z] - YYYY-MM-DD` section to `CHANGELOG.md`; it becomes the release body.
+3. Check it: `bun run release:check v0.8.0` (and preview the notes with `bun run release:notes v0.8.0`).
+4. Tag and push: `git tag v0.8.0 && git push origin v0.8.0`.
+
+The workflow runs the full check, cross-compiles `DailyPortal.exe`, packages the in-game app as
+`ACEUIAppLoader-dailyportal.zip` (its contents merge into `Saved Games\ACE`, exactly like the
+loader's own releases), writes `SHA256SUMS.txt` and publishes the release with the changelog
+section as its notes. Verify a download with
+`Get-FileHash .\DailyPortal.exe -Algorithm SHA256` (or `sha256sum`).
+
+A published release is also what makes the update prompt appear: `/api/update` reads this
+repository's newest release. The check refuses a tag that disagrees with `package.json` or has
+no changelog section, and a re-run of the workflow replaces the assets and notes rather than
+failing on the existing release.
+
+---
+
 ## MCP Server
 
 The companion server exposes an **MCP server** at:

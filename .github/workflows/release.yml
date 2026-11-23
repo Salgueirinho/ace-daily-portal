@@ -1,0 +1,65 @@
+name: Release
+
+# Tags only: `git tag v0.7.0 && git push origin v0.7.0` publishes an exe with checksums and
+# the CHANGELOG section as the release body. The update check reads the newest release, so a
+# version bump must land (with a changelog section) before the tag exists.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install
+        run: bun install --frozen-lockfile
+      - name: Check
+        run: bun run check
+      - name: Verify version, tag and changelog
+        env:
+          TAG: ${{ github.ref_name }}
+        run: bun run release:check "$TAG"
+      - name: Build
+        run: |
+          bun run build:exe
+          bun run build:app-loader
+      - name: Package and checksum
+        run: |
+          set -euo pipefail
+          cp dist/DailyPortal.exe DailyPortal.exe
+          # Archive contents (mods/, Video/) so players merge it into Saved Games\ACE.
+          (cd dist/ACEUIAppLoader && zip -qr "$GITHUB_WORKSPACE/ACEUIAppLoader-dailyportal.zip" .)
+          sha256sum DailyPortal.exe ACEUIAppLoader-dailyportal.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Release notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: bun run release:notes "$TAG" > RELEASE_NOTES.md
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          assets="DailyPortal.exe ACEUIAppLoader-dailyportal.zip SHA256SUMS.txt"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            # A re-run after a partial upload refreshes the assets and notes.
+            gh release upload "$TAG" $assets --clobber
+            gh release edit "$TAG" --title "ACE Daily Portal $TAG" --notes-file RELEASE_NOTES.md --latest
+          else
+            gh release create "$TAG" $assets --title "ACE Daily Portal $TAG" --notes-file RELEASE_NOTES.md --latest
+          fi
