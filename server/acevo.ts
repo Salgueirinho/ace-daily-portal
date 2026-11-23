@@ -1,0 +1,491 @@
+import { parse } from "node-html-parser";
+import type { DailyRace, AuthSession } from "./types.ts";
+
+const ACEVO_BASE = "https://acevo.gg";
+
+/** No session: what anybody sees on acevo.gg. */
+export const ANONYMOUS: AuthSession = { authenticated: false };
+
+function getHeaders(session: AuthSession): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept:
+      "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+    "User-Agent":
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+  };
+  if (session.cookies) {
+    headers.Cookie = session.cookies;
+  }
+  return headers;
+}
+
+async function fetchHtml(
+  path: string,
+  session: AuthSession,
+  extraHeaders?: Record<string, string>
+): Promise<{ ok: boolean; html: string; url: string; headers: Headers }> {
+  const url = `${ACEVO_BASE}${path}`;
+  const headers = { ...getHeaders(session), ...extraHeaders };
+  const res = await fetch(url, { headers });
+  const html = await res.text();
+  return { ok: res.ok, html, url: res.url, headers: res.headers };
+}
+
+/**
+ * Signed-out acevo.gg pages carry a "Login" button posting to /users/auth/steam; a page
+ * fetched with valid session cookies does not.
+ */
+export function isSignedInHtml(html: string): boolean {
+  return !/href="\/users\/auth\/steam"/i.test(html);
+}
+
+export class SessionExpiredError extends Error {
+  constructor() {
+    super("Your acevo.gg sign-in has expired. Sign in again.");
+    this.name = "SessionExpiredError";
+  }
+}
+
+// Event pages are read by the race list, the register form and register/withdraw in
+// quick succession; a short cache turns three identical fetches into one. Signed-in and
+// anonymous pages differ (registration state), so the session is part of the key.
+const EVENT_PAGE_TTL_MS = 20_000;
+const eventPageCache = new Map<string, { at: number; html: Promise<string> }>();
+
+function fetchEventPage(session: AuthSession, eventId: string): Promise<string> {
+  const key = `${session.cookies ? "user" : "anon"}:${eventId}`;
+  const hit = eventPageCache.get(key);
+  if (hit && Date.now() - hit.at < EVENT_PAGE_TTL_MS) return hit.html;
+  const html = fetchHtml(`/events/${eventId}`, session).then((res) => {
+    if (!res.ok) throw new Error(`acevo.gg answered ${res.url} with an error`);
+    return res.html;
+  });
+  eventPageCache.set(key, { at: Date.now(), html });
+  html.catch(() => eventPageCache.delete(key));
+  return html;
+}
+
+/** Forget cached event pages after a change (register/withdraw) or a new sign-in. */
+export function invalidateEventPages(eventId?: string): void {
+  if (!eventId) {
+    eventPageCache.clear();
+    return;
+  }
+  eventPageCache.delete(`user:${eventId}`);
+  eventPageCache.delete(`anon:${eventId}`);
+}
+
+/** Check cookies against acevo.gg before keeping them. */
+export async function checkSession(
+  cookies: string
+): Promise<{ signedIn: boolean; eventCount?: number; error?: string }> {
+  try {
+    const { ok, html } = await fetchHtml("/daily-races", { authenticated: true, cookies });
+    if (!ok) return { signedIn: false, error: "acevo.gg did not answer normally; try again in a moment." };
+    if (!isSignedInHtml(html)) return { signedIn: false, error: "acevo.gg says these cookies are not signed in." };
+    return { signedIn: true, eventCount: parseEventCards(html).length };
+  } catch (err) {
+    return { signedIn: false, error: `Could not reach acevo.gg: ${err instanceof Error ? err.message : String(err)}` };
+  }
+}
+
+function extractCsrfToken(html: string): string | null {
+  const match = html.match(/<meta name="csrf-token" content="([^"]+)"/);
+  if (match) return match[1];
+  const formMatch = html.match(/<input[^>]*name="authenticity_token"[^>]*value="([^"]+)"/);
+  return formMatch?.[1] ?? null;
+}
+
+// --------------------------------------------------------------- daily races
+//
+// /daily-races lists one card per event (series): name, class, track, picture. The races
+// themselves, with their driver counts, are on each event's page: one table row per race
+// with its start time, a status class and a "registrations" badge (shown only when at
+// least one driver has joined). Both pages are public; signed in, the rows also say which
+// races the player is registered for.
+
+interface EventMeta {
+  eventId: string;
+  series: string;
+  description: string;
+  carClass: string;
+  track: string;
+  trackLayout: string;
+  conditions: string;
+  thumbnail: string;
+}
+
+function splitTrack(text: string): [string, string] {
+  const clean = text.replace(/\s+/g, " ").trim();
+  const at = clean.lastIndexOf(" - ");
+  return at > 0 ? [clean.slice(0, at), clean.slice(at + 3)] : [clean, ""];
+}
+
+function cardField(card: ReturnType<typeof parse>, label: string): string {
+  for (const dt of card.querySelectorAll("dt")) {
+    if (dt.text.trim().toLowerCase() === label.toLowerCase()) {
+      return (dt.nextElementSibling?.text ?? "").replace(/\s+/g, " ").trim();
+    }
+  }
+  return "";
+}
+
+function parseEventCards(html: string): EventMeta[] {
+  const root = parse(html);
+  const events: EventMeta[] = [];
+  for (const card of root.querySelectorAll(".event-card")) {
+    const link = card.querySelector("h3.display-200 a") || card.querySelector("a[href^='/events/']");
+    const eventId = link?.getAttribute("href")?.match(/\/events\/(\d+)/)?.[1] ?? "";
+    if (!eventId || events.some((e) => e.eventId === eventId)) continue;
+
+    const [track, trackLayout] = splitTrack(cardField(card, "Track"));
+    const style = card.querySelector(".card-image-expanded")?.getAttribute("style") ?? "";
+    const picture = style.match(/url\('([^']+)'\)/)?.[1] ?? card.querySelector(".championship-logo img")?.getAttribute("src") ?? "";
+    const notes = card.querySelector(".event-notes");
+    notes?.querySelectorAll(".sr-only, .visually-hidden").forEach((el) => el.remove());
+
+    events.push({
+      eventId,
+      series: link?.text.replace(/\s+/g, " ").trim() ?? "",
+      description: notes?.text.replace(/\s+/g, " ").trim() ?? "",
+      carClass: cardField(card, "Class"),
+      track,
+      trackLayout,
+      conditions: cardField(card, "Conditions"),
+      thumbnail: picture,
+    });
+  }
+  return events;
+}
+
+/** acevo.gg race-status classes -> our status. */
+function mapStatus(statusClass: string, startMs: number, now: number): DailyRace["status"] | "drop" {
+  if (/user_registered/.test(statusClass)) return "registered";
+  if (/race_complete|results_published|cancelled/.test(statusClass)) return "drop";
+  if (/registration_available/.test(statusClass)) return "open";
+  if (/window_not_yet_open/.test(statusClass)) return "scheduled";
+  if (/window_closed|in_progress|started/.test(statusClass)) return startMs <= now ? "in_progress" : "closed";
+  return startMs <= now ? "in_progress" : "closed";
+}
+
+export function parseEventRaces(html: string, meta: EventMeta, now = Date.now()): DailyRace[] {
+  const root = parse(html);
+  const duration = Number(html.match(/(\d+)\s*min\+?\s*to complete/i)?.[1] ?? 0);
+  const window = html.match(/opens\s+(\d+)\s+hours?\s+and\s+closes\s+(\d+)\s+(second|minute)s?\s+before/i);
+  const opensBeforeMs = window ? Number(window[1]) * 3_600_000 : 0;
+  const closesBeforeMs = window ? Number(window[2]) * (window[3].toLowerCase() === "minute" ? 60_000 : 1_000) : 0;
+
+  const races: DailyRace[] = [];
+  for (const row of root.querySelectorAll("tr[id^='race']")) {
+    const raceId = row.getAttribute("id")?.match(/race(\d+)/)?.[1];
+    const startTime = row.querySelector("time")?.getAttribute("datetime");
+    if (!raceId || !startTime) continue;
+    const startMs = Date.parse(startTime);
+
+    const statusClass = row.querySelector(".race-status")?.getAttribute("class") ?? "";
+    const status = mapStatus(statusClass, startMs, now);
+    if (status === "drop") continue;
+
+    const badge = row.querySelector(".registrations-badge")?.text.replace(/[^\d]/g, "");
+    const [rowTrack, rowLayout] = splitTrack(row.querySelector(".track-name")?.text ?? "");
+
+    races.push({
+      id: `acevo-${meta.eventId}-${raceId}`,
+      series: meta.series,
+      car: "",
+      description: meta.description,
+      carClass: meta.carClass,
+      track: rowTrack || meta.track,
+      trackLayout: rowTrack ? rowLayout : meta.trackLayout,
+      conditions: meta.conditions,
+      startTime: new Date(startMs).toISOString(),
+      registrationOpens: opensBeforeMs ? new Date(startMs - opensBeforeMs).toISOString() : "",
+      registrationCloses: closesBeforeMs ? new Date(startMs - closesBeforeMs).toISOString() : "",
+      durationMinutes: duration,
+      splits: 0,
+      registeredSplit: null,
+      gridRatingMin: 0,
+      gridRatingMax: 0,
+      registeredCount: badge ? Number(badge) : 0,
+      maxEntries: 0,
+      status,
+      serverAddress: null,
+      thumbnail: meta.thumbnail,
+      acevoEventId: meta.eventId,
+      acevoRaceId: raceId,
+    });
+  }
+  return races;
+}
+
+/**
+ * Every upcoming daily race, with driver counts. Works without a session; with one, the
+ * races the player is registered for say so.
+ */
+export async function fetchDailyRaces(
+  session: AuthSession | null
+): Promise<{ success: boolean; races?: DailyRace[]; error?: string; expired?: boolean }> {
+  const who = session?.authenticated && session.cookies ? session : ANONYMOUS;
+  try {
+    const { ok, html } = await fetchHtml("/daily-races", who);
+    if (!ok) {
+      return { success: false, error: "acevo.gg did not answer normally" };
+    }
+    if (who !== ANONYMOUS && !isSignedInHtml(html)) {
+      return { success: false, error: new SessionExpiredError().message, expired: true };
+    }
+
+    const events = parseEventCards(html);
+    const pages = await Promise.all(
+      events.map((meta) =>
+        fetchEventPage(who, meta.eventId)
+          .then((page) => parseEventRaces(page, meta))
+          .catch(() => [] as DailyRace[])
+      )
+    );
+    const races = pages.flat().sort((a, b) => a.startTime.localeCompare(b.startTime));
+    return { success: true, races };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export interface CarOption {
+  id: string;
+  name: string;
+}
+
+export interface RegistrationFormDetails {
+  fields: Record<string, string>;
+  cars: CarOption[];
+  selectedCarId: string;
+}
+
+function extractRegisterFormDetails(html: string): RegistrationFormDetails | null {
+  const root = parse(html);
+  const form = root.querySelector("form[action='/user_championships']");
+  if (!form) return null;
+
+  const fields: Record<string, string> = {};
+  const cars: CarOption[] = [];
+  let selectedCarId = "";
+
+  const inputs = form.querySelectorAll("input");
+  for (const input of inputs) {
+    const name = input.getAttribute("name");
+    if (!name) continue;
+    const type = input.getAttribute("type")?.toLowerCase();
+    if (type === "checkbox" || type === "radio") {
+      if (input.getAttribute("checked") !== undefined) {
+        fields[name] = input.getAttribute("value") ?? "on";
+      }
+      continue;
+    }
+    if (type === "submit") continue;
+    fields[name] = input.getAttribute("value") ?? "";
+  }
+
+  const selects = form.querySelectorAll("select");
+  for (const select of selects) {
+    const name = select.getAttribute("name");
+    if (!name) continue;
+
+    if (name === "user_championship[car_id]") {
+      for (const option of select.querySelectorAll("option")) {
+        const value = option.getAttribute("value");
+        if (!value) continue;
+        cars.push({ id: value, name: option.text.trim() });
+        if (option.getAttribute("selected") !== undefined) {
+          selectedCarId = value;
+        }
+      }
+      if (!selectedCarId && cars.length > 0) {
+        selectedCarId = cars[0].id;
+      }
+    }
+
+    const selected = select.querySelector("option[selected]");
+    fields[name] = selected?.getAttribute("value") ?? select.querySelector("option")?.getAttribute("value") ?? "";
+  }
+
+  if (root.querySelector("input#behavioral_disclaimer")) {
+    fields.behavioral_disclaimer = "true";
+  }
+
+  return { fields, cars, selectedCarId };
+}
+
+export async function discoverRaceEndpoints(
+  session: AuthSession,
+  eventId: string,
+  raceId: string
+): Promise<{
+  registerFormUrl?: string;
+  registerUrl?: string;
+  userChampionshipUrl?: string;
+  withdrawUrl?: string;
+  registered?: boolean;
+  formDetails?: RegistrationFormDetails;
+  error?: string;
+}> {
+  if (!session.authenticated || !session.cookies) {
+    return { error: "Not authenticated" };
+  }
+
+  try {
+    const html = await fetchEventPage(session, eventId);
+    const root = parse(html);
+
+    const row = root.querySelector(`#race${raceId}`);
+    if (!row) return { error: "Race row not found" };
+
+    const statusEl = row.querySelector(".race-status");
+    const statusClass = statusEl?.getAttribute("class") ?? "";
+    const registered = statusClass.includes("user_registered");
+
+    let registerFormUrl: string | undefined;
+    let userChampionshipUrl: string | undefined;
+
+    if (registered) {
+      const infoLink = row.querySelector("a.btn[href*='/user_championships/']");
+      userChampionshipUrl = infoLink?.getAttribute("href") ?? undefined;
+    } else {
+      const registerLink = row.querySelector("a[data-remote-offcanvas-url*='/user_championships/new']");
+      registerFormUrl = registerLink?.getAttribute("data-remote-offcanvas-url") ?? undefined;
+    }
+
+    let withdrawUrl: string | undefined;
+    if (userChampionshipUrl) {
+      const modalHtml = await fetchHtml(`${userChampionshipUrl}/confirm_withdrawal`, session, {
+        "X-Requested-With": "XMLHttpRequest",
+      });
+      const modalRoot = parse(modalHtml.html);
+      const withdrawLink = modalRoot.querySelector("a[data-method='delete']");
+      withdrawUrl = withdrawLink?.getAttribute("href") ?? undefined;
+    }
+
+    let formDetails: RegistrationFormDetails | undefined;
+    if (registerFormUrl) {
+      const formRes = await fetchHtml(registerFormUrl, session, {
+        "X-Requested-With": "XMLHttpRequest",
+      });
+      formDetails = extractRegisterFormDetails(formRes.html) ?? undefined;
+    }
+
+    return {
+      registerFormUrl,
+      registerUrl: "/user_championships",
+      userChampionshipUrl,
+      withdrawUrl,
+      registered,
+      formDetails,
+    };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function postForm(
+  session: AuthSession,
+  path: string,
+  fields: Record<string, string>,
+  referer?: string
+): Promise<{ success: boolean; error?: string; status?: number; location?: string | null }> {
+  const headers = getHeaders(session);
+  headers["Content-Type"] = "application/x-www-form-urlencoded";
+  headers.Referer = referer ?? `${ACEVO_BASE}${path}`;
+
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(fields)) {
+    params.append(key, value);
+  }
+
+  const res = await fetch(`${ACEVO_BASE}${path}`, {
+    method: "POST",
+    headers,
+    body: params.toString(),
+    redirect: "manual",
+  });
+
+  return {
+    success: res.status >= 200 && res.status < 400,
+    status: res.status,
+    location: res.headers.get("location"),
+  };
+}
+
+async function deleteResource(
+  session: AuthSession,
+  path: string,
+  referer?: string
+): Promise<{ success: boolean; error?: string; status?: number }> {
+  const getRes = await fetchHtml(path, session);
+  const token = extractCsrfToken(getRes.html);
+  if (!token) return { success: false, error: "Could not extract CSRF token" };
+
+  const headers = getHeaders(session);
+  headers["Content-Type"] = "application/x-www-form-urlencoded";
+  headers.Referer = referer ?? `${ACEVO_BASE}${path}`;
+
+  const res = await fetch(`${ACEVO_BASE}${path}`, {
+    method: "POST",
+    headers,
+    body: new URLSearchParams({ _method: "delete", authenticity_token: token }).toString(),
+    redirect: "manual",
+  });
+
+  return {
+    success: res.status >= 200 && res.status < 400,
+    status: res.status,
+  };
+}
+
+export async function registerForRace(
+  session: AuthSession,
+  eventId: string,
+  raceId: string,
+  carId?: string
+): Promise<{ success: boolean; error?: string }> {
+  const discovery = await discoverRaceEndpoints(session, eventId, raceId);
+  if (discovery.error) return { success: false, error: discovery.error };
+  if (discovery.registered) return { success: false, error: "Already registered" };
+  if (!discovery.registerUrl || !discovery.formDetails) {
+    return { success: false, error: "No registration form found" };
+  }
+
+  const fields = { ...discovery.formDetails.fields };
+  if (carId) {
+    fields["user_championship[car_id]"] = carId;
+  }
+
+  const result = await postForm(session, discovery.registerUrl, fields, `${ACEVO_BASE}${discovery.registerFormUrl}`);
+
+  invalidateEventPages(eventId);
+
+  if (result.status === 302 && result.location?.includes("/user_championships/new")) {
+    return { success: false, error: "Registration failed (form validation or already registered)" };
+  }
+
+  return { success: result.success, error: result.error };
+}
+
+export async function withdrawFromRace(
+  session: AuthSession,
+  eventId: string,
+  raceId: string
+): Promise<{ success: boolean; error?: string }> {
+  const discovery = await discoverRaceEndpoints(session, eventId, raceId);
+  if (discovery.error) return { success: false, error: discovery.error };
+  if (!discovery.registered) return { success: false, error: "Not registered" };
+  if (!discovery.withdrawUrl) return { success: false, error: "No withdrawal endpoint found" };
+
+  const result = await deleteResource(
+    session,
+    discovery.withdrawUrl,
+    `${ACEVO_BASE}${discovery.userChampionshipUrl}`
+  );
+  invalidateEventPages(eventId);
+
+  return { success: result.success, error: result.error };
+}

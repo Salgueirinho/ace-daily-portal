@@ -1,0 +1,286 @@
+import { serve } from "bun";
+import { join, extname } from "node:path";
+import { WEB_FILES } from "./assets.ts";
+import { getAuthStatus, initiateLogin, setCookies, clearSession, parseCookieInput, onSessionChange } from "./auth.ts";
+import {
+  listDailyRaces,
+  getDailyRace,
+  getRegistrationForm,
+  registerForRace,
+  withdrawFromRace,
+  invalidateRaceCache,
+  warmRaceCache,
+} from "./api.ts";
+import { checkSession } from "./acevo.ts";
+import { startSteamLogin, steamLoginState, onSteamLoginChange, cancelSteamLogin } from "./steam-login.ts";
+import { startBridge } from "./bridge.ts";
+import { handleMcpRequest } from "./mcp.ts";
+import type { ApiResponse } from "./types.ts";
+
+const PORT = 41920;
+const HOST = "127.0.0.1";
+const SELF = `http://${HOST}:${PORT}`;
+
+const MIME_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript",
+  ".css": "text/css",
+  ".json": "application/json",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+};
+
+/**
+ * Only the portal's own pages may call this server from a browser. Anything that changes
+ * state (sign-in, register, withdraw) from another origin is refused, so a random website
+ * open in the player's browser cannot act on their acevo.gg account through it. Requests
+ * without an Origin (the CLI, MCP clients, the in-game bridge) are local and allowed.
+ */
+const ALLOWED_ORIGINS = new Set([SELF, `http://localhost:${PORT}`]);
+
+function withCors(headers: Headers, request: Request): Headers {
+  const origin = request.headers.get("origin");
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    headers.set("Access-Control-Allow-Origin", origin);
+    headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    headers.set("Access-Control-Allow-Headers", "Content-Type");
+    headers.set("Vary", "Origin");
+  }
+  return headers;
+}
+
+function originAllowed(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  return !origin || ALLOWED_ORIGINS.has(origin);
+}
+
+function json<T>(data: ApiResponse<T>, status = 200, request: Request): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: withCors(new Headers({ "Content-Type": "application/json", "Cache-Control": "no-store" }), request),
+  });
+}
+
+function notFound(request: Request): Response {
+  return json({ success: false, error: "Not found" }, 404, request);
+}
+
+async function serveStaticFile(path: string, request: Request): Promise<Response | null> {
+  const aliases: Record<string, string> = { "/": "/index.html", "/login": "/login.html", "/ingame": "/ingame/preview.html", "/ingame/": "/ingame/preview.html" };
+  const filePath = WEB_FILES[aliases[path] || path];
+  if (!filePath) return null; // only the files listed in assets.ts are ever served
+
+  const file = Bun.file(filePath);
+  const contentType = MIME_TYPES[extname(aliases[path] || path)] || "application/octet-stream";
+  const headers = withCors(new Headers({ "Content-Type": contentType, "Cache-Control": "no-cache" }), request);
+  return new Response(file, { headers });
+}
+
+/** Sign-in state plus the progress of a one-click Steam sign-in, if one is running. */
+function authStatus() {
+  const signIn = steamLoginState();
+  return { ...getAuthStatus(), signIn: signIn.state === "idle" ? undefined : signIn };
+}
+
+/** Open a URL in the player's default browser (the in-game sign-in button). */
+function openInBrowser(url: string): boolean {
+  try {
+    const cmd =
+      process.platform === "win32"
+        ? ["cmd", "/c", "start", "", url]
+        : process.platform === "darwin"
+        ? ["open", url]
+        : ["xdg-open", url];
+    Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readJson(request: Request): Promise<Record<string, unknown>> {
+  try {
+    const text = await request.text();
+    return text ? JSON.parse(text) : {};
+  } catch {
+    return {};
+  }
+}
+
+async function route(path: string, method: string, request: Request): Promise<Response> {
+  if (method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: withCors(new Headers(), request) });
+  }
+
+  if (method !== "GET" && !originAllowed(request)) {
+    return json({ success: false, error: "Requests from other websites are not allowed" }, 403, request);
+  }
+
+  if (path === "/health" && method === "GET") {
+    return json({ success: true, data: { status: "ok", service: "ace-daily-portal" } }, 200, request);
+  }
+
+  if (path === "/auth/status" && method === "GET") {
+    return json({ success: true, data: authStatus() }, 200, request);
+  }
+
+  if (path === "/auth/steam-login/cancel" && method === "POST") {
+    cancelSteamLogin();
+    return json({ success: true, data: authStatus() }, 200, request);
+  }
+
+  // One-click sign-in: opens a throwaway browser window on acevo.gg's Steam login.
+  if (path === "/auth/steam-login" && method === "POST") {
+    const started = await startSteamLogin();
+    return json(
+      started.ok ? { success: true, data: authStatus() } : { success: false, error: started.error },
+      200,
+      request
+    );
+  }
+
+  if (path === "/auth/login" && method === "GET") {
+    return json({ success: true, data: { ...initiateLogin(), page: `${SELF}/login` } }, 200, request);
+  }
+
+  // Opens the sign-in page on this PC's browser; used by the in-game CONNECT button.
+  if (path === "/auth/open-browser" && method === "POST") {
+    const opened = openInBrowser(`${SELF}/login`);
+    return json(
+      opened
+        ? { success: true, data: { opened: true, url: `${SELF}/login` } }
+        : { success: false, error: `Could not open a browser. Visit ${SELF}/login yourself.` },
+      200,
+      request
+    );
+  }
+
+  // Accepts raw cookies, a "Cookie:" line or a whole "Copy as cURL" command, and only keeps
+  // them once acevo.gg confirms they are signed in.
+  if (path === "/auth/cookies" && method === "POST") {
+    const type = request.headers.get("content-type") || "";
+    const raw = type.includes("application/json") ? String((await readJson(request)).cookies || "") : await request.text();
+    const cookies = parseCookieInput(raw);
+    if (!cookies) return json({ success: false, error: "Paste your acevo.gg cookies first." }, 400, request);
+
+    const check = await checkSession(cookies);
+    if (!check.signedIn) return json({ success: false, error: check.error || "Not signed in" }, 400, request);
+
+    setCookies(cookies);
+    invalidateRaceCache();
+    warmRaceCache();
+    return json({ success: true, data: { authenticated: true, eventCount: check.eventCount } }, 200, request);
+  }
+
+  if (path === "/auth/logout" && method === "POST") {
+    clearSession();
+    invalidateRaceCache();
+    return json({ success: true, data: { authenticated: false } }, 200, request);
+  }
+
+  if (path === "/api/daily-races" && method === "GET") {
+    return json(await listDailyRaces(), 200, request);
+  }
+
+  const raceMatch = path.match(/^\/api\/daily-races\/([^/]+)$/);
+  if (raceMatch && method === "GET") {
+    return json(await getDailyRace(decodeURIComponent(raceMatch[1])), 200, request);
+  }
+
+  const registerFormMatch = path.match(/^\/api\/daily-races\/([^/]+)\/register-form$/);
+  if (registerFormMatch && method === "GET") {
+    return json(await getRegistrationForm(decodeURIComponent(registerFormMatch[1])), 200, request);
+  }
+
+  const registerMatch = path.match(/^\/api\/daily-races\/([^/]+)\/register$/);
+  if (registerMatch && method === "POST") {
+    const body = await readJson(request);
+    const carId = typeof body.carId === "string" ? body.carId : undefined;
+    return json(await registerForRace(decodeURIComponent(registerMatch[1]), carId), 200, request);
+  }
+
+  const withdrawMatch = path.match(/^\/api\/daily-races\/([^/]+)\/withdraw$/);
+  if (withdrawMatch && method === "POST") {
+    return json(await withdrawFromRace(decodeURIComponent(withdrawMatch[1])), 200, request);
+  }
+
+  return notFound(request);
+}
+
+/** Run one request through the HTTP router without a socket (used by the file bridge). */
+async function dispatch(method: string, path: string, body: unknown): Promise<{ status: number; body: unknown }> {
+  const init: RequestInit = { method };
+  if (body !== undefined && method !== "GET") {
+    init.body = typeof body === "string" ? body : JSON.stringify(body);
+    init.headers = { "Content-Type": "application/json" };
+  }
+  const response = await route(path, method, new Request(`${SELF}${path}`, init));
+  const text = await response.text();
+  return { status: response.status, body: text ? JSON.parse(text) : null };
+}
+
+const server = serve({
+  hostname: HOST,
+  port: PORT,
+  async fetch(request) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+
+    if (path === "/mcp") {
+      return handleMcpRequest(request);
+    }
+
+    // Browser preview of the in-game app (/ingame/): it reads the real bridge.json and
+    // posts its outbox here instead of into the game's storage.
+    if (path === "/ingame/bridge.json" && bridge) {
+      const file = Bun.file(join(bridge.appDir, "bridge.json"));
+      if (await file.exists()) {
+        return new Response(file, { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+      }
+    }
+    if (path === "/dev/outbox" && request.method === "POST" && bridge && originAllowed(request)) {
+      const body = await readJson(request);
+      bridge.inject(Array.isArray(body.requests) ? (body.requests as Parameters<typeof bridge.inject>[0]) : []);
+      return json({ success: true }, 200, request);
+    }
+
+    if (path.startsWith("/api/") || path.startsWith("/auth/") || path === "/health") {
+      return await route(path, request.method, request);
+    }
+
+    const staticResponse = await serveStaticFile(path, request);
+    if (staticResponse) return staticResponse;
+
+    return notFound(request);
+  },
+});
+
+const bridge = startBridge({
+  handler: dispatch,
+  snapshot: async () => ({
+    auth: authStatus(),
+    // A longer freshness window here: the heartbeat alone refreshes acevo.gg at most every 2 min.
+    races: await listDailyRaces({ freshMs: 2 * 60_000 }),
+  }),
+});
+warmRaceCache();
+// A sign-in from the browser reaches the game on the next bridge write, not the next heartbeat.
+onSessionChange(() => bridge?.poke());
+onSteamLoginChange((state) => {
+  if (state.state === "done") {
+    invalidateRaceCache();
+    warmRaceCache();
+  }
+  bridge?.poke();
+});
+
+console.log(`ACE Daily Portal companion server running at ${SELF}`);
+console.log(`  Portal:   ${SELF}/            Sign in: ${SELF}/login`);
+console.log(`  Preview:  ${SELF}/ingame/     MCP:     ${SELF}/mcp`);
+console.log(`  API:      /health  /auth/*  /api/daily-races[/:id[/register-form|/register|/withdraw]]`);
+console.log(`  In game:  ${bridge ? "file bridge on" : "file bridge off (app not installed)"}`);
+
+export { server };

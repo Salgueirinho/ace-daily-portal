@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Connect acevo.gg - ACE Daily Portal</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: #0d0e10; color: #eef0f2; font: 15px/1.5 "Segoe UI", Roboto, Arial, sans-serif; display: flex; justify-content: center; }
+    main { width: 100%; max-width: 46rem; padding: 3rem 1.5rem; }
+    .brand { display: flex; align-items: center; gap: .9rem; margin-bottom: 2rem; }
+    .brand i { width: .375rem; height: 2.5rem; border-radius: 2px; background: #e10600; }
+    .brand b { display: block; font-size: 1.5rem; letter-spacing: .12rem; }
+    .brand span { font-size: .7rem; font-weight: 600; letter-spacing: .12rem; color: #8b9099; }
+    h1 { font-size: 1.6rem; margin: 0 0 .25rem; }
+    .lead { color: #a7acb4; margin: 0 0 2rem; }
+    .step { display: flex; gap: 1rem; padding: 1.25rem; margin-bottom: .75rem; border: 1px solid #23272c; border-radius: .6rem; background: #15171a; }
+    .num { flex: none; width: 2rem; height: 2rem; border-radius: 1rem; display: flex; align-items: center; justify-content: center; font-weight: 800; background: #23272c; }
+    .step h2 { margin: .15rem 0 .35rem; font-size: 1.05rem; }
+    .step p, .step li { color: #c6cad0; margin: .25rem 0; }
+    .step ol { margin: .25rem 0; padding-left: 1.2rem; }
+    kbd { font: 600 .8rem Consolas, monospace; padding: .05rem .35rem; border: 1px solid #3a3f47; border-bottom-width: 2px; border-radius: .25rem; background: #1c1f23; }
+    code { font: .85rem Consolas, monospace; color: #f5c86b; }
+    a.btn, button { display: inline-block; padding: .6rem 1.1rem; border: 1px solid transparent; border-radius: .4rem; font: 800 .75rem "Segoe UI", sans-serif; letter-spacing: .08rem; text-decoration: none; cursor: pointer; }
+    .primary { background: #e10600; color: #fff; }
+    .primary:hover { background: #ff2a1f; }
+    .ghost { background: transparent; border-color: #3a3f47; color: #d5d8dc; }
+    .ghost:hover { background: #1f2227; }
+    button:disabled { opacity: .55; cursor: default; }
+    textarea { width: 100%; min-height: 7rem; margin: .5rem 0 .75rem; padding: .75rem; border-radius: .4rem; border: 1px solid #2a2e34; background: #0f1113; color: #eef0f2; font: .8rem Consolas, monospace; resize: vertical; }
+    textarea:focus { outline: none; border-color: #e10600; }
+    .result { display: none; margin-top: 1rem; padding: 1rem 1.25rem; border-radius: .6rem; font-weight: 600; }
+    .result.ok { display: block; border: 1px solid #1d5233; background: #12261a; color: #2fcf6b; }
+    .result.err { display: block; border: 1px solid #5c1f1c; background: #1f1110; color: #ff8a84; }
+    .connected { display: none; }
+    .is-connected .connected { display: block; }
+    .is-connected .steps { display: none; }
+    .note { color: #6b7079; font-size: .8rem; margin-top: 2rem; }
+  </style>
+</head>
+<body>
+  <main id="page">
+    <div class="brand"><i></i><div><b>DAILY PORTAL</b><span>ACEVO.GG DAILY RACING</span></div></div>
+
+    <section class="connected">
+      <h1>You're connected</h1>
+      <p class="lead" id="connected-text">The portal now shows your real acevo.gg races, in the browser and in game.</p>
+      <button class="ghost" id="signout">SIGN OUT</button>
+    </section>
+
+    <section class="steps">
+      <h1>Connect your acevo.gg account</h1>
+      <p class="lead">acevo.gg signs you in with Steam in your browser. The portal borrows that browser session, so this takes about a minute, once.</p>
+
+      <div class="step"><div class="num">1</div><div>
+        <h2>Sign in on acevo.gg</h2>
+        <p>Open acevo.gg, click <b>Login</b> and sign in with Steam. Leave that tab open.</p>
+        <p><a class="btn ghost" href="https://acevo.gg/daily-races" target="_blank" rel="noopener">OPEN ACEVO.GG</a></p>
+      </div></div>
+
+      <div class="step"><div class="num">2</div><div>
+        <h2>Copy your session from that tab</h2>
+        <ol>
+          <li>In the acevo.gg tab press <kbd>F12</kbd> and pick the <b>Network</b> tab.</li>
+          <li>Press <kbd>F5</kbd> to reload, then click the first row, <code>daily-races</code>.</li>
+          <li>Right-click it &rarr; <b>Copy</b> &rarr; <b>Copy as cURL</b>. (Or copy the <code>Cookie</code> value under <i>Request Headers</i>.)</li>
+        </ol>
+      </div></div>
+
+      <div class="step"><div class="num">3</div><div style="flex:1">
+        <h2>Paste it here</h2>
+        <textarea id="cookies" placeholder="Paste the cURL command or the Cookie value" spellcheck="false"></textarea>
+        <button class="primary" id="connect">CONNECT</button>
+        <div class="result" id="result"></div>
+      </div></div>
+    </section>
+
+    <p class="note">Your session stays on this PC (in the project's <code>server/data/session.json</code>) and is only ever sent to acevo.gg. Signing out deletes it.</p>
+  </main>
+  <script>
+    (function () {
+      "use strict";
+      const page = document.getElementById("page");
+      const result = document.getElementById("result");
+      const connect = document.getElementById("connect");
+
+      const show = function (ok, text) {
+        result.className = "result " + (ok ? "ok" : "err");
+        result.textContent = text;
+      };
+
+      const refresh = function () {
+        return fetch("/auth/status").then(function (r) { return r.json(); }).then(function (res) {
+          const authed = res.data && res.data.authenticated;
+          page.className = authed ? "is-connected" : "";
+          if (!authed && res.data && res.data.expired) {
+            show(false, "Your previous sign-in expired. Follow the steps again to reconnect.");
+          }
+        });
+      };
+
+      connect.addEventListener("click", function () {
+        const cookies = document.getElementById("cookies").value.trim();
+        if (!cookies) { show(false, "Paste the cURL command or the Cookie value first."); return; }
+        connect.disabled = true;
+        connect.textContent = "CHECKING WITH ACEVO.GG…";
+        fetch("/auth/cookies", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cookies: cookies })
+        }).then(function (r) { return r.json(); }).then(function (res) {
+          if (res.success) {
+            show(true, "Connected. " + (res.data.eventCount ? res.data.eventCount + " daily race series found. " : "") + "You can close this tab and go back to the game.");
+            document.getElementById("cookies").value = "";
+            setTimeout(refresh, 1500);
+          } else {
+            show(false, res.error || "That didn't work. Check you copied from the signed-in acevo.gg tab.");
+          }
+        }).catch(function () {
+          show(false, "The companion server isn't answering. Is it still running?");
+        }).then(function () {
+          connect.disabled = false;
+          connect.textContent = "CONNECT";
+        });
+      });
+
+      document.getElementById("signout").addEventListener("click", function () {
+        fetch("/auth/logout", { method: "POST" }).then(refresh);
+      });
+
+      refresh();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ACE Daily Portal</title>
+  <link rel="stylesheet" href="portal.css" />
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #0d0e10; overflow: hidden; }
+    #app { width: 100%; height: 100%; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <script src="portal.js"></script>
+  <script>
+    (function () {
+      const origin = location.protocol === "file:" ? "http://127.0.0.1:41920" : location.origin;
+      window.portal = DailyPortal.mount(document.getElementById("app"), {
+        transport: DailyPortal.httpTransport(origin),
+        env: "browser"
+      });
+    })();
+  </script>
+</body>
+</html>

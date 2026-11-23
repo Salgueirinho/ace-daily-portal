@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+*.kspkg
+
+# Runtime data
+server/data/session.json
+
+# Extracted game assets (copyrighted — never commit)
+extracted_ui/
+
+# Vendor references are cloned at setup time, but we may choose to keep them
+# vendor/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/

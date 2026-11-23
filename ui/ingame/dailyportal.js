@@ -1,0 +1,433 @@
+/**
+ * DailyPortal -- the ACE UI App Loader adapter.
+ *
+ * Mounts the shared portal (portal.js) inside Assetto Corsa EVO. The app loads on every
+ * UI page ("pages": ["*"]): in the car it lives in the HUD and the app drawer switches it
+ * on and off; in the menus the loader puts it on <body>.
+ *
+ * Collapsed, it is a small launcher in a corner of the screen that also counts down to
+ * your next booked race. Click it (or press the toggle key, F7 by default) to open the
+ * full portal over the screen; CLOSE or the key again collapses it.
+ *
+ * Data comes from the companion server on this PC through a file bridge, because a page
+ * in AC EVO has no network access at all (no WebSockets; XHR only reaches local files):
+ *
+ *   server -> game  the server keeps bridge.json in this app's folder up to date: a
+ *                   heartbeat, a snapshot of races and sign-in state, and answers.
+ *   game -> server  requests go into the game's own UI storage under
+ *                   "dailyportal.outbox"; the engine saves it to ui_storage.uistorage at
+ *                   once and the server watches that file.
+ *
+ * See server/bridge.ts for the measurements behind this.
+ */
+(function () {
+    "use strict";
+
+    if (!window.ACEUIAppLoader || !window.DailyPortal) {
+        return;
+    }
+
+    const me = ACEUIAppLoader.app("dailyportal");
+    const TICK_MS = 1000;
+
+    const BRIDGE_FILE = "bridge.json";
+    const OUTBOX_KEY = "dailyportal.outbox";
+    const POLL_BUSY_MS = 250;      // a request is waiting for its answer
+    const POLL_OPEN_MS = 1000;     // the portal is open
+    const POLL_IDLE_MS = 5000;     // collapsed to the launcher
+    const SERVER_SILENT_MS = 12000; // heartbeat is every 3 s; this long without one = offline
+    const REQUEST_TIMEOUT_MS = 20000;
+
+    /**
+     * The file-bridge transport, with the same interface as DailyPortal.httpTransport.
+     * Routine reads (race list, sign-in state) are answered from the latest snapshot
+     * without a round trip; everything else goes through the outbox.
+     */
+    const createBridge = function () {
+        let markRead = null;
+        const b = {
+            // Settles after the first bridge.json read (a few ms): routine reads made on page
+            // load wait for it and come from the snapshot instead of the outbox.
+            firstRead: new Promise(function (resolve) { markRead = resolve; }),
+            snapshot: null,
+            written: 0,
+            status: "connecting",
+            listeners: [],
+            pending: {},
+            outbox: [],
+            counter: 0,
+            timer: 0,
+            reading: false,
+            active: false,
+            closed: false
+        };
+
+        const setStatus = function (status) {
+            if (b.status === status) {
+                return;
+            }
+            b.status = status;
+            me.log("companion server " + status);
+            b.listeners.slice().forEach(function (fn) {
+                fn(status);
+            });
+        };
+
+        const writeOutbox = function () {
+            const ok = ACEUIAppLoader.persist.writeStore(OUTBOX_KEY, { requests: b.outbox });
+            if (!ok) {
+                me.log("could not write the outbox: game storage unavailable");
+            }
+            return ok;
+        };
+
+        const settle = function (id, fn) {
+            const p = b.pending[id];
+            if (!p) {
+                return;
+            }
+            delete b.pending[id];
+            clearTimeout(p.timer);
+            fn(p);
+        };
+
+        const onDocument = function (doc) {
+            if (!doc || doc.server !== "ace-daily-portal") {
+                return;
+            }
+            b.written = doc.written || 0;
+            b.snapshot = doc.snapshot || null;
+            setStatus(Date.now() - b.written < SERVER_SILENT_MS ? "online" : "offline");
+
+            const answers = doc.responses || {};
+            let answered = false;
+            Object.keys(b.pending).forEach(function (id) {
+                const answer = answers[id];
+                if (!answer) {
+                    return;
+                }
+                answered = true;
+                settle(id, function (p) {
+                    const body = answer.body;
+                    if (!body || body.success === false) {
+                        p.reject(new Error((body && body.error) || "Request failed (" + answer.status + ")"));
+                    } else {
+                        p.resolve(body);
+                    }
+                });
+            });
+            if (answered) {
+                b.outbox = b.outbox.filter(function (r) { return b.pending[r.id]; });
+                writeOutbox();
+            }
+        };
+
+        const read = function () {
+            if (b.reading || b.closed) {
+                return;
+            }
+            b.reading = true;
+            const xhr = new XMLHttpRequest();
+            const done = function () {
+                b.reading = false;
+                markRead();
+                schedule();
+            };
+            try {
+                // A plain file name: the game's loose-file lookup refuses query strings.
+                xhr.open("GET", me.base + BRIDGE_FILE);
+                xhr.onload = function () {
+                    if (xhr.status === 200 || (xhr.status === 0 && xhr.responseText)) {
+                        try {
+                            onDocument(JSON.parse(xhr.responseText));
+                        } catch (e) {
+                            // caught the server mid-write; the next read is whole
+                        }
+                    } else {
+                        setStatus("offline"); // no bridge.json: the server never ran
+                    }
+                    done();
+                };
+                xhr.onerror = function () {
+                    setStatus("offline");
+                    done();
+                };
+                xhr.send();
+            } catch (e) {
+                done();
+            }
+        };
+
+        const schedule = function () {
+            if (b.closed) {
+                return;
+            }
+            clearTimeout(b.timer);
+            const busy = Object.keys(b.pending).length > 0;
+            b.timer = setTimeout(read, busy ? POLL_BUSY_MS : b.active ? POLL_OPEN_MS : POLL_IDLE_MS);
+        };
+
+        const fromSnapshot = function (method, path) {
+            if (method !== "GET" || !b.snapshot || b.status !== "online") {
+                return null;
+            }
+            if (path === "/api/daily-races" && b.snapshot.races) {
+                const races = b.snapshot.races;
+                return { success: races.success !== false, data: races.data, source: races.source, warning: races.warning, at: b.written };
+            }
+            if (path === "/auth/status" && b.snapshot.auth) {
+                return { success: true, data: b.snapshot.auth };
+            }
+            return null;
+        };
+
+        const send = function (method, path, body) {
+            return new Promise(function (resolve, reject) {
+                    const cached = fromSnapshot(method, path);
+                    if (cached) {
+                        resolve(cached);
+                        return;
+                    }
+                    if (b.status === "offline") {
+                        reject(new Error("The companion server is not running on this PC"));
+                        return;
+                    }
+                    b.counter++;
+                    const id = Date.now().toString(36) + "-" + b.counter + "-" + Math.floor(Math.random() * 1e6).toString(36);
+                    b.pending[id] = {
+                        resolve: resolve,
+                        reject: reject,
+                        timer: setTimeout(function () {
+                            settle(id, function (p) {
+                                p.reject(new Error("The companion server did not answer"));
+                            });
+                            b.outbox = b.outbox.filter(function (r) { return r.id !== id; });
+                        }, REQUEST_TIMEOUT_MS)
+                    };
+                    b.outbox.push({ id: id, method: method, path: path, body: body, t: Date.now() });
+                    if (!writeOutbox()) {
+                        settle(id, function (p) {
+                            p.reject(new Error("Game storage is not available on this screen"));
+                        });
+                        return;
+                    }
+                    schedule();
+            });
+        };
+
+        read();
+
+        return {
+            name: "file bridge",
+            cheapReads: true,
+            request: function (method, path, body) {
+                return b.firstRead.then(function () {
+                    return send(method, path, body);
+                });
+            },
+            onStatus: function (fn) {
+                b.listeners.push(fn);
+                fn(b.status);
+                return function () {
+                    b.listeners = b.listeners.filter(function (other) { return other !== fn; });
+                };
+            },
+            retry: function () {
+                read();
+            },
+            /** Poll faster while the portal is open. */
+            setActive: function (on) {
+                b.active = Boolean(on);
+                if (b.active) {
+                    read();
+                }
+            },
+            close: function () {
+                b.closed = true;
+                clearTimeout(b.timer);
+                Object.keys(b.pending).forEach(function (id) {
+                    settle(id, function (p) {
+                        p.reject(new Error("Portal closed"));
+                    });
+                });
+            }
+        };
+    };
+
+    const CORNERS = ["top-right", "top-left", "bottom-right", "bottom-left"];
+
+    const options = ACEUIAppLoader.settings.define(me.name, [
+        {
+            key: "toggleKey",
+            type: "key",
+            label: "Open / close key",
+            value: "F7",
+            hint: "Click, then press the key you want"
+        },
+        {
+            key: "corner",
+            type: "choice",
+            label: "Launcher position",
+            value: "top-right",
+            options: CORNERS,
+            labels: { "top-right": "Top right", "top-left": "Top left", "bottom-right": "Bottom right", "bottom-left": "Bottom left" }
+        },
+        {
+            key: "launcherInCar",
+            type: "toggle",
+            label: "Show launcher while driving",
+            value: true
+        }
+    ]);
+
+    const setting = function (key) {
+        const value = ACEUIAppLoader.settings.get(me.name, key);
+        return value === undefined ? options[key] : value;
+    };
+
+    const pad2 = function (n) {
+        return n < 10 ? "0" + n : String(n);
+    };
+
+    const shortCountdown = function (ms) {
+        const minutes = Math.max(0, Math.ceil(ms / 60000));
+        if (minutes >= 60) {
+            return Math.floor(minutes / 60) + "H " + pad2(minutes % 60);
+        }
+        return minutes + " MIN";
+    };
+
+    const isHud = function () {
+        return ACEUIAppLoader.page === ACEUIAppLoader.HUD_PAGE;
+    };
+
+    const attach = function (root) {
+        const st = {
+            open: false,
+            next: null,
+            portal: null,
+            transport: null,
+            timer: 0,
+            offs: [],
+            lastConn: ""
+        };
+
+        root.innerHTML =
+            '<div class="dpg-bar" data-ref="bar">' +
+            '  <div class="dpg-launcher" data-ref="launcher">' +
+            '    <span class="dpg-launcher-mark"></span>' +
+            '    <span class="dpg-launcher-text">DAILY PORTAL</span>' +
+            '    <span class="dpg-launcher-next" data-ref="next"></span>' +
+            "  </div>" +
+            "</div>" +
+            '<div class="dpg-overlay" data-ref="overlay">' +
+            '  <div class="dpg-window" data-ref="window"></div>' +
+            "</div>";
+
+        const bar = root.querySelector("[data-ref=bar]");
+        const launcher = root.querySelector("[data-ref=launcher]");
+        const nextEl = root.querySelector("[data-ref=next]");
+        const overlay = root.querySelector("[data-ref=overlay]");
+        const win = root.querySelector("[data-ref=window]");
+
+        const layoutLauncher = function () {
+            const corner = CORNERS.indexOf(setting("corner")) >= 0 ? setting("corner") : "top-right";
+            const hidden = !st.open && isHud() && !setting("launcherInCar");
+            bar.className = "dpg-bar dpg-" + corner + (hidden || st.open ? " is-hidden" : "");
+        };
+
+        const renderLauncher = function () {
+            const now = Date.now();
+            if (st.next && st.next.start) {
+                const live = now >= st.next.start;
+                nextEl.textContent = live ? "LIVE" : shortCountdown(st.next.start - now);
+                nextEl.className = "dpg-launcher-next is-shown" + (live ? " is-live" : "");
+            } else {
+                nextEl.textContent = "";
+                nextEl.className = "dpg-launcher-next";
+            }
+        };
+
+        const setOpen = function (on) {
+            st.open = Boolean(on);
+            overlay.className = "dpg-overlay" + (st.open ? " is-open" : "");
+            layoutLauncher();
+            if (st.transport) {
+                st.transport.setActive(st.open);
+            }
+            if (st.portal) {
+                st.portal.visible(st.open);
+            }
+            me.log(st.open ? "opened" : "closed");
+        };
+
+        st.transport = createBridge();
+
+        st.portal = DailyPortal.mount(win, {
+            transport: st.transport,
+            env: "game",
+            log: me.log,
+            onClose: function () {
+                setOpen(false);
+            },
+            onNext: function (next) {
+                st.next = next;
+                renderLauncher();
+            },
+            scroller: function (parts) {
+                return ACEUIAppLoader.scroll.attach({
+                    body: parts.body,
+                    track: parts.track,
+                    thumb: parts.thumb,
+                    nofitClass: "dp-nofit",
+                    log: me.log
+                });
+            }
+        });
+        st.portal.visible(false);
+
+        const onLauncher = function (e) {
+            if (ACEUIAppLoader.otherButton && ACEUIAppLoader.otherButton(e)) {
+                return;
+            }
+            setOpen(true);
+        };
+        launcher.addEventListener("click", onLauncher);
+        st.offs.push(function () {
+            launcher.removeEventListener("click", onLauncher);
+        });
+
+        st.offs.push(ACEUIAppLoader.keys.bind(function () { return setting("toggleKey"); }, function () {
+            setOpen(!st.open);
+        }));
+
+        st.offs.push(ACEUIAppLoader.settings.onChange(me.name, function () {
+            layoutLauncher();
+        }));
+
+        st.timer = setInterval(renderLauncher, TICK_MS);
+
+        layoutLauncher();
+        renderLauncher();
+        me.log("ready on " + ACEUIAppLoader.page + ", key " + setting("toggleKey"));
+
+        return st;
+    };
+
+    const detach = function (st) {
+        clearInterval(st.timer);
+        st.offs.forEach(function (off) {
+            if (typeof off === "function") {
+                off();
+            }
+        });
+        if (st.portal) {
+            st.portal.destroy();
+        }
+        if (st.transport) {
+            st.transport.close();
+        }
+    };
+
+    me.mount(attach, detach);
+}());

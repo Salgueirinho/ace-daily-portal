@@ -1,0 +1,146 @@
+import { loadSession } from "./server/auth.ts";
+import { getAuthStatus, setCookies, clearSession, initiateLogin, parseCookieInput } from "./server/auth.ts";
+import { listDailyRaces, getDailyRace, registerForRace, withdrawFromRace } from "./server/api.ts";
+import { discoverRaceEndpoints, checkSession } from "./server/acevo.ts";
+import { discoverAll } from "./server/discovery.ts";
+import { buildAppLoaderPackage } from "./scripts/build-app-loader.ts";
+
+const args = process.argv.slice(2);
+const command = args[0];
+const subcommand = args[1];
+
+function printUsage() {
+  console.log("ACE Daily Portal CLI");
+  console.log("");
+  console.log("Usage: bun run cli.ts <command> [args]");
+  console.log("");
+  console.log("Commands:");
+  console.log("  server                      Start the companion server");
+  console.log("  dev                         Start dev mode");
+  console.log("  discover                    Find AC EVO paths on this PC");
+  console.log("  build kspkg                 Build DailyPortal.kspkg");
+  console.log("  build app-loader            Package the ACE UI App Loader app");
+  console.log("  races list                  List upcoming daily races");
+  console.log("  races get <id>              Get a specific race");
+  console.log("  races discover <id>         Inspect register/withdraw endpoints");
+  console.log("  races register <id>         Register for a race");
+  console.log("  races withdraw <id>         Withdraw from a race");
+  console.log("  auth status                 Check acevo.gg auth status");
+  console.log("  auth login                  Show login URL/instructions");
+  console.log("  auth cookies <raw-string>   Paste browser Cookie header string");
+  console.log("  auth logout                 Clear stored session");
+  console.log("  mcp                         Print MCP endpoint info");
+  console.log("");
+  console.log("Environment:");
+  console.log("  ACE_DAILY_PORTAL_ALLOW_AGENT_MUTATIONS=true  Allow agent register/withdraw");
+}
+
+async function main() {
+  if (!command) {
+    printUsage();
+    process.exit(0);
+  }
+
+  switch (command) {
+    case "server":
+      await import("./server/index.ts");
+      break;
+
+    case "dev":
+      await import("./scripts/dev.ts");
+      break;
+
+    case "discover":
+      console.log(JSON.stringify(discoverAll(), null, 2));
+      break;
+
+    case "build":
+      if (subcommand === "kspkg") {
+        await import("./scripts/build-kspkg.ts");
+      } else if (subcommand === "app-loader") {
+        const out = buildAppLoaderPackage();
+        console.log(`Built app-loader package: ${out.outputDir}`);
+        for (const warning of out.warnings) console.log(`  ! ${warning}`);
+      } else {
+        console.error("Unknown build target. Use 'kspkg' or 'app-loader'.");
+        process.exit(1);
+      }
+      break;
+
+    case "races": {
+      if (subcommand === "list") {
+        console.log(JSON.stringify(await listDailyRaces(), null, 2));
+      } else if (subcommand === "get" && args[2]) {
+        console.log(JSON.stringify(await getDailyRace(args[2]), null, 2));
+      } else if (subcommand === "discover" && args[2]) {
+        const match = args[2].match(/^acevo-(\d+)-(\d+)$/);
+        if (!match) {
+          console.error("ID must be in format acevo-<eventId>-<raceId>");
+          process.exit(1);
+        }
+        const result = await discoverRaceEndpoints(loadSession(), match[1], match[2]);
+        console.log(JSON.stringify(result, null, 2));
+      } else if (subcommand === "register" && args[2]) {
+        console.log(JSON.stringify(await registerForRace(args[2]), null, 2));
+      } else if (subcommand === "withdraw" && args[2]) {
+        console.log(JSON.stringify(await withdrawFromRace(args[2]), null, 2));
+      } else {
+        console.error("Unknown races command. Use list, get <id>, register <id>, or withdraw <id>.");
+        process.exit(1);
+      }
+      break;
+    }
+
+    case "auth":
+      if (subcommand === "status") {
+        console.log(JSON.stringify(getAuthStatus(), null, 2));
+      } else if (subcommand === "login") {
+        console.log(JSON.stringify(initiateLogin(), null, 2));
+      } else if (subcommand === "cookies" && args[2]) {
+        const cookies = parseCookieInput(args[2]);
+        const check = await checkSession(cookies);
+        if (!check.signedIn) {
+          console.error(JSON.stringify({ success: false, error: check.error }, null, 2));
+          process.exit(1);
+        }
+        const session = setCookies(cookies);
+        console.log(JSON.stringify({ success: true, authenticated: session.authenticated, eventCount: check.eventCount }, null, 2));
+      } else if (subcommand === "logout") {
+        clearSession();
+        console.log(JSON.stringify({ success: true, authenticated: false }, null, 2));
+      } else {
+        console.error("Unknown auth command. Use status, login, cookies, or logout.");
+        process.exit(1);
+      }
+      break;
+
+    case "mcp":
+      console.log("MCP endpoint: http://127.0.0.1:41920/mcp");
+      console.log("Transport: Streamable HTTP (GET for SSE, POST for messages, DELETE to close session)");
+      console.log("");
+      console.log("Tools:");
+      console.log("  list_daily_races");
+      console.log("  get_daily_race");
+      console.log("  register_for_race");
+      console.log("  withdraw_from_race");
+      console.log("  check_auth_status");
+      console.log("  discover_ace_paths");
+      console.log("  build_app_loader_package");
+      console.log("  build_kspkg");
+      console.log("");
+      console.log("Resources:");
+      console.log("  daily-races://upcoming");
+      console.log("  auth://status");
+      break;
+
+    default:
+      console.error(`Unknown command: ${command}`);
+      printUsage();
+      process.exit(1);
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

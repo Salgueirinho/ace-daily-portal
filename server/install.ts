@@ -1,0 +1,116 @@
+/**
+ * Installing into Assetto Corsa EVO: the DailyPortal in-game app, and the ACE UI App Loader
+ * it runs in. Everything goes into the player's own `Saved Games\ACE` folder; the game's
+ * install folder is never touched.
+ */
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { APP_FILES } from "./assets.ts";
+import { aceSavedGamesDir } from "./bridge.ts";
+
+export const APP_NAME = "dailyportal";
+const LOADER_REPO = "dreasgrech/ACEUIAppLoader";
+
+export function appDir(aceDir = aceSavedGamesDir()): string {
+  return join(aceDir, "mods", "uiresources", "ACEUIAppLoader", APP_NAME);
+}
+
+/** Write (or update) the in-game app and its empty marker. Keeps the bridge's own file. */
+export async function installApp(aceDir = aceSavedGamesDir()): Promise<{ dir: string; version: string; updated: boolean }> {
+  const dir = appDir(aceDir);
+  mkdirSync(dir, { recursive: true });
+  let updated = false;
+  for (const [name, source] of Object.entries(APP_FILES)) {
+    const bytes = new Uint8Array(await Bun.file(source).arrayBuffer());
+    const target = join(dir, name);
+    const same = existsSync(target) && Buffer.compare(readFileSync(target), Buffer.from(bytes)) === 0;
+    if (!same) {
+      writeFileSync(target, bytes);
+      updated = true;
+    }
+  }
+  // The loader finds apps through the game's video presets: a 0-byte marker is required.
+  mkdirSync(join(aceDir, "Video"), { recursive: true });
+  writeFileSync(join(aceDir, "Video", `ACEUIAppLoader-${APP_NAME}.settingspreset`), "");
+  const version = JSON.parse(await Bun.file(APP_FILES["app.json"]).text()).version as string;
+  return { dir, version, updated };
+}
+
+export function loaderInstalled(aceDir = aceSavedGamesDir()): boolean {
+  const mods = join(aceDir, "mods");
+  return existsSync(mods) && readdirSync(mods).some((f) => /^ACEUIAppLoader.*\.kspkg$/i.test(f));
+}
+
+/** Other packaged mods; worth a note, since UI mods can compete for the same game files. */
+export function otherPackages(aceDir = aceSavedGamesDir()): string[] {
+  const mods = join(aceDir, "mods");
+  if (!existsSync(mods)) return [];
+  return readdirSync(mods).filter((f) => f.toLowerCase().endsWith(".kspkg") && !/^ACEUIAppLoader/i.test(f));
+}
+
+/** The game build from the newest game log, e.g. "0.9.1+release.6". */
+export function detectGameBuild(aceDir = aceSavedGamesDir()): string | null {
+  const logs = join(aceDir, "Logs");
+  if (!existsSync(logs)) return null;
+  const newest = readdirSync(logs)
+    .filter((f) => /^log-.*\.txt$/.test(f))
+    .map((f) => ({ f, t: statSync(join(logs, f)).mtimeMs }))
+    .sort((a, b) => b.t - a.t);
+  for (const { f } of newest.slice(0, 5)) {
+    // The version line is near the top; no need to read a 400 MB log in full.
+    const head = readFileSync(join(logs, f)).subarray(0, 64 * 1024).toString("utf-8");
+    const match = head.match(/version (\d+\.\d+\.\d+\+release\.\d+)/);
+    if (match) return match[1];
+  }
+  return null;
+}
+
+export interface LoaderRelease {
+  tag: string;
+  asset: string;
+  url: string;
+  size: number;
+  gameBuild: string;
+}
+
+/** The App Loader release built for `gameBuild` (its zips are named after the game build). */
+export async function findLoaderRelease(gameBuild: string): Promise<LoaderRelease | null> {
+  const res = await fetch(`https://api.github.com/repos/${LOADER_REPO}/releases?per_page=30`, {
+    headers: { "User-Agent": "ace-daily-portal", Accept: "application/vnd.github+json" },
+  });
+  if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+  const releases = (await res.json()) as Array<{ tag_name: string; draft: boolean; prerelease: boolean; assets: Array<{ name: string; browser_download_url: string; size: number }> }>;
+  for (const release of releases) {
+    if (release.draft || release.prerelease) continue;
+    const asset = release.assets.find((a) => a.name.endsWith(`-${gameBuild}.zip`) && !a.name.includes("-alternate"));
+    if (asset) {
+      return { tag: release.tag_name, asset: asset.name, url: asset.browser_download_url, size: asset.size, gameBuild };
+    }
+  }
+  return null;
+}
+
+/** Download a loader release and merge its `mods` folder into Saved Games\ACE. */
+export async function installLoader(release: LoaderRelease, aceDir = aceSavedGamesDir()): Promise<void> {
+  const work = mkdtempSync(join(tmpdir(), "ace-daily-portal-loader-"));
+  try {
+    const zip = join(work, "loader.zip");
+    const res = await fetch(release.url, { headers: { "User-Agent": "ace-daily-portal" } });
+    if (!res.ok) throw new Error(`download failed (${res.status})`);
+    await Bun.write(zip, res);
+
+    const out = join(work, "x");
+    mkdirSync(out);
+    // tar.exe ships with Windows 10 and later and reads zip files.
+    const tar = Bun.spawnSync(["tar", "-xf", zip, "-C", out], { stdout: "ignore", stderr: "pipe" });
+    if (tar.exitCode !== 0) throw new Error(`could not unpack the zip: ${tar.stderr.toString().trim()}`);
+
+    const pkg = join(out, "mods", "ACEUIAppLoader.kspkg");
+    if (!existsSync(pkg)) throw new Error("the release zip does not contain mods\\ACEUIAppLoader.kspkg");
+    mkdirSync(join(aceDir, "mods", "uiresources", "ACEUIAppLoader"), { recursive: true });
+    copyFileSync(pkg, join(aceDir, "mods", "ACEUIAppLoader.kspkg"));
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}

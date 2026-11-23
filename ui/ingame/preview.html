@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>DailyPortal - in-game preview</title>
+  <!--
+    Browser preview of the in-game app. It stubs the slice of the ACE UI App Loader API
+    that dailyportal.js uses, including a hand-driven scroller like the game's (Gameface
+    does not scroll overflow on its own), then loads the app exactly as the loader would:
+    portal.css, dailyportal.css, portal.js, dailyportal.js.
+    Open http://127.0.0.1:41920/ingame/ (add ?page=menu for a menu page).
+  -->
+  <style>
+    :root { --font-family-main: "Segoe UI", Roboto, Arial, sans-serif; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+    body {
+      background:
+        linear-gradient(180deg, rgba(0,0,0,0.15), rgba(0,0,0,0.55)),
+        radial-gradient(ellipse at 50% 120%, #3c4a5c 0%, #1b222b 55%, #0c0f13 100%);
+    }
+    #hud { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+    .fake-hud { position: absolute; left: 2rem; bottom: 2rem; color: #fff; font: 700 3rem/1 Arial; opacity: 0.85; }
+    .fake-hud small { display: block; font-size: 1rem; opacity: 0.7; }
+  </style>
+  <link rel="stylesheet" href="/portal.css" />
+  <link rel="stylesheet" href="/ingame/dailyportal.css" />
+</head>
+<body>
+  <div id="hud"><div class="fake-hud">142<small>KM/H &middot; GEAR 4 &middot; LAP 3/12</small></div></div>
+  <script>
+    (function () {
+      "use strict";
+      const params = new URLSearchParams(location.search);
+      const values = {};
+      const listeners = [];
+
+      const scrollStub = function (opts) {
+        const body = opts.body, track = opts.track, thumb = opts.thumb;
+        const onWheel = function (e) { body.scrollTop += e.deltaY; sync(); e.preventDefault(); };
+        const sync = function () {
+          const max = body.scrollHeight - body.clientHeight;
+          if (max <= 0) { track.className += track.className.indexOf(opts.nofitClass) < 0 ? " " + opts.nofitClass : ""; return; }
+          track.className = track.className.replace(" " + opts.nofitClass, "");
+          const h = Math.max(24, track.clientHeight * body.clientHeight / body.scrollHeight);
+          thumb.style.height = h + "px";
+          thumb.style.top = ((track.clientHeight - h) * body.scrollTop / max) + "px";
+        };
+        body.addEventListener("wheel", onWheel);
+        return { sync: sync, detach: function () { body.removeEventListener("wheel", onWheel); } };
+      };
+
+      window.ACEUIAppLoader = {
+        page: params.get("page") === "menu" ? "mainmenu.html" : "hud.html",
+        HUD_PAGE: "hud.html",
+        otherButton: function (e) { return e.button !== 0; },
+        app: function (name) {
+          return {
+            name: name,
+            base: "/ingame/",
+            log: function (text) { console.log("[DailyPortal] " + text); },
+            mount: function (attach) {
+              const root = document.createElement("div");
+              root.id = name;
+              root.setAttribute("data-app", name);
+              document.getElementById("hud").appendChild(root);
+              window.dailyportalState = attach(root);
+            }
+          };
+        },
+        settings: {
+          define: function (app, specs) {
+            specs.forEach(function (spec) { values[spec.key] = spec.value; });
+            if (params.get("corner")) { values.corner = params.get("corner"); }
+            return values;
+          },
+          get: function (app, key) { return values[key]; },
+          onChange: function (app, fn) { listeners.push(fn); return function () {}; }
+        },
+        keys: {
+          bind: function (getKey, handler) {
+            const onKey = function (e) { if (e.code === getKey()) { handler(e); } };
+            window.addEventListener("keydown", onKey);
+            return function () { window.removeEventListener("keydown", onKey); };
+          }
+        },
+        scroll: { attach: scrollStub },
+        // The game saves this to ui_storage.uistorage, which the server watches; here the
+        // outbox goes straight to the server instead.
+        persist: {
+          writeStore: function (key, value) {
+            if (key === "dailyportal.outbox") {
+              fetch("/dev/outbox", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
+            }
+            return true;
+          },
+          storeLoaded: function () { return true; }
+        }
+      };
+    })();
+  </script>
+  <script src="/portal.js"></script>
+  <script src="/ingame/dailyportal.js"></script>
+</body>
+</html>

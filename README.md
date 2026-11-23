@@ -1,0 +1,312 @@
+# ACE Daily Portal
+
+The [acevo.gg](https://acevo.gg) daily races inside Assetto Corsa EVO: every upcoming race with its driver count and a countdown, in the main menu and in the car, and registering or withdrawing in one click.
+
+## For players: install in two steps
+
+1. **Download `DailyPortal.exe`** from the releases page and run it. It installs the in-game portal into `Saved Games\ACE`, offers to install the [ACE UI App Loader](https://github.com/dreasgrech/ACEUIAppLoader) release that matches your game version (the free community mod the portal runs in), and then stays open as the portal's companion. No other downloads, no command line. Run it before you play; leave its window open.
+2. **Start AC EVO.** Click **DAILY PORTAL** (top right) or press **F7**. You can browse every race straight away. To register, press **SIGN IN WITH STEAM**: a sign-in window opens on your desktop (Alt+Tab), you sign in on Steam's own page, and it closes by itself.
+
+Needs Windows 10 or 11 and, for the sign-in window, one of Edge, Chrome, Brave, Vivaldi, Opera or Firefox. Your acevo.gg session is kept in `%LOCALAPPDATA%\ACE Daily Portal` and only ever sent to acevo.gg. To uninstall, delete `Saved Games\ACE\mods\ACEUIAppLoader.kspkg` and the `mods\uiresources\ACEUIAppLoader\dailyportal` folder.
+
+**How sign-in works.** acevo.gg keeps its session in an HttpOnly cookie that no web page can read, so the companion opens its own sign-in window: your browser, started with a fresh throwaway profile and a remote-control port on 127.0.0.1 only. When acevo.gg shows you signed in, the companion reads that window's acevo.gg cookies (DevTools protocol for Chromium browsers, WebDriver BiDi for Firefox), checks them with acevo.gg, closes the window and deletes its profile. Your everyday browser profile is never touched and your Steam password never passes through the portal. Pasting the session by hand (http://127.0.0.1:41920/login) remains as a fallback.
+
+**What acevo.gg shares.** Races, tracks, conditions and driver counts are public; the portal reads them without an account. acevo.gg does not publish who is registered for an upcoming race (only a count), so the portal shows the count.
+
+---
+
+## For developers
+
+It provides two integration paths:
+
+1. **ACE UI App Loader** — fast in-HUD testing without repacking game files.
+2. **Native main-menu integration** — a generated `DailyPortal.kspkg` that patches AC EVO's stock UI at load time.
+
+> **Status:** The companion server, the portal UI (browser and in-game), the ACE UI App Loader app with its file bridge to the server, browser-based acevo.gg sign-in, an MCP interface, a CLI, and real `acevo.gg` auth/race/registration integration are in place. Track B (native main-menu `.kspkg`) is still a stub; Track A already shows the portal in the menus as well as in the car.
+
+---
+
+## Architecture
+
+```
+        ┌─────────────────────────────────────────────┐
+        │              MCP clients / CLI              │
+        └───────────────────┬─────────────────────────┘
+                            │ MCP / stdin
+        ┌───────────────────▼─────────────────────────┐
+        │                                             │
+┌───────▼──────────────┐        ┌─────────────────────▼───┐
+│   Assetto Corsa EVO  │        │  ACE Daily Portal server│
+│ ┌─────────────────┐  │        │  http://127.0.0.1:41920 │
+│ │ ACE UI App      │  │        └───────────┬─────────────┘
+│ │ Loader (HUD)    │  │                    │ HTTP + CORS
+│ └────────┬────────┘  │                    │
+│ ┌────────▼────────┐  │        ┌───────────▼──────────┐
+│ │ DailyPortal.    │  │        │   acevo.gg (SimGrid) │
+│ │ kspkg override  │  │        │  Steam OpenID + API  │
+│ └─────────────────┘  │        └──────────────────────┘
+└──────────────────────┘
+```
+
+- **No game binaries are modified.** The project works with `.kspkg` override files and/or the ACE UI App Loader mod directory.
+- **No copyrighted Kunos assets are committed.** Stock UI files are extracted dynamically from the user's local `content.kspkg`.
+
+---
+
+## Project Layout
+
+```
+ace-daily-portal/
+├── cli.ts                   # Unified CLI entrypoint
+├── server/                  # Bun + TypeScript companion backend
+│   ├── index.ts             # HTTP server with CORS + static UI serving
+│   ├── mcp.ts               # MCP server (tools + resources)
+│   ├── auth.ts              # Session / Steam OpenID helpers (stub)
+│   ├── api.ts               # Race list / register / withdraw handlers
+│   ├── discovery.ts         # AC EVO path discovery helpers
+│   ├── types.ts             # Shared TypeScript types
+│   └── data/
+│       └── session.json      # acevo.gg session (dev checkouts; gitignored)
+├── ui/app/                  # Shared portal UI (browser + in-game)
+│   ├── portal.js            # Renders the whole portal into any element; HTTP transport
+│   ├── login.html           # acevo.gg sign-in page (/login)
+│   ├── portal.css           # Gameface-safe styles (flexbox only, rem units, no grid/text-transform)
+│   └── index.html           # Browser shell
+├── ui/ingame/               # ACE UI App Loader adapter
+│   ├── app.json             # Loader manifest (loads on every page)
+│   ├── dailyportal.js       # Launcher + overlay, F7 hotkey, loader settings
+│   ├── dailyportal.css
+│   └── preview.html         # Browser preview with a stubbed loader: /ingame/
+├── scripts/                 # Build & dev runners
+│   ├── dev.ts               # Starts server, checks vendor repos
+│   ├── build-kspkg.ts       # Builds DailyPortal.kspkg from local content.kspkg
+│   ├── build-app-loader.ts  # Packages the ACE UI App Loader app
+│   ├── discover-ace.ts      # Locates AC EVO paths on this PC
+│   └── test-mcp.ts          # Quick MCP client smoke test
+├── vendor/                  # Cloned reference tooling
+│   ├── ACEvo.Package/       # Nenkai's .kspkg tool (needs .NET 10 SDK to build)
+│   ├── ACEUIAppLoader/      # Reference for loader mechanics
+│   └── ace-kspkg/           # Python .kspkg alternative
+├── extracted_ui/            # Extracted stock UI (gitignored, never committed)
+└── dist/                    # Built mod packages (gitignored)
+```
+
+---
+
+## Quick Start
+
+### Requirements
+
+- [Bun](https://bun.sh/) 1.1+
+- Git
+- Python 3 (for the `ace-kspkg` alternative)
+- .NET 10 SDK (only if building `ACEvo.Package` from source)
+
+### Install dependencies & vendor references
+
+```bash
+bun install
+
+git clone https://github.com/Nenkai/ACEvo.Package.git vendor/ACEvo.Package
+git clone https://github.com/dreasgrech/ACEUIAppLoader.git vendor/ACEUIAppLoader
+git clone https://github.com/ntpopgetdope/ace-kspkg.git vendor/ace-kspkg
+```
+
+### Run the dev server
+
+```bash
+bun run dev
+```
+
+Then open http://127.0.0.1:41920 in your browser. You get a countdown to your next booked race, events grouped by series with their schedule, driver counts, live / closing-soon / not-open-yet states, filters by status and car class, a car picker, and a confirmation before withdrawing.
+
+`bun run start` runs the same setup-and-serve flow as `DailyPortal.exe`; `bun run build:exe` builds the exe (a single file with the Bun runtime, the UI and the in-game app embedded) into `dist/`. Race data always comes from acevo.gg: the public pages without a session, the signed-in ones with it.
+
+The in-game version can be previewed in a browser at http://127.0.0.1:41920/ingame/ (press F7 to open it).
+
+### Test endpoints
+
+```bash
+curl http://127.0.0.1:41920/health
+curl http://127.0.0.1:41920/api/daily-races
+curl -X POST http://127.0.0.1:41920/api/daily-races/acevo-<event>-<race>/register   # needs a sign-in
+curl -X POST http://127.0.0.1:41920/api/daily-races/acevo-<event>-<race>/withdraw
+```
+
+---
+
+## CLI
+
+A unified command-line interface is available via `bun run cli`:
+
+```bash
+bun run cli server                      # Start the companion server
+bun run cli dev                         # Start dev mode
+bun run cli discover                    # Find AC EVO paths on this PC
+bun run cli build kspkg                 # Build DailyPortal.kspkg
+bun run cli build app-loader            # Package the ACE UI App Loader app
+bun run cli races list                  # List upcoming daily races
+bun run cli races get <id>              # Get a specific race
+bun run cli races register <id>         # Register for a race
+bun run cli races withdraw <id>         # Withdraw from a race
+bun run cli auth status                 # Check acevo.gg auth status
+bun run cli mcp                         # Print MCP endpoint info
+```
+
+---
+
+## MCP Server
+
+The companion server exposes an **MCP server** at:
+
+```
+http://127.0.0.1:41920/mcp
+```
+
+It uses the **Streamable HTTP** transport (GET for SSE, POST for messages, DELETE to close a session).
+
+### Tools
+
+- `list_daily_races` — List upcoming races
+- `get_daily_race` — Get a race by ID
+- `register_for_race` — Register for a race (optionally specify `carId`)
+- `withdraw_from_race` — Withdraw from a race
+- `check_auth_status` — Check SimGrid auth status
+- `discover_ace_paths` — Find AC EVO install/save paths
+- `build_app_loader_package` — Build the HUD app package
+- `build_kspkg` — Build the `.kspkg` override (manual fallback for now)
+
+### Resources
+
+- `daily-races://upcoming` — Upcoming races as JSON
+- `auth://status` — Auth status as JSON
+
+### Agent safety
+
+Register/withdraw tools are **blocked by default** to prevent accidental mutations. Enable them by setting the environment variable before starting the server:
+
+```bash
+ACE_DAILY_PORTAL_ALLOW_AGENT_MUTATIONS=true bun run server
+```
+
+Then call the tool with `confirm: true`.
+
+### Test the MCP server
+
+```bash
+bun run server &
+bun run scripts/test-mcp.ts
+```
+
+---
+
+## Integration Tracks
+
+### Track A — ACE UI App Loader (fastest)
+
+1. Install the [ACE UI App Loader](https://github.com/dreasgrech/ACEUIAppLoader/releases/latest) release that matches your game build (the zip **without** `-alternate`): merge its `mods` folder into `%USERPROFILE%\Saved Games\ACE`.
+
+2. Build and install DailyPortal:
+
+   ```bash
+   bun run build:app-loader --install
+   ```
+
+   This writes `Saved Games\ACE\mods\uiresources\ACEUIAppLoader\dailyportal\` and the **empty** marker `Saved Games\ACE\Video\ACEUIAppLoader-dailyportal.settingspreset` (the loader finds apps through the game's video-preset list). Without `--install`, the same layout is built into `dist/ACEUIAppLoader/` for you to merge by hand. On Proton the save folder is `.../compatdata/3058630/pfx/drive_c/users/steamuser/Saved Games/ACE`.
+
+3. Start the companion server (`bun run server`) and leave it running.
+
+4. Launch AC EVO. A **DAILY PORTAL** launcher sits in a corner of the screen (with a countdown once you are booked); click it or press **F7** to open the portal. In the car, the App Loader's drawer (mouse to the right screen edge) switches the app on and off, and its options set the key, the launcher corner and whether the launcher shows while driving.
+
+**How the in-game app reaches the server: a file bridge.** A page in AC EVO has no network access. Measured in game 0.9.1: WebSockets are not implemented, and every `XMLHttpRequest`, including `http://127.0.0.1`, goes to the game's resource handler, which only serves local files (and refuses query strings). What does work is reading a loose file in the app's own folder, and writing to the game's UI storage, which the engine saves to `Saved Games\ACE\ui_storage.uistorage` immediately. So:
+
+- **server → game:** the companion server keeps `bridge.json` in the app folder up to date: a heartbeat every 3 s, a snapshot of the race list and sign-in state (so the portal opens instantly, without a round trip), and the answers to recent requests;
+- **game → server:** the portal puts requests under the storage key `dailyportal.outbox`; the server watches the storage file (read-only) and answers through `bridge.json`.
+
+A register/withdraw makes the round trip in well under a second. If the server is not running, the portal says so and picks it up again as soon as `bridge.json` is fresh. `server/bridge.ts` has the details; `/ingame/` previews the same transport in a browser.
+
+**Troubleshooting.** Search the newest file in `Saved Games\ACE\Logs` for `[DailyPortal]`: it logs the page it loaded on and every change in the server connection. No `ACEUIAppLoader` lines at all means the loader itself did not load (see its README).
+
+> **Other UI mods.** The App Loader overrides the stock `hud.html` and `cohtml.js`. A mod that also patches `hud.html` (for example VitaCorsa) competes with it for that file, and only one copy wins. The loader still gets in through `cohtml.js` if it loses `hud.html`, but if it wins, the other mod's in-car scripts may stop loading. Removing `mods\ACEUIAppLoader.kspkg` undoes it.
+
+### Track B — Native Main Menu Integration
+
+Requires AC EVO installed locally.
+
+1. Discover paths:
+
+   ```bash
+   bun run discover
+   ```
+
+2. Build the `.kspkg` override:
+
+   ```bash
+   bun run build:kspkg
+   ```
+
+   This will:
+   - Locate your local `content.kspkg`
+   - Extract stock UI files into `extracted_ui/`
+   - Inject the DAILY PORTAL tab/modal
+   - Write `DailyPortal.kspkg` to your AC EVO mods folder
+
+3. Launch AC EVO and look for the DAILY PORTAL tab in the main menu.
+
+---
+
+## Auth & API Notes
+
+`acevo.gg` is powered by SimGrid and uses Steam OpenID for login. There is no published public API, so the companion server proxies the website using your browser session cookies.
+
+### Signing in
+
+Press **CONNECT ACEVO.GG** (or REGISTER on any race) and then **SIGN IN WITH STEAM**: the companion opens the throwaway sign-in window described above (`server/steam-login.ts`), and the portal, in game too, picks up the session on its own. The fallback, "Sign in another way", is a page (http://127.0.0.1:41920/login) where you paste the `daily-races` request copied with *Copy as cURL* (or just its `Cookie` value). Either way the server checks the session with acevo.gg before keeping it. When acevo.gg ends the session, the portal shows **SIGN-IN EXPIRED** and carries on with the public data.
+
+Race data is cached: the list is served instantly and refreshed in the background every 30 s at most (2 min while only the in-game heartbeat is asking), and register/withdraw update it at once.
+
+Requests that change anything are refused when they come from another website's origin, so a page open in your browser cannot act on your acevo.gg account through the local server.
+
+### Manual cookie capture
+
+From the command line, with the same formats (raw cookies, a `Cookie:` line or a cURL command):
+
+   ```bash
+   bun run cli auth cookies "_dino_session=...; remember_user_token=...; tz=..."
+   ```
+
+   Or POST it:
+
+   ```bash
+   curl -X POST http://127.0.0.1:41920/auth/cookies \
+     -H "Content-Type: text/plain" \
+     -d "_dino_session=...; remember_user_token=...; tz=..."
+   ```
+
+4. The server now uses those cookies to fetch real races and register you.
+
+### In-game auth flow (planned)
+
+When the UI is injected into AC EVO, a "Login" button will open a local WebView to `https://acevo.gg/users/auth/steam`. The companion server will capture the session cookie from the WebView, so the user never has to manually copy cookies inside the game.
+
+### Limitations
+
+- The HTML parsing is fragile and may break if `acevo.gg` updates its layout.
+- Be aware that scraping SimGrid endpoints may violate their Terms of Service. The safest design is to keep the user inside their normal browser login flow.
+
+---
+
+## Debugging
+
+AC EVO's embedded Chromium logs can be found in:
+
+- Windows: `%USERPROFILE%\Saved Games\ACE\Logs`
+- Linux/Proton: `~/.steam/steam/steamapps/compatdata/3058630/pfx/drive_c/users/steamuser/Saved Games/ACE/Logs`
+
+---
+
+## License
+
+MIT. This project is an unofficial fan prototype and is not affiliated with Kunos Simulazioni, SimGrid, or acevo.gg.
+
+No copyrighted game assets are included in this repository.

@@ -1,0 +1,27 @@
+{
+  "name": "ace-daily-portal",
+  "version": "0.3.0",
+  "description": "In-game AC EVO Daily Racing Portal integration for acevo.gg",
+  "type": "module",
+  "scripts": {
+    "start": "bun run server/main.ts",
+    "dev": "bun run scripts/dev.ts",
+    "server": "bun run server/index.ts",
+    "build:exe": "bun build server/main.ts --compile --minify --target=bun-windows-x64 --outfile dist/DailyPortal.exe",
+    "cli": "bun run cli.ts",
+    "build:kspkg": "bun run scripts/build-kspkg.ts",
+    "build:app-loader": "bun run scripts/build-app-loader.ts",
+    "discover": "bun run scripts/discover-ace.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^5.0.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "node-html-parser": "^9.0.7",
+    "zod": "^4.6.7"
+  }
+}
