@@ -17,9 +17,9 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { join } from "node:path";
 
 const APP_NAME = "dailyportal";
-const PROJECT_ROOT = join(import.meta.dir, "..");
-const SHARED_DIR = join(PROJECT_ROOT, "ui", "app");
-const INGAME_DIR = join(PROJECT_ROOT, "ui", "ingame");
+const PROJECT_ROOT = join(import.meta.dir, "..", "..");
+const SHARED_DIR = join(PROJECT_ROOT, "src", "ui", "app");
+const INGAME_DIR = join(PROJECT_ROOT, "src", "ui", "ingame");
 const DIST_ROOT = join(PROJECT_ROOT, "dist", "ACEUIAppLoader");
 
 const APP_REL = join("mods", "uiresources", "ACEUIAppLoader", APP_NAME);

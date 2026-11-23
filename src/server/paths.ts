@@ -6,7 +6,7 @@ export const IS_COMPILED = import.meta.dir.includes("~BUN") || import.meta.dir.s
 
 /**
  * Where the companion keeps its own files (the acevo.gg session, settings). From a source
- * checkout that is server/data; the packaged app cannot write inside itself, so it uses
+ * checkout that is src/server/data; the packaged app cannot write inside itself, so it uses
  * %LOCALAPPDATA%\ACE Daily Portal. ACE_DAILY_PORTAL_DATA overrides both.
  */
 export function dataDir(): string {

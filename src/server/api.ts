@@ -95,6 +95,38 @@ function patchCachedRace(id: string, patch: Partial<DailyRace>): DailyRace | und
 }
 
 /**
+ * True while one of your races should have its server by now but the cached list does
+ * not show it yet: the list then refreshes on every look (fetchRaceServer limits the
+ * actual page reads to one per 15 s), so JOIN RACE appears as soon as acevo.gg has it.
+ */
+function raceServerDue(races: DailyRace[], now = Date.now()): boolean {
+  return races.some(
+    (r) =>
+      r.status === "registered" &&
+      !r.raceServer &&
+      r.raceServerOpensAt !== undefined &&
+      Date.parse(r.raceServerOpensAt) <= now &&
+      Date.parse(r.startTime) + Math.max(r.durationMinutes, 30) * 60_000 > now
+  );
+}
+
+const JOIN_RE = /^join:[\w.-]+:\d+\|[^\s"'<>]*$/;
+
+/**
+ * Put a join string on the Windows clipboard, for AC EVO's Paste button in the server
+ * list. Only join strings: nothing else from a request ever reaches the clipboard.
+ */
+export async function copyJoinString(text: unknown): Promise<ApiResponse<{ copied: string }>> {
+  if (typeof text !== "string" || !JOIN_RE.test(text)) return { success: false, error: "Not a server join string" };
+  if (process.platform !== "win32") return { success: false, error: "Copying needs Windows" };
+  const proc = Bun.spawn(["clip.exe"], { stdin: "pipe", stdout: "ignore", stderr: "ignore" });
+  proc.stdin.write(text);
+  proc.stdin.end();
+  const code = await proc.exited;
+  return code === 0 ? { success: true, data: { copied: text } } : { success: false, error: "Could not reach the clipboard" };
+}
+
+/**
  * Upcoming acevo.gg daily races. Public without a session; signed in, they also carry the
  * player's registrations. `freshMs`: how old the cached list may be before a background
  * refresh starts (the in-game heartbeat passes a longer one).
@@ -106,7 +138,7 @@ export async function listDailyRaces(options: { freshMs?: number } = {}): Promis
   const cache = raceCache && raceCache.who === who ? raceCache : null;
   const age = cache ? Date.now() - cache.at : Infinity;
 
-  if (cache && age < freshMs) return { success: true, data: cache.races };
+  if (cache && age < freshMs && !raceServerDue(cache.races)) return { success: true, data: cache.races };
   if (cache && age < LIVE_MAX_STALE_MS) {
     void refresh(session); // answer now, refresh behind the scenes
     return { success: true, data: cache.races };

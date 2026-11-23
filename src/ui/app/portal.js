@@ -1,0 +1,1676 @@
+/**
+ * ACE Daily Portal -- the shared UI core.
+ *
+ * One script renders the whole portal into any root element. It runs in two places:
+ *
+ *   - a normal browser (src/ui/app/index.html), talking to the companion server over HTTP;
+ *   - inside Assetto Corsa EVO (src/ui/ingame/dailyportal.js via the ACE UI App Loader),
+ *     through a file bridge: the game's Coherent Gameface engine has no network access
+ *     from a page (no WebSockets, XHR only reaches local files), see src/server/bridge.ts.
+ *
+ * Layout ("race control"):
+ *
+ *   top bar      brand, view switch (UP NEXT / BY SERIES), clock, server, account
+ *   hero         your next race with a big countdown, or the best race to jump into
+ *   filters      ALL / OPEN / MY RACES, car classes
+ *   list         UP NEXT: every race in time order, grouped (now, 30 min, 2 h, later)
+ *                BY SERIES: one card per series with its start times as chips
+ *   detail       the selected race: start, countdown, drivers, the registration
+ *                window drawn as a bar, the one action, the series' other times.
+ *                A side panel when there is room, a sheet when there is not.
+ *
+ * Gameface is not a browser, so this file and portal.css keep to what it supports:
+ * flexbox only (no grid, no `gap`), no `inline-block`, no `:disabled`, no list styles,
+ * no `text-transform` (labels are written in capitals), no `Intl` (times are formatted
+ * by hand) and no `overflow: auto` scrolling (the host passes a scroller in). Style
+ * follows the App Loader's conventions: function expressions only, no classes, no `this`.
+ */
+(function () {
+    "use strict";
+
+    const MINUTE = 60000;
+    const HOUR = 60 * MINUTE;
+    const EVENTS_REFRESH_MS = 60000;
+    const AUTH_REFRESH_MS = 30000;
+    const TICK_MS = 1000;
+    const TOAST_MS = 3800;
+    const WIDE_REM = 66;          // below this the detail panel becomes a sheet
+    const POPULAR_MIN_DRIVERS = 3;
+    const MAX_PIPS = 20;
+    const PREFS_KEY = "dailyportal.prefs";
+
+    const DAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+
+    /** Accent per car class; anything unknown gets a stable colour from its name. */
+    const CLASS_TONES = {
+        gt3: "red",
+        gt4: "violet",
+        gt2: "orange",
+        roadster: "amber",
+        mazdamx5cup: "amber",
+        porschecup: "cyan",
+        touring: "blue",
+        tcr: "blue",
+        hypercar: "cyan",
+        lmp: "cyan",
+        formula: "green",
+        road: "slate",
+        roadcars: "green"
+    };
+    const FALLBACK_TONES = ["red", "amber", "blue", "violet", "green", "cyan", "orange"];
+
+    // ------------------------------------------------------------------ helpers
+
+    const pad2 = function (n) {
+        return n < 10 ? "0" + n : String(n);
+    };
+
+    const esc = function (value) {
+        return String(value === undefined || value === null ? "" : value)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+    };
+
+    const upper = function (value) {
+        return String(value === undefined || value === null ? "" : value).toUpperCase();
+    };
+
+    const clockText = function (time) {
+        const d = new Date(time);
+        return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+    };
+
+    const startOfDay = function (time) {
+        const d = new Date(time);
+        d.setHours(0, 0, 0, 0);
+        return d.getTime();
+    };
+
+    const dayDiff = function (time, now) {
+        return Math.round((startOfDay(time) - startOfDay(now)) / (24 * HOUR));
+    };
+
+    const dayText = function (time, now) {
+        const diff = dayDiff(time, now);
+        if (diff === 0) {
+            return "TODAY";
+        }
+        if (diff === 1) {
+            return "TOMORROW";
+        }
+        const d = new Date(time);
+        return DAYS[d.getDay()] + " " + d.getDate();
+    };
+
+    /** "IN 23 MIN", "IN 1 H 05" */
+    const relativeText = function (ms) {
+        if (ms <= 0) {
+            return "NOW";
+        }
+        const minutes = Math.ceil(ms / MINUTE);
+        if (minutes < 60) {
+            return "IN " + minutes + " MIN";
+        }
+        return "IN " + Math.floor(minutes / 60) + " H " + pad2(minutes % 60);
+    };
+
+    /** "05:12" or "1:05:12" -- the big countdowns. */
+    const countdownText = function (ms) {
+        const total = Math.max(0, Math.floor(ms / 1000));
+        const h = Math.floor(total / 3600);
+        const m = Math.floor((total % 3600) / 60);
+        const sec = total % 60;
+        return (h > 0 ? h + ":" + pad2(m) : pad2(m)) + ":" + pad2(sec);
+    };
+
+    const driversText = function (count) {
+        const n = count || 0;
+        return n === 0 ? "NO DRIVERS YET" : n === 1 ? "1 DRIVER" : n + " DRIVERS";
+    };
+
+    const toneFor = function (carClass) {
+        const key = String(carClass || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+        if (CLASS_TONES[key]) {
+            return CLASS_TONES[key];
+        }
+        let h = 0;
+        for (let i = 0; i < key.length; i++) {
+            h = (h * 31 + key.charCodeAt(i)) % 997;
+        }
+        return FALLBACK_TONES[h % FALLBACK_TONES.length];
+    };
+
+    const timeOf = function (iso) {
+        const t = Date.parse(iso);
+        return isNaN(t) ? 0 : t;
+    };
+
+    const isMine = function (race) {
+        return race.status === "registered";
+    };
+
+    const trackText = function (race) {
+        return race.trackLayout ? race.track + " " + race.trackLayout : race.track;
+    };
+
+    /**
+     * What a race is right now, from the clock rather than only from the last fetch, so
+     * a race whose registration closed a minute ago does not still offer "Register".
+     */
+    const phaseOf = function (race, now) {
+        const start = timeOf(race.startTime);
+        // Without a known duration the server's own status says when a race is over.
+        const end = race.durationMinutes ? start + race.durationMinutes * MINUTE : Infinity;
+        if (race.status === "finished" || (start && now >= end)) {
+            return "finished";
+        }
+        if (race.status === "in_progress" || (start && now >= start)) {
+            return "live";
+        }
+        if (isMine(race)) {
+            return "registered";
+        }
+        const closes = timeOf(race.registrationCloses);
+        if (race.status === "closed" || (closes && now >= closes)) {
+            return "closed";
+        }
+        const opens = timeOf(race.registrationOpens);
+        if (race.status === "scheduled" && !(opens && now >= opens)) {
+            return "scheduled";
+        }
+        return "open";
+    };
+
+    /** The timeline group a race belongs to. */
+    const bucketOf = function (race, now) {
+        const start = timeOf(race.startTime);
+        if (now >= start) {
+            return { key: "live", label: "RACING NOW", order: 0 };
+        }
+        if (start - now <= 30 * MINUTE) {
+            return { key: "soon", label: "NEXT 30 MINUTES", order: 1 };
+        }
+        if (start - now <= 2 * HOUR) {
+            return { key: "next", label: "NEXT 2 HOURS", order: 2 };
+        }
+        const diff = dayDiff(start, now);
+        if (diff === 0) {
+            return { key: "today", label: "LATER TODAY", order: 3 };
+        }
+        return { key: "d" + diff, label: dayText(start, now), order: 3 + diff };
+    };
+
+    const loadPrefs = function () {
+        try {
+            return JSON.parse(window.localStorage.getItem(PREFS_KEY) || "{}") || {};
+        } catch (e) {
+            return {};
+        }
+    };
+
+    const savePrefs = function (prefs) {
+        try {
+            window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+        } catch (e) {
+            // storage full or unavailable: preferences are a nicety
+        }
+    };
+
+    // ------------------------------------------------------------- transports
+
+    const parseResponse = function (body) {
+        if (!body || typeof body !== "object") {
+            throw new Error("Empty response from the companion server");
+        }
+        if (body.success === false) {
+            throw new Error(body.error || "Request failed");
+        }
+        return body;
+    };
+
+    /** Plain HTTP, for the browser. */
+    const httpTransport = function (base) {
+        return {
+            name: "http",
+            request: function (method, path, body) {
+                const options = { method: method };
+                if (body !== undefined) {
+                    options.headers = { "Content-Type": "application/json" };
+                    options.body = JSON.stringify(body);
+                }
+                return fetch(base + path, options).then(function (res) {
+                    return res.json().catch(function () {
+                        throw new Error("HTTP " + res.status);
+                    });
+                }).then(parseResponse);
+            },
+            onStatus: function () {
+                return function () {};
+            },
+            close: function () {}
+        };
+    };
+
+    // ------------------------------------------------------------------ markup
+
+    const SHELL = [
+        '<div class="dp-shell">',
+        '  <header class="dp-top">',
+        '    <div class="dp-brand">',
+        '      <div class="dp-brand-mark"><span></span><span></span><span></span></div>',
+        '      <div class="dp-brand-text">',
+        '        <div class="dp-brand-title">DAILY PORTAL</div>',
+        '        <div class="dp-brand-sub">ACEVO.GG DAILY RACING</div>',
+        "      </div>",
+        "    </div>",
+        '    <div class="dp-views" data-ref="views"></div>',
+        '    <div class="dp-top-right">',
+        '      <div class="dp-clock" data-ref="clock">--:--</div>',
+        '      <div class="dp-conn" data-ref="conn"><span class="dp-dot"></span><span data-ref="connText">CONNECTING</span></div>',
+        '      <button class="dp-account" data-ref="account" data-action="auth"></button>',
+        '      <button class="dp-icon" data-action="refresh" data-ref="refreshBtn">REFRESH</button>',
+        '      <button class="dp-icon dp-icon--close dp-only-game" data-action="close">CLOSE</button>',
+        "    </div>",
+        "  </header>",
+        '  <div class="dp-body">',
+        '    <div class="dp-main">',
+        '      <section class="dp-hero" data-ref="hero"></section>',
+        '      <nav class="dp-filters" data-ref="filters"></nav>',
+        '      <div class="dp-scroll-wrap">',
+        '        <div class="dp-scroll" data-ref="scroll">',
+        '          <div class="dp-banner" data-ref="banner"></div>',
+        '          <div class="dp-list" data-ref="list"></div>',
+        "        </div>",
+        '        <div class="dp-track" data-ref="track"><div class="dp-thumb" data-ref="thumb"></div></div>',
+        "      </div>",
+        "    </div>",
+        '    <aside class="dp-side" data-ref="side"></aside>',
+        "  </div>",
+        '  <footer class="dp-foot">',
+        '    <span data-ref="source">&nbsp;</span>',
+        '    <span class="dp-foot-keys" data-ref="keys"></span>',
+        '    <span data-ref="updated">&nbsp;</span>',
+        "  </footer>",
+        '  <div class="dp-modal" data-ref="modal"><div class="dp-modal-backdrop" data-action="modal-cancel"></div><div class="dp-modal-box" data-ref="modalBox"></div></div>',
+        '  <div class="dp-toasts" data-ref="toasts"></div>',
+        '  <div class="dp-rem-probe" data-ref="remProbe"></div>',
+        "</div>"
+    ].join("\n");
+
+    // ---------------------------------------------------------------- mounting
+
+    /**
+     * Render the portal into `root`.
+     *
+     * options:
+     *   transport  { name, request(method, path, body) -> Promise, onStatus?, retry?, cheapReads? }
+     *              httpTransport(...) in the browser; the file bridge in game (required)
+     *   env        "browser" | "game"                           (default "browser")
+     *   scroller   function ({ body, track, thumb }) -> { sync, detach } | null
+     *   onClose    called by the close button (game only)
+     *   onNext     function ({ series, start, serverOpen } | null): the player's next booked race
+     *   joinServer function ("join:ip:port|password") -> { ok, reason? } (or a Promise of it):
+     *              take the player to that server; not ok = fall back to the clipboard
+     *   log        function (text)
+     *
+     * Returns { refresh, destroy, visible(on) }.
+     */
+    const mount = function (root, options) {
+        const opts = options || {};
+        const env = opts.env || "browser";
+        const transport = opts.transport;
+        const log = opts.log || function () {};
+        const prefs = loadPrefs();
+
+        const s = {
+            races: [],
+            auth: { authenticated: false },
+            warning: "",
+            updatedAt: 0,
+            loading: true,
+            loadError: "",
+            conn: transport.name === "http" ? "online" : "connecting",
+            view: prefs.view === "series" ? "series" : "timeline",
+            filter: prefs.filter || "all",
+            classFilter: prefs.classFilter || "",
+            selectedId: null,
+            sheetOpen: false,
+            wide: true,
+            busy: {},
+            modal: null,
+            timers: [],
+            destroyed: false,
+            visible: true,
+            scroller: null,
+            unsubscribe: null,
+            listeners: [],
+            dataKey: "",
+            changed: false,
+            authKnown: false,
+            ticks: 0
+        };
+
+        root.innerHTML = SHELL;
+        const shell = root.querySelector(".dp-shell");
+        let shellBase = "dp-shell dp-env-" + env;
+        shell.className = shellBase;
+
+        const refs = {};
+        Array.prototype.forEach.call(root.querySelectorAll("[data-ref]"), function (el) {
+            refs[el.getAttribute("data-ref")] = el;
+        });
+
+        const listen = function (target, type, fn) {
+            target.addEventListener(type, fn);
+            s.listeners.push(function () {
+                target.removeEventListener(type, fn);
+            });
+        };
+
+        const remember = function () {
+            savePrefs({ view: s.view, filter: s.filter, classFilter: s.classFilter });
+        };
+
+        const authed = function () {
+            return Boolean(s.auth && s.auth.authenticated);
+        };
+
+        // ---------------------------------------------------------- requests
+
+        const api = function (method, path, body) {
+            return transport.request(method, path, body);
+        };
+
+        const toast = function (message, tone) {
+            const el = document.createElement("div");
+            el.className = "dp-toast dp-toast--" + (tone || "info");
+            el.innerHTML = '<span class="dp-toast-mark"></span><span>' + esc(message) + "</span>";
+            refs.toasts.appendChild(el);
+            setTimeout(function () {
+                el.className += " is-shown";
+            }, 20);
+            setTimeout(function () {
+                if (el.parentNode) {
+                    el.parentNode.removeChild(el);
+                }
+            }, TOAST_MS);
+        };
+
+        const loadAuth = function () {
+            return api("GET", "/auth/status").then(function (res) {
+                const was = authed();
+                const wasExpired = Boolean(s.auth && s.auth.expired);
+                const wasSignIn = JSON.stringify((s.auth && s.auth.signIn) || null);
+                s.auth = res.data || { authenticated: false };
+                const signInChanged = JSON.stringify(s.auth.signIn || null) !== wasSignIn;
+                const now = authed();
+                renderTop();
+
+                if (now && !was && s.authKnown) {
+                    // Signed in elsewhere (the sign-in window): pick it up without a click.
+                    toast("Connected to acevo.gg" + (s.auth.username ? " as " + s.auth.username : ""), "success");
+                    if (s.modal && s.modal.kind === "login") {
+                        closeModal();
+                    }
+                    loadEvents();
+                } else if (!now && was && s.authKnown) {
+                    loadEvents(true);
+                } else if (s.modal && s.modal.kind === "login" && (now !== was || Boolean(s.auth.expired) !== wasExpired || signInChanged)) {
+                    renderLogin();
+                }
+                if (now !== was) {
+                    renderDetail(Date.now());
+                    renderFoot();
+                }
+                s.authKnown = true;
+            }).catch(function (e) {
+                log("auth status failed: " + e.message);
+            });
+        };
+
+        const loadEvents = function (quiet) {
+            if (!quiet && s.races.length === 0) {
+                s.loading = true;
+                renderList(Date.now());
+            }
+            if (!quiet) {
+                refs.refreshBtn.className = "dp-icon is-spinning";
+            }
+            return api("GET", "/api/daily-races").then(function (res) {
+                const races = Array.isArray(res.data) ? res.data : [];
+                const key = JSON.stringify([races, res.warning]);
+                s.changed = key !== s.dataKey || Boolean(s.loadError);
+                s.dataKey = key;
+                s.races = races;
+                s.warning = res.warning || "";
+                s.loadError = "";
+                s.updatedAt = res.at || Date.now();
+            }).catch(function (e) {
+                s.changed = s.loadError !== e.message;
+                s.loadError = e.message;
+                log("events failed: " + e.message);
+            }).then(function () {
+                const first = s.loading;
+                s.loading = false;
+                refs.refreshBtn.className = "dp-icon";
+                // Frequent polls usually bring the same data: leave the DOM (and hover,
+                // scroll position) alone unless something actually changed.
+                if (first || s.changed || !quiet) {
+                    renderAll();
+                } else {
+                    renderFoot();
+                }
+            });
+        };
+
+        const refresh = function () {
+            if (transport.retry) {
+                transport.retry();
+            }
+            return Promise.all([loadAuth(), loadEvents()]);
+        };
+
+        const setBusy = function (id, on) {
+            if (on) {
+                s.busy[id] = true;
+            } else {
+                delete s.busy[id];
+            }
+            renderAll();
+        };
+
+        const register = function (race, carId) {
+            setBusy(race.id, true);
+            return api("POST", "/api/daily-races/" + encodeURIComponent(race.id) + "/register", carId ? { carId: carId } : undefined)
+                .then(function () {
+                    toast("You're on the grid: " + race.series + " at " + clockText(timeOf(race.startTime)), "success");
+                    return loadEvents(true);
+                })
+                .catch(function (e) {
+                    toast(e.message, "error");
+                })
+                .then(function () {
+                    setBusy(race.id, false);
+                });
+        };
+
+        const withdraw = function (race) {
+            setBusy(race.id, true);
+            return api("POST", "/api/daily-races/" + encodeURIComponent(race.id) + "/withdraw")
+                .then(function () {
+                    toast("Withdrew from " + race.series + " at " + clockText(timeOf(race.startTime)), "info");
+                    return loadEvents(true);
+                })
+                .catch(function (e) {
+                    toast(e.message, "error");
+                })
+                .then(function () {
+                    setBusy(race.id, false);
+                });
+        };
+
+        // ------------------------------------------------------------ derived
+
+        const findRace = function (id) {
+            return s.races.filter(function (r) { return r.id === id; })[0];
+        };
+
+        const upcoming = function (now) {
+            return s.races.filter(function (r) {
+                return phaseOf(r, now) !== "finished";
+            }).sort(function (a, b) {
+                return timeOf(a.startTime) - timeOf(b.startTime);
+            });
+        };
+
+        const passesFilters = function (race, now) {
+            const phase = phaseOf(race, now);
+            if (s.filter === "open" && phase !== "open") {
+                return false;
+            }
+            if (s.filter === "mine" && !isMine(race)) {
+                return false;
+            }
+            if (s.classFilter && race.carClass !== s.classFilter) {
+                return false;
+            }
+            return true;
+        };
+
+        const myNext = function (now) {
+            return upcoming(now).filter(function (r) {
+                return isMine(r) || (phaseOf(r, now) === "live" && r.registeredSplit);
+            })[0];
+        };
+
+        /** The race worth suggesting: soonest open race, preferring one with drivers. */
+        const suggestion = function (now) {
+            const open = upcoming(now).filter(function (r) {
+                return phaseOf(r, now) === "open" && timeOf(r.registrationCloses || r.startTime) - now > MINUTE;
+            });
+            const soon = open.filter(function (r) {
+                return timeOf(r.startTime) - now <= 45 * MINUTE;
+            });
+            const busy = soon.slice().sort(function (a, b) {
+                return (b.registeredCount || 0) - (a.registeredCount || 0);
+            })[0];
+            return (busy && busy.registeredCount ? busy : open[0]) || null;
+        };
+
+        const popularId = function (now) {
+            let best = null;
+            upcoming(now).forEach(function (r) {
+                if (phaseOf(r, now) !== "open" && !isMine(r)) {
+                    return;
+                }
+                if ((r.registeredCount || 0) >= POPULAR_MIN_DRIVERS && (!best || r.registeredCount > best.registeredCount)) {
+                    best = r;
+                }
+            });
+            return best ? best.id : null;
+        };
+
+        /** The race the detail panel shows: the selection, else your next, else the suggestion. */
+        const detailRace = function (now) {
+            const picked = s.selectedId && findRace(s.selectedId);
+            if (picked && phaseOf(picked, now) !== "finished") {
+                return picked;
+            }
+            return myNext(now) || suggestion(now) || upcoming(now)[0] || null;
+        };
+
+        // ------------------------------------------------------------ modals
+
+        const closeModal = function () {
+            s.modal = null;
+            refs.modal.className = "dp-modal";
+            refs.modalBox.innerHTML = "";
+        };
+
+        const showModal = function (modal, html) {
+            s.modal = modal;
+            refs.modalBox.innerHTML = html;
+            refs.modal.className = "dp-modal is-open dp-modal--" + modal.kind;
+        };
+
+        const raceHeader = function (race) {
+            const start = timeOf(race.startTime);
+            return '<div class="dp-sheet-race dp-tone-' + toneFor(race.carClass) + '">' +
+                '<div class="dp-sheet-race-bar"></div>' +
+                "<div>" +
+                '<div class="dp-sheet-race-title">' + esc(race.series) + "</div>" +
+                '<div class="dp-sheet-race-sub">' + esc(upper(trackText(race))) + " &middot; " + dayText(start, Date.now()) + " " + clockText(start) + "</div>" +
+                "</div></div>";
+        };
+
+        const openRegister = function (race) {
+            if (!authed()) {
+                openLogin();
+                return;
+            }
+            showModal({ kind: "car", race: race, cars: null, carId: "" },
+                '<div class="dp-modal-kicker">REGISTER</div>' + raceHeader(race) +
+                '<div class="dp-skeleton-lines"><div></div><div></div><div></div></div>');
+
+            api("GET", "/api/daily-races/" + encodeURIComponent(race.id) + "/register-form").then(function (res) {
+                if (!s.modal || s.modal.race !== race) {
+                    return;
+                }
+                const cars = (res.data && res.data.cars) || [];
+                if (cars.length === 0) {
+                    closeModal();
+                    toast("No eligible cars for this race", "error");
+                    return;
+                }
+                // Even with one car, the player confirms: registering is never a side effect.
+                s.modal.cars = cars;
+                s.modal.carId = res.data.selectedCarId || cars[0].id;
+                renderCarModal();
+            }).catch(function (e) {
+                closeModal();
+                toast(e.message, "error");
+            });
+        };
+
+        const renderCarModal = function () {
+            const m = s.modal;
+            const list = m.cars.map(function (car) {
+                const on = car.id === m.carId;
+                return '<button class="dp-car' + (on ? " is-selected" : "") + '" data-action="pick-car" data-id="' + esc(car.id) + '">' +
+                    '<span class="dp-car-radio"></span><span class="dp-car-name">' + esc(car.name) + "</span></button>";
+            }).join("");
+
+            refs.modalBox.innerHTML =
+                '<div class="dp-modal-kicker">' + (m.cars.length === 1 ? "CONFIRM REGISTRATION" : "CHOOSE YOUR CAR") + "</div>" + raceHeader(m.race) +
+                '<div class="dp-car-list">' + list + "</div>" +
+                '<div class="dp-modal-actions">' +
+                '<button class="dp-btn dp-btn--ghost" data-action="modal-cancel">CANCEL</button>' +
+                '<button class="dp-btn dp-btn--go" data-action="confirm-register">REGISTER</button>' +
+                "</div>";
+        };
+
+        const openWithdraw = function (race) {
+            showModal({ kind: "withdraw", race: race },
+                '<div class="dp-modal-kicker">WITHDRAW?</div>' + raceHeader(race) +
+                '<p class="dp-modal-text">Your grid slot is released. You can register again for as long as registration is open.</p>' +
+                '<div class="dp-modal-actions">' +
+                '<button class="dp-btn dp-btn--ghost" data-action="modal-cancel">KEEP MY SPOT</button>' +
+                '<button class="dp-btn dp-btn--danger" data-action="confirm-withdraw">WITHDRAW</button>' +
+                "</div>");
+        };
+
+        const renderLogin = function () {
+            const expired = !authed() && s.auth && s.auth.expired;
+            const opened = s.modal && s.modal.opened;
+            let body;
+            let actions;
+            let kicker;
+
+            if (authed()) {
+                kicker = "ACEVO.GG ACCOUNT";
+                body = '<div class="dp-login-state dp-login-state--ok"><span class="dp-login-icon"></span><div>' +
+                    "<b>Connected" + (s.auth.username ? " as " + esc(s.auth.username) : "") + "</b>" +
+                    "<p>You can register and withdraw from here. Your session stays on this PC and is only sent to acevo.gg.</p></div></div>";
+                actions = '<button class="dp-btn dp-btn--ghost" data-action="sign-out">SIGN OUT</button>' +
+                    '<button class="dp-btn dp-btn--go" data-action="modal-cancel">DONE</button>';
+            } else {
+                const signIn = (s.auth && s.auth.signIn) || {};
+                const waiting = signIn.state === "opening" || signIn.state === "waiting";
+                kicker = expired ? "SIGN-IN EXPIRED" : "SIGN IN TO REGISTER";
+                body = '<h3 class="dp-login-title">' + (expired ? "Sign in again to keep racing" : "One click, with your Steam account") + "</h3>" +
+                    '<div class="dp-login-steps">' +
+                    '<div class="dp-login-step' + (waiting ? " is-done" : " is-current") + '"><b>1</b><span>A sign-in window opens' + (env === "game" ? " on your desktop (Alt+Tab)" : "") + "</span></div>" +
+                    '<div class="dp-login-step' + (waiting ? " is-current" : "") + '"><b>2</b><span>Sign in on Steam\'s own page</span></div>' +
+                    '<div class="dp-login-step"><b>3</b><span>It closes by itself and you\'re in</span></div>' +
+                    "</div>";
+                if (waiting) {
+                    body += '<div class="dp-waiting"><span class="dp-dot dp-dot--pulse"></span>WAITING FOR YOU IN THE ' +
+                        esc(upper(signIn.browser || "SIGN-IN")) + " WINDOW&hellip;</div>";
+                } else if (signIn.state === "failed" && signIn.message) {
+                    body += '<div class="dp-banner dp-banner--error is-shown">' + esc(signIn.message) + "</div>";
+                }
+                body += '<p class="dp-modal-fine">Browsing needs no account. The portal never sees your Steam password. ' +
+                    'Trouble with the window? <a href="#" data-action="open-login">Sign in another way</a>.</p>';
+                actions = waiting
+                    ? '<button class="dp-btn dp-btn--ghost" data-action="steam-cancel">CANCEL</button>' +
+                      '<button class="dp-btn dp-btn--steam is-disabled">WINDOW OPEN&hellip;</button>'
+                    : '<button class="dp-btn dp-btn--ghost" data-action="modal-cancel">LATER</button>' +
+                      '<button class="dp-btn dp-btn--steam" data-action="steam-login"><span class="dp-steam-mark"></span>' +
+                      (opened ? "TRY AGAIN" : "SIGN IN WITH STEAM") + "</button>";
+            }
+
+            refs.modalBox.innerHTML = '<div class="dp-modal-kicker">' + kicker + "</div>" + body +
+                '<div class="dp-modal-actions">' + actions + "</div>";
+        };
+
+        const openLogin = function () {
+            showModal({ kind: "login", opened: false }, "");
+            renderLogin();
+        };
+
+        const steamLogin = function () {
+            s.modal.opened = true;
+            api("POST", "/auth/steam-login").then(function (res) {
+                s.auth = res.data || s.auth;
+                renderLogin();
+            }).catch(function (e) {
+                toast(e.message, "error");
+                renderLogin();
+            });
+            renderLogin();
+        };
+
+        /** The manual fallback: the cookie-paste page in the web browser. */
+        const startLogin = function () {
+            if (env === "browser") {
+                window.open("/login", "_blank");
+                return;
+            }
+            api("POST", "/auth/open-browser").then(function () {
+                toast("Sign-in page opened in your web browser", "info");
+            }).catch(function (e) {
+                toast(e.message, "error");
+            });
+        };
+
+        const signOut = function () {
+            api("POST", "/auth/logout").then(function () {
+                toast("Signed out of acevo.gg", "info");
+                closeModal();
+                return Promise.all([loadAuth(), loadEvents()]);
+            }).catch(function (e) {
+                toast(e.message, "error");
+            });
+        };
+
+        /**
+         * Join a server. In game the host takes you straight to it (AC EVO's server list,
+         * opened on that server with its password filled in); otherwise, or when that is not
+         * possible from this screen, the join string goes on the clipboard for the Paste
+         * button at the top right of the game's server list.
+         */
+        const joinServer = function (server, kind) {
+            const what = kind === "race" ? "race server" : "practice server";
+            const viaClipboard = function (prefix) {
+                return api("POST", "/api/clipboard", { text: server.join }).then(function () {
+                    toast((prefix ? prefix + " " : "") + "Copied the " + what + ". In AC EVO: Drive > Multiplayer > Server List > Paste.", "success");
+                });
+            };
+            let attempt;
+            try {
+                attempt = opts.joinServer ? opts.joinServer(server.join) : null;
+            } catch (e) {
+                log("join failed: " + e.message);
+                attempt = null;
+            }
+            Promise.resolve(attempt).then(function (result) {
+                if (result && result.ok) {
+                    toast("Opening the " + what + ": pick your car and press JOIN.", "success");
+                    if (opts.onClose) {
+                        opts.onClose();
+                    }
+                    return null;
+                }
+                return viaClipboard(result && result.reason);
+            }).catch(function (e) {
+                toast(e.message + " Server " + server.name + ", password " + server.password + ".", "error");
+            });
+        };
+
+        // ------------------------------------------------------- small parts
+
+        const pipsHtml = function (count) {
+            let html = "";
+            for (let i = 0; i < Math.min(count, MAX_PIPS); i++) {
+                html += '<span class="dp-pip"></span>';
+            }
+            if (count > MAX_PIPS) {
+                html += '<span class="dp-pip-more">+' + (count - MAX_PIPS) + "</span>";
+            }
+            return html;
+        };
+
+        /** The one thing you can do with a race, sized for a row or the detail panel. */
+        const actionHtml = function (race, phase, size) {
+            const cls = size === "lg" ? " dp-btn--lg dp-btn--block" : "";
+            const id = ' data-id="' + esc(race.id) + '"';
+            if (s.busy[race.id]) {
+                return '<button class="dp-btn dp-btn--ghost is-disabled' + cls + '"><span class="dp-spinner"></span>WORKING</button>';
+            }
+            // Your race's server is up: joining is the only thing left to do.
+            if (raceServerOf(race) && (phase === "registered" || phase === "live")) {
+                return '<button class="dp-btn dp-btn--join' + cls + '" data-action="join" data-value="race"' + id + ">" +
+                    (size === "sm" ? "JOIN" : "JOIN RACE SERVER") + "</button>";
+            }
+            if (phase === "registered") {
+                return '<button class="dp-btn dp-btn--ghost dp-btn--withdraw' + cls + '" data-action="withdraw"' + id + ">WITHDRAW</button>";
+            }
+            if (phase === "open") {
+                return authed()
+                    ? '<button class="dp-btn dp-btn--go' + cls + '" data-action="register"' + id + ">REGISTER</button>"
+                    : '<button class="dp-btn dp-btn--go dp-btn--signin' + cls + '" data-action="register"' + id + ">" +
+                      (size === "lg" ? "SIGN IN TO REGISTER" : "REGISTER") + "</button>";
+            }
+            if (phase === "live") {
+                return '<span class="dp-state dp-state--live' + (size === "lg" ? " dp-state--lg" : "") + '"><span class="dp-dot dp-dot--pulse"></span>LIVE</span>';
+            }
+            if (phase === "scheduled") {
+                const opens = timeOf(race.registrationOpens);
+                return '<span class="dp-state' + (size === "lg" ? " dp-state--lg" : "") + '">' + (opens ? "OPENS " + clockText(opens) : "NOT OPEN YET") + "</span>";
+            }
+            return '<span class="dp-state' + (size === "lg" ? " dp-state--lg" : "") + '">CLOSED</span>';
+        };
+
+        const raceServerOf = function (race) {
+            return isMine(race) && race.raceServer && race.raceServer.join ? race.raceServer : null;
+        };
+
+        const practiceOf = function (race) {
+            return (race.practiceServers || []).filter(function (p) { return p && p.join; });
+        };
+
+        /**
+         * The detail panel's SERVERS block: your race server (or when it opens) and the
+         * event's practice lobbies, each with a JOIN button and its password.
+         */
+        const serversHtml = function (race, phase, now) {
+            const line = function (kind, label, server, action, value, primary) {
+                return '<div class="dp-server dp-server--' + kind + '">' +
+                    '<div class="dp-server-info"><div class="dp-server-kind">' + label + "</div>" +
+                    '<div class="dp-server-name">' + esc(server.name) + "</div>" +
+                    (server.password ? '<div class="dp-server-pass">PASSWORD <b>' + esc(server.password) + "</b></div>" : "") +
+                    "</div>" +
+                    '<button class="dp-btn ' + (primary ? "dp-btn--join" : "dp-btn--ghost") + '" data-action="' + action + '" data-value="' + esc(value) + '" data-id="' + esc(race.id) + '">JOIN</button>' +
+                    "</div>";
+            };
+            let html = "";
+            const raceServer = raceServerOf(race);
+            if (raceServer) {
+                html += line("race", "RACE SERVER", raceServer, "join", "race", true);
+            } else if (isMine(race) && phase !== "finished") {
+                const opens = timeOf(race.raceServerOpensAt);
+                html += '<div class="dp-server dp-server--pending"><div class="dp-server-info"><div class="dp-server-kind">RACE SERVER</div>' +
+                    '<div class="dp-server-name">' + (opens && opens > now
+                        ? "Opens at " + clockText(opens) + ' &middot; <span data-relative="' + opens + '">' + relativeText(opens - now) + "</span>"
+                        : "Opening any moment now") + "</div></div></div>";
+            }
+            practiceOf(race).forEach(function (p, i) {
+                html += line("practice", "PRACTICE &middot; OPEN TO ALL", p, "join", "practice:" + i, false);
+            });
+            if (!html && !authed()) {
+                html = '<div class="dp-detail-hint">Sign in to see the practice servers.</div>';
+            }
+            return html ? '<div class="dp-detail-label dp-detail-label--others">SERVERS</div><div class="dp-servers">' + html + "</div>" : "";
+        };
+
+        /** "IN 12 MIN" with urgency colour, kept live by the tick. */
+        const whenHtml = function (race, phase, now) {
+            const start = timeOf(race.startTime);
+            if (phase === "live") {
+                return '<span class="dp-when dp-when--live">RACING</span>';
+            }
+            const closes = timeOf(race.registrationCloses);
+            const urgent = (phase === "open" || phase === "registered") && start - now < 10 * MINUTE;
+            return '<span class="dp-when' + (urgent ? " dp-when--soon" : "") + '" data-relative="' + start + '">' + relativeText(start - now) + "</span>" +
+                (phase === "open" && closes && closes - now < 5 * MINUTE ? '<span class="dp-flag dp-flag--amber">CLOSING</span>' : "");
+        };
+
+        // ------------------------------------------------------------- render
+
+        const renderTop = function () {
+            refs.clock.textContent = clockText(Date.now());
+
+            const connText = { online: "ONLINE", connecting: "CONNECTING", offline: "SERVER OFFLINE" };
+            refs.connText.textContent = connText[s.conn] || upper(s.conn);
+            refs.conn.className = "dp-conn dp-conn--" + s.conn;
+
+            const expired = !authed() && s.auth && s.auth.expired;
+            const signingIn = s.auth && s.auth.signIn && (s.auth.signIn.state === "waiting" || s.auth.signIn.state === "opening");
+            refs.account.className = "dp-account " + (authed() ? "is-in" : expired ? "is-expired" : "is-out");
+            refs.account.innerHTML = authed()
+                ? '<span class="dp-account-dot"></span><span>' + esc(upper(s.auth.username || "SIGNED IN")) + "</span>"
+                : '<span class="dp-account-dot"></span><span>' + (signingIn ? "SIGNING IN&hellip;" : expired ? "SIGN-IN EXPIRED" : "SIGN IN") + "</span>";
+
+            const view = function (key, label, hotkey) {
+                return '<button class="dp-view' + (s.view === key ? " is-active" : "") + '" data-action="view" data-value="' + key + '">' +
+                    label + (env === "browser" ? '<span class="dp-kbd">' + hotkey + "</span>" : "") + "</button>";
+            };
+            refs.views.innerHTML = view("timeline", "UP NEXT", "1") + view("series", "BY SERIES", "2");
+        };
+
+        const heroServerLine = function (race, live, start, closes, now) {
+            if (raceServerOf(race)) {
+                return '<span class="dp-hero-open">RACE SERVER OPEN</span>';
+            }
+            const opens = timeOf(race.raceServerOpensAt);
+            if (opens && opens > now) {
+                return "SERVER OPENS " + clockText(opens);
+            }
+            if (live) {
+                return "WAITING FOR THE SERVER";
+            }
+            return dayText(start, now) + " " + clockText(start) + (closes && closes > now ? " &middot; GRID LOCKS " + clockText(closes) : "");
+        };
+
+        /** JOIN RACE once the server is up; until then, a way into practice. */
+        const heroJoinHtml = function (race) {
+            const id = ' data-id="' + esc(race.id) + '"';
+            if (raceServerOf(race)) {
+                return '<div class="dp-hero-cta"><button class="dp-btn dp-btn--join dp-btn--lg dp-btn--pulse" data-action="join" data-value="race"' + id + ">JOIN RACE</button></div>";
+            }
+            if (practiceOf(race).length) {
+                return '<div class="dp-hero-cta"><button class="dp-btn dp-btn--ghost" data-action="join" data-value="practice:0"' + id + ">JOIN PRACTICE</button></div>";
+            }
+            return "";
+        };
+
+        const renderHero = function (now) {
+            const mine = myNext(now);
+            if (mine) {
+                const start = timeOf(mine.startTime);
+                const live = now >= start;
+                const closes = timeOf(mine.registrationCloses);
+                refs.hero.className = "dp-hero dp-hero--mine dp-tone-" + toneFor(mine.carClass) + (live ? " is-live" : "");
+                refs.hero.innerHTML =
+                    '<div class="dp-hero-bar"></div>' +
+                    '<div class="dp-hero-main" data-action="select" data-id="' + esc(mine.id) + '">' +
+                    '<div class="dp-hero-kicker"><span class="dp-dot' + (live ? " dp-dot--live dp-dot--pulse" : " dp-dot--ok") + '"></span>' +
+                    (live ? "YOUR RACE IS ON" : "YOU'RE ON THE GRID") + "</div>" +
+                    '<div class="dp-hero-title">' + esc(mine.series) + "</div>" +
+                    '<div class="dp-hero-sub">' + [
+                        esc(upper(trackText(mine))),
+                        mine.car ? esc(upper(mine.car)) : "",
+                        driversText(mine.registeredCount),
+                        mine.registeredSplit ? "SPLIT " + mine.registeredSplit : ""
+                    ].filter(Boolean).join(" &middot; ") + "</div>" +
+                    "</div>" +
+                    '<div class="dp-hero-count">' +
+                    '<div class="dp-hero-count-label">' + (live ? "STARTED AT " + clockText(start) : "LIGHTS OUT IN") + "</div>" +
+                    '<div class="dp-hero-count-value" data-countdown="' + start + '">' + (live ? "LIVE" : countdownText(start - now)) + "</div>" +
+                    '<div class="dp-hero-count-at">' + heroServerLine(mine, live, start, closes, now) + "</div>" +
+                    "</div>" +
+                    heroJoinHtml(mine);
+                return;
+            }
+
+            const next = suggestion(now);
+            if (next) {
+                const start = timeOf(next.startTime);
+                refs.hero.className = "dp-hero dp-hero--idle dp-tone-" + toneFor(next.carClass);
+                refs.hero.innerHTML =
+                    '<div class="dp-hero-bar"></div>' +
+                    '<div class="dp-hero-main" data-action="select" data-id="' + esc(next.id) + '">' +
+                    '<div class="dp-hero-kicker">NO RACE BOOKED &middot; ' + (next.registeredCount ? "JUMP IN" : "NEXT UP") + "</div>" +
+                    '<div class="dp-hero-title">' + esc(next.series) + "</div>" +
+                    '<div class="dp-hero-sub">' + esc(upper(trackText(next))) + " &middot; " + clockText(start) +
+                    ' &middot; <span data-relative="' + start + '">' + relativeText(start - now) + "</span>" +
+                    " &middot; " + driversText(next.registeredCount) + "</div>" +
+                    "</div>" +
+                    '<div class="dp-hero-cta">' + actionHtml(next, "open", "md") + "</div>";
+                return;
+            }
+
+            refs.hero.className = "dp-hero dp-hero--empty";
+            refs.hero.innerHTML = "";
+        };
+
+        const renderFilters = function (now) {
+            const races = upcoming(now);
+            const counts = { all: races.length, open: 0, mine: 0 };
+            const classes = [];
+            races.forEach(function (r) {
+                if (phaseOf(r, now) === "open") {
+                    counts.open++;
+                }
+                if (isMine(r)) {
+                    counts.mine++;
+                }
+                if (r.carClass && classes.indexOf(r.carClass) < 0) {
+                    classes.push(r.carClass);
+                }
+            });
+            classes.sort();
+
+            const tab = function (key, label) {
+                return '<button class="dp-seg' + (s.filter === key ? " is-active" : "") + '" data-action="filter" data-value="' + key + '">' +
+                    label + '<span class="dp-seg-count">' + counts[key] + "</span></button>";
+            };
+            const chip = function (value, label, tone) {
+                return '<button class="dp-chip' + (s.classFilter === value ? " is-active" : "") +
+                    (tone ? " dp-tone-" + tone : "") + '" data-action="class" data-value="' + esc(value) + '">' +
+                    (tone ? '<span class="dp-chip-dot"></span>' : "") + label + "</button>";
+            };
+
+            refs.filters.innerHTML =
+                '<div class="dp-segs">' + tab("all", "ALL") + tab("open", "OPEN") + tab("mine", "MY RACES") + "</div>" +
+                '<div class="dp-chips">' + chip("", "EVERY CLASS", "") +
+                classes.map(function (c) { return chip(c, esc(upper(c)), toneFor(c)); }).join("") + "</div>";
+        };
+
+        const timelineRow = function (race, now, selectedId, popular) {
+            const phase = phaseOf(race, now);
+            const start = timeOf(race.startTime);
+            const count = race.registeredCount || 0;
+            const tone = toneFor(race.carClass);
+            return '<div class="dp-row dp-row--' + phase + " dp-tone-" + tone + (race.id === selectedId ? " is-selected" : "") +
+                '" data-action="select" data-id="' + esc(race.id) + '">' +
+                '<div class="dp-row-time"><div class="dp-row-clock">' + clockText(start) + "</div>" + whenHtml(race, phase, now) + "</div>" +
+                '<div class="dp-row-bar"></div>' +
+                '<div class="dp-row-info">' +
+                '<div class="dp-row-title">' + esc(race.series) +
+                (isMine(race) ? '<span class="dp-flag dp-flag--green">ON THE GRID</span>' : "") +
+                (race.id === popular ? '<span class="dp-flag dp-flag--hot">POPULAR</span>' : "") + "</div>" +
+                '<div class="dp-row-sub">' + esc(upper(trackText(race))) + ' <span class="dp-sep">/</span> ' + esc(upper(race.carClass)) + "</div>" +
+                "</div>" +
+                '<div class="dp-row-drivers' + (count ? " has-drivers" : "") + '">' +
+                '<div class="dp-row-count"><b>' + count + "</b>" + (count === 1 ? "DRIVER" : "DRIVERS") + "</div>" +
+                '<div class="dp-pips">' + pipsHtml(count) + "</div>" +
+                "</div>" +
+                '<div class="dp-row-act">' + actionHtml(race, phase, "sm") + "</div>" +
+                "</div>";
+        };
+
+        const renderTimeline = function (races, now) {
+            const selected = (detailRace(now) || {}).id;
+            const popular = popularId(now);
+            let html = "";
+            let current = "";
+            races.forEach(function (race) {
+                const bucket = bucketOf(race, now);
+                if (bucket.key !== current) {
+                    current = bucket.key;
+                    const inBucket = races.filter(function (r) { return bucketOf(r, now).key === bucket.key; }).length;
+                    html += '<div class="dp-group dp-group--' + bucket.key + '"><span>' + bucket.label + '</span><i></i><em>' + inBucket + "</em></div>";
+                }
+                html += timelineRow(race, now, selected, popular);
+            });
+            return html;
+        };
+
+        const groupSeries = function (races) {
+            const groups = {};
+            const order = [];
+            races.forEach(function (race) {
+                const key = race.acevoEventId || race.series;
+                if (!groups[key]) {
+                    groups[key] = { key: key, first: race, races: [] };
+                    order.push(key);
+                }
+                groups[key].races.push(race);
+            });
+            return order.map(function (key) { return groups[key]; }).sort(function (a, b) {
+                const aMine = a.races.some(isMine) ? 0 : 1;
+                const bMine = b.races.some(isMine) ? 0 : 1;
+                return aMine - bMine || timeOf(a.races[0].startTime) - timeOf(b.races[0].startTime);
+            });
+        };
+
+        const seriesCard = function (group, now, selectedId) {
+            const r0 = group.first;
+            const tone = toneFor(r0.carClass);
+            const total = group.races.reduce(function (sum, r) { return sum + (r.registeredCount || 0); }, 0);
+            const picture = env === "browser" && r0.thumbnail
+                ? ' style="background-image: linear-gradient(90deg, rgba(16,17,20,0.96) 35%, rgba(16,17,20,0.55)), url(\'' + esc(r0.thumbnail) + '\')"'
+                : "";
+            const facts = [];
+            if (r0.durationMinutes) {
+                facts.push(r0.durationMinutes + " MIN");
+            }
+            if (r0.conditions) {
+                facts.push(esc(upper(r0.conditions)));
+            }
+
+            const chips = group.races.slice(0, 12).map(function (race) {
+                const phase = phaseOf(race, now);
+                const start = timeOf(race.startTime);
+                return '<button class="dp-time dp-time--' + phase + (race.id === selectedId ? " is-selected" : "") +
+                    '" data-action="select" data-id="' + esc(race.id) + '">' +
+                    "<b>" + clockText(start) + "</b>" +
+                    "<span>" + (phase === "live" ? "LIVE" : isMine(race) ? "YOU'RE IN" : (race.registeredCount || 0) + " DRV") + "</span>" +
+                    "</button>";
+            }).join("");
+
+            return '<article class="dp-card dp-tone-' + tone + (group.races.some(isMine) ? " is-mine" : "") + '">' +
+                '<div class="dp-card-head"' + picture + ">" +
+                '<div class="dp-card-badge">' + esc(upper(r0.carClass || "").slice(0, 10)) + "</div>" +
+                '<div class="dp-card-title">' + esc(r0.series) + "</div>" +
+                '<div class="dp-card-sub">' + esc(upper(trackText(r0))) + "</div>" +
+                '<div class="dp-card-facts">' + facts.map(function (f) { return "<span>" + f + "</span>"; }).join("") + "</div>" +
+                '<div class="dp-card-total' + (total ? " has-drivers" : "") + '"><b>' + total + "</b>DRIVERS</div>" +
+                "</div>" +
+                '<div class="dp-card-times">' + chips + "</div>" +
+                "</article>";
+        };
+
+        const renderSeries = function (races, now) {
+            const selected = (detailRace(now) || {}).id;
+            return '<div class="dp-cards">' + groupSeries(races).map(function (g) { return seriesCard(g, now, selected); }).join("") + "</div>";
+        };
+
+        const renderBanner = function () {
+            if (s.loadError && s.races.length === 0) {
+                const offlineHelp = s.conn === "offline"
+                    ? "<p>Start <b>ACE Daily Portal</b> on this PC (the DailyPortal app you installed it with). The portal reconnects by itself.</p>"
+                    : "";
+                refs.banner.className = "dp-banner dp-banner--error is-shown";
+                refs.banner.innerHTML = "<b>CAN'T REACH THE COMPANION</b><p>" + esc(s.loadError) + "</p>" + offlineHelp +
+                    '<button class="dp-btn dp-btn--ghost" data-action="refresh">TRY AGAIN</button>';
+                return;
+            }
+            if (s.warning) {
+                refs.banner.className = "dp-banner dp-banner--warn is-shown";
+                refs.banner.innerHTML = "<b>" + esc(s.warning) + "</b>" +
+                    (!authed() ? ' <a href="#" data-action="auth">SIGN IN</a>' : "");
+                return;
+            }
+            refs.banner.className = "dp-banner";
+            refs.banner.innerHTML = "";
+        };
+
+        const skeleton = function () {
+            let html = '<div class="dp-group"><span>LOADING RACES</span><i></i></div>';
+            for (let i = 0; i < 6; i++) {
+                html += '<div class="dp-row dp-row--skeleton"><div class="dp-row-time"><div class="dp-sk dp-sk--clock"></div></div>' +
+                    '<div class="dp-row-bar"></div><div class="dp-row-info"><div class="dp-sk dp-sk--title"></div><div class="dp-sk dp-sk--sub"></div></div></div>';
+            }
+            return html;
+        };
+
+        const emptyHtml = function () {
+            const what = s.filter === "mine"
+                ? ["NOTHING BOOKED YET", "Pick a race from UP NEXT and press REGISTER."]
+                : s.filter === "open"
+                ? ["NO RACE OPEN RIGHT NOW", "acevo.gg opens registration 4 hours before each start."]
+                : s.classFilter
+                ? ["NO " + esc(upper(s.classFilter)) + " RACES COMING UP", "Try every class."]
+                : ["NO UPCOMING RACES", "Check back in a little while."];
+            return '<div class="dp-empty"><div class="dp-empty-mark"></div><b>' + what[0] + "</b><p>" + what[1] + "</p>" +
+                (s.filter !== "all" || s.classFilter ? '<button class="dp-btn dp-btn--ghost" data-action="clear-filters">SHOW ALL RACES</button>' : "") +
+                "</div>";
+        };
+
+        const renderList = function (now) {
+            renderBanner();
+            if (s.loading) {
+                refs.list.innerHTML = skeleton();
+                syncScroll();
+                return;
+            }
+            const races = upcoming(now).filter(function (r) { return passesFilters(r, now); });
+            if (races.length === 0) {
+                refs.list.innerHTML = s.loadError ? "" : emptyHtml();
+            } else {
+                refs.list.innerHTML = s.view === "series" ? renderSeries(races, now) : renderTimeline(races, now);
+            }
+            syncScroll();
+        };
+
+        const fillPercent = function (from, to, now) {
+            if (now <= from) {
+                return 0;
+            }
+            if (now >= to || to <= from) {
+                return 100;
+            }
+            return Math.round(((now - from) / (to - from)) * 1000) / 10;
+        };
+
+        /**
+         * Where a race is in its life: registration -> grid locked -> race. Three segments
+         * that fill as time passes (not to scale: a 4-hour window next to a 30-second lock
+         * would hide the part that matters), each labelled with when it begins.
+         */
+        const phasesHtml = function (race, now) {
+            const start = timeOf(race.startTime);
+            const opens = timeOf(race.registrationOpens);
+            const closes = timeOf(race.registrationCloses);
+            if (!opens || !closes) {
+                return "";
+            }
+            const end = start + (race.durationMinutes || 20) * MINUTE;
+            const seg = function (cls, label, from, to) {
+                const state = now >= to ? " is-past" : now >= from ? " is-now" : "";
+                return '<div class="dp-phase dp-phase--' + cls + state + '">' +
+                    '<div class="dp-phase-bar"><div class="dp-phase-fill" data-fill="' + from + ":" + to + '" style="width:' + fillPercent(from, to, now) + '%"></div></div>' +
+                    '<div class="dp-phase-label">' + label + "</div>" +
+                    '<div class="dp-phase-time">' + clockText(from) + "</div>" +
+                    "</div>";
+            };
+            return '<div class="dp-phases">' +
+                seg("reg", "REGISTRATION", opens, closes) +
+                seg("grid", "GRID LOCKED", closes, start) +
+                seg("race", "RACE" + (race.durationMinutes ? " &middot; " + race.durationMinutes + " MIN" : ""), start, end) +
+                "</div>";
+        };
+
+        const detailHtml = function (race, now) {
+            const phase = phaseOf(race, now);
+            const start = timeOf(race.startTime);
+            const tone = toneFor(race.carClass);
+            const count = race.registeredCount || 0;
+            const live = phase === "live";
+            const siblings = upcoming(now).filter(function (r) {
+                return (r.acevoEventId || r.series) === (race.acevoEventId || race.series);
+            });
+            const picture = env === "browser" && race.thumbnail
+                ? ' style="background-image: linear-gradient(180deg, rgba(16,17,20,0.25), rgba(16,17,20,0.98)), url(\'' + esc(race.thumbnail) + '\')"'
+                : "";
+
+            const facts = [];
+            facts.push('<div class="dp-fact"><b class="' + (count ? "has-drivers" : "") + '">' + count + "</b><span>" + (count === 1 ? "DRIVER" : "DRIVERS") + "</span></div>");
+            if (race.durationMinutes) {
+                facts.push('<div class="dp-fact"><b>' + race.durationMinutes + "</b><span>MINUTES</span></div>");
+            }
+            if (race.splits) {
+                facts.push('<div class="dp-fact"><b>' + race.splits + "</b><span>" + (race.splits === 1 ? "SPLIT" : "SPLITS") + "</span></div>");
+            }
+
+            const others = siblings.filter(function (r) { return r.id !== race.id; }).slice(0, 8).map(function (r) {
+                const p = phaseOf(r, now);
+                return '<button class="dp-time dp-time--' + p + '" data-action="select" data-id="' + esc(r.id) + '">' +
+                    "<b>" + clockText(timeOf(r.startTime)) + "</b><span>" + (p === "live" ? "LIVE" : isMine(r) ? "YOU'RE IN" : (r.registeredCount || 0) + " DRV") + "</span></button>";
+            }).join("");
+
+            const countdownLabel = live ? "RACING SINCE " + clockText(start)
+                : phase === "registered" ? "LIGHTS OUT IN"
+                : "STARTS IN";
+
+            return '<div class="dp-detail dp-tone-' + tone + " dp-detail--" + phase + '">' +
+                '<div class="dp-detail-head"' + picture + ">" +
+                (s.wide ? "" : '<button class="dp-icon dp-detail-close" data-action="sheet-close">CLOSE</button>') +
+                '<div class="dp-detail-kicker"><span class="dp-chip-dot"></span>' + esc(upper(race.carClass)) +
+                (race.conditions ? " &middot; " + esc(upper(race.conditions)) : "") + "</div>" +
+                '<div class="dp-detail-title">' + esc(race.series) + "</div>" +
+                '<div class="dp-detail-sub">' + esc(upper(trackText(race))) + "</div>" +
+                "</div>" +
+                '<div class="dp-detail-body">' +
+                '<div class="dp-detail-start">' +
+                '<div><div class="dp-detail-label">' + dayText(start, now) + '</div><div class="dp-detail-clock">' + clockText(start) + "</div></div>" +
+                '<div class="dp-detail-countdown"><div class="dp-detail-label">' + countdownLabel + "</div>" +
+                '<div class="dp-detail-count' + (live ? " is-live" : "") + '"' + (live ? "" : ' data-countdown="' + start + '"') + ">" +
+                (live ? "LIVE" : countdownText(start - now)) + "</div></div>" +
+                "</div>" +
+                '<div class="dp-facts">' + facts.join("") + "</div>" +
+                (count ? '<div class="dp-pips dp-pips--lg">' + pipsHtml(count) + "</div>" : '<div class="dp-detail-hint">Be the first on the grid.</div>') +
+                phasesHtml(race, now) +
+                '<div class="dp-detail-act">' + actionHtml(race, phase, "lg") + "</div>" +
+                serversHtml(race, phase, now) +
+                (raceServerOf(race) && phase !== "live" ? '<div class="dp-detail-act dp-detail-act--sub">' +
+                    '<button class="dp-btn dp-btn--ghost dp-btn--withdraw dp-btn--block" data-action="withdraw" data-id="' + esc(race.id) + '">WITHDRAW</button></div>' : "") +
+                (others ? '<div class="dp-detail-label dp-detail-label--others">MORE ' + esc(upper(race.series)) + "</div>" +
+                    '<div class="dp-times">' + others + "</div>" : "") +
+                (race.description ? '<p class="dp-detail-desc">' + esc(race.description) + "</p>" : "") +
+                "</div></div>";
+        };
+
+        const renderDetail = function (now) {
+            const race = detailRace(now);
+            const html = race ? detailHtml(race, now)
+                : '<div class="dp-detail dp-detail--none"><div class="dp-empty-mark"></div><b>PICK A RACE</b><p>Its start, drivers and registration window show up here.</p></div>';
+            if (s.wide) {
+                refs.side.innerHTML = html;
+                shell.className = shellBase + " is-wide";
+            } else {
+                refs.side.innerHTML = "";
+                shell.className = shellBase + " is-narrow" + (s.sheetOpen ? " has-sheet" : "");
+                if (s.sheetOpen && race) {
+                    if (!s.modal || s.modal.kind === "sheet") {
+                        showModal({ kind: "sheet" }, html);
+                    }
+                }
+            }
+        };
+
+        const renderFoot = function () {
+            refs.source.innerHTML = s.updatedAt
+                ? '<span class="dp-dot dp-dot--ok"></span>LIVE FROM ACEVO.GG' + (authed() ? "" : " &middot; BROWSING AS GUEST")
+                : "&nbsp;";
+            refs.keys.innerHTML = env === "browser"
+                ? "<span class=\"dp-kbd\">&uarr;</span><span class=\"dp-kbd\">&darr;</span> PICK <span class=\"dp-kbd\">ENTER</span> REGISTER <span class=\"dp-kbd\">R</span> REFRESH"
+                : "";
+            refs.updated.innerHTML = s.updatedAt ? "UPDATED " + clockText(s.updatedAt) + (env === "game" ? " &middot; " + upper(transport.name) : "") : "&nbsp;";
+        };
+
+        const renderAll = function () {
+            const now = Date.now();
+            renderTop();
+            renderHero(now);
+            renderFilters(now);
+            renderList(now);
+            renderDetail(now);
+            renderFoot();
+            if (opts.onNext) {
+                const mine = myNext(now);
+                opts.onNext(mine ? { series: mine.series, start: timeOf(mine.startTime), serverOpen: Boolean(raceServerOf(mine)) } : null);
+            }
+        };
+
+        // -------------------------------------------------------- live clock
+
+        const measure = function () {
+            const width = shell.clientWidth || root.clientWidth || 0;
+            if (!width) {
+                return;
+            }
+            // In rem so the layout follows the game's resolution scaling too. Measured from a
+            // 10rem probe: Gameface's getComputedStyle does not report the cascade.
+            const rem = (refs.remProbe.offsetWidth || 160) / 10;
+            const wide = width / rem >= WIDE_REM;
+            if (wide !== s.wide) {
+                s.wide = wide;
+                if (wide && s.modal && s.modal.kind === "sheet") {
+                    closeModal();
+                }
+                s.sheetOpen = false;
+                renderDetail(Date.now());
+            }
+        };
+
+        const syncScroll = function () {
+            if (s.scroller) {
+                s.scroller.sync();
+            }
+        };
+
+        let lastPhaseKey = "";
+        const tick = function () {
+            if (s.destroyed || !s.visible) {
+                return;
+            }
+            const now = Date.now();
+            s.ticks++;
+            refs.clock.textContent = clockText(now);
+
+            Array.prototype.forEach.call(root.querySelectorAll("[data-countdown]"), function (el) {
+                const at = Number(el.getAttribute("data-countdown"));
+                const left = at - now;
+                el.textContent = left <= 0 ? "LIVE" : countdownText(left);
+                el.className = el.className.replace(/ is-final/g, "") + (left > 0 && left < MINUTE ? " is-final" : "");
+            });
+            Array.prototype.forEach.call(root.querySelectorAll("[data-relative]"), function (el) {
+                el.textContent = relativeText(Number(el.getAttribute("data-relative")) - now);
+            });
+            Array.prototype.forEach.call(root.querySelectorAll("[data-fill]"), function (el) {
+                const range = el.getAttribute("data-fill").split(":");
+                el.style.width = fillPercent(Number(range[0]), Number(range[1]), now) + "%";
+            });
+
+            // Re-render when a race changes phase (registration closed, race started...).
+            const phaseKey = s.races.map(function (r) { return phaseOf(r, now) + (bucketOf(r, now).key); }).join(",");
+            if (phaseKey !== lastPhaseKey) {
+                lastPhaseKey = phaseKey;
+                if (!s.loading) {
+                    renderAll();
+                }
+            }
+            measure();
+            // Gameface lays out after our render; re-measure the hand-made scrollbar.
+            syncScroll();
+        };
+
+        // ------------------------------------------------------------ events
+
+        const select = function (id) {
+            s.selectedId = id;
+            const now = Date.now();
+            if (s.wide) {
+                // Update only what shows the selection: the list's highlight and the panel.
+                Array.prototype.forEach.call(refs.list.querySelectorAll(".is-selected"), function (el) {
+                    el.className = el.className.replace(/ is-selected/g, "");
+                });
+                Array.prototype.forEach.call(refs.list.querySelectorAll('[data-id="' + id + '"]'), function (el) {
+                    if (el.getAttribute("data-action") === "select") {
+                        el.className += " is-selected";
+                    }
+                });
+                renderDetail(now);
+            } else {
+                s.sheetOpen = true;
+                if (s.modal && s.modal.kind === "sheet") {
+                    s.modal = null;
+                }
+                renderDetail(now);
+            }
+        };
+
+        const moveSelection = function (delta) {
+            const now = Date.now();
+            const races = upcoming(now).filter(function (r) { return passesFilters(r, now); });
+            if (!races.length) {
+                return;
+            }
+            const current = (detailRace(now) || {}).id;
+            let idx = -1;
+            races.forEach(function (r, i) {
+                if (r.id === current) {
+                    idx = i;
+                }
+            });
+            const next = races[Math.max(0, Math.min(races.length - 1, idx + delta))];
+            select(next.id);
+            const el = refs.list.querySelector('.dp-row[data-id="' + next.id + '"]');
+            if (el && el.scrollIntoView) {
+                el.scrollIntoView({ block: "nearest" });
+            }
+        };
+
+        const onClick = function (event) {
+            let el = event.target;
+            while (el && el !== root && !(el.getAttribute && el.getAttribute("data-action"))) {
+                el = el.parentNode;
+            }
+            if (!el || el === root || /(^| )is-disabled( |$)/.test(el.className || "")) {
+                return;
+            }
+            const action = el.getAttribute("data-action");
+            const id = el.getAttribute("data-id");
+            const value = el.getAttribute("data-value");
+            if (el.tagName === "A") {
+                event.preventDefault();
+            }
+
+            if (action === "select") {
+                select(id);
+            } else if (action === "refresh") {
+                refresh();
+            } else if (action === "close") {
+                if (opts.onClose) {
+                    opts.onClose();
+                }
+            } else if (action === "auth") {
+                openLogin();
+            } else if (action === "steam-login") {
+                steamLogin();
+            } else if (action === "steam-cancel") {
+                api("POST", "/auth/steam-login/cancel").then(function (res) {
+                    s.auth = res.data || s.auth;
+                    renderLogin();
+                }).catch(function () {});
+            } else if (action === "open-login") {
+                startLogin();
+            } else if (action === "sign-out") {
+                signOut();
+            } else if (action === "view") {
+                s.view = value === "series" ? "series" : "timeline";
+                remember();
+                renderTop();
+                renderList(Date.now());
+            } else if (action === "filter") {
+                s.filter = value;
+                remember();
+                renderFilters(Date.now());
+                renderList(Date.now());
+            } else if (action === "class") {
+                s.classFilter = value || "";
+                remember();
+                renderFilters(Date.now());
+                renderList(Date.now());
+            } else if (action === "clear-filters") {
+                s.filter = "all";
+                s.classFilter = "";
+                remember();
+                renderFilters(Date.now());
+                renderList(Date.now());
+            } else if (action === "register") {
+                const race = findRace(id);
+                if (race) {
+                    if (s.modal && s.modal.kind === "sheet") {
+                        closeModal();
+                        s.sheetOpen = false;
+                    }
+                    openRegister(race);
+                }
+            } else if (action === "withdraw") {
+                const race = findRace(id);
+                if (race) {
+                    if (s.modal && s.modal.kind === "sheet") {
+                        closeModal();
+                        s.sheetOpen = false;
+                    }
+                    openWithdraw(race);
+                }
+            } else if (action === "join") {
+                const race = findRace(id);
+                const server = race && (value === "race"
+                    ? raceServerOf(race)
+                    : practiceOf(race)[Number(String(value).split(":")[1]) || 0]);
+                if (server) {
+                    if (s.modal && s.modal.kind === "sheet") {
+                        closeModal();
+                        s.sheetOpen = false;
+                    }
+                    joinServer(server, value === "race" ? "race" : "practice");
+                }
+            } else if (action === "pick-car") {
+                if (s.modal && s.modal.kind === "car") {
+                    s.modal.carId = id;
+                    renderCarModal();
+                }
+            } else if (action === "confirm-register") {
+                if (s.modal && s.modal.kind === "car") {
+                    const m = s.modal;
+                    closeModal();
+                    register(m.race, m.carId);
+                }
+            } else if (action === "confirm-withdraw") {
+                if (s.modal && s.modal.kind === "withdraw") {
+                    const race = s.modal.race;
+                    closeModal();
+                    withdraw(race);
+                }
+            } else if (action === "modal-cancel" || action === "sheet-close") {
+                closeModal();
+                s.sheetOpen = false;
+            }
+        };
+
+        const onKey = function (event) {
+            if (!s.visible) {
+                return;
+            }
+            const key = event.key;
+            if (key === "Escape" || event.keyCode === 27) {
+                if (s.modal) {
+                    closeModal();
+                    s.sheetOpen = false;
+                    event.preventDefault();
+                }
+                return;
+            }
+            // Arrow keys and letters also drive the car in game: browser only.
+            if (env !== "browser" || (s.modal && s.modal.kind !== "sheet")) {
+                return;
+            }
+            const target = event.target;
+            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+                return;
+            }
+            if (key === "ArrowDown" || key === "j") {
+                moveSelection(1);
+                event.preventDefault();
+            } else if (key === "ArrowUp" || key === "k") {
+                moveSelection(-1);
+                event.preventDefault();
+            } else if (key === "Enter") {
+                const race = detailRace(Date.now());
+                if (race) {
+                    const phase = phaseOf(race, Date.now());
+                    if (phase === "open") {
+                        openRegister(race);
+                    } else if (phase === "registered") {
+                        openWithdraw(race);
+                    }
+                    event.preventDefault();
+                }
+            } else if (key === "1" || key === "2") {
+                s.view = key === "2" ? "series" : "timeline";
+                remember();
+                renderTop();
+                renderList(Date.now());
+            } else if (key === "r" || key === "R") {
+                refresh();
+            }
+        };
+
+        listen(root, "click", onClick);
+        listen(document, "keydown", onKey);
+        if (env === "browser") {
+            listen(window, "resize", measure);
+        }
+
+        if (transport.onStatus) {
+            let wasOffline = false;
+            s.unsubscribe = transport.onStatus(function (status) {
+                s.conn = status;
+                renderTop();
+                if (status === "offline") {
+                    wasOffline = true;
+                }
+                // Back after an outage (offline -> connecting -> online): fetch afresh.
+                if (status === "online" && wasOffline) {
+                    wasOffline = false;
+                    refresh();
+                } else if (status === "offline" && s.races.length === 0) {
+                    s.loadError = s.loadError || "Companion server is offline";
+                    s.loading = false;
+                    renderList(Date.now());
+                }
+            });
+        }
+
+        if (opts.scroller) {
+            s.scroller = opts.scroller({ body: refs.scroll, track: refs.track, thumb: refs.thumb });
+            if (s.scroller) {
+                // Part of the base class list, so layout changes (wide/narrow) keep it.
+                shellBase += " dp-manual-scroll";
+                shell.className = shellBase;
+            }
+        }
+
+        renderAll();
+        measure();
+        tick();
+        refresh();
+
+        // A transport whose reads are local (the in-game file bridge) can afford to poll
+        // often; over HTTP the server is asked less, and the login dialog polls faster.
+        const cheap = Boolean(transport.cheapReads);
+        let authTicks = 0;
+        s.timers.push(setInterval(tick, TICK_MS));
+        s.timers.push(setInterval(function () {
+            if (s.visible) {
+                loadEvents(true);
+            }
+        }, cheap ? 5000 : EVENTS_REFRESH_MS));
+        s.timers.push(setInterval(function () {
+            authTicks++;
+            const waiting = s.modal && s.modal.kind === "login";
+            if (waiting || cheap || authTicks * 2000 >= AUTH_REFRESH_MS) {
+                authTicks = 0;
+                loadAuth();
+            }
+        }, 2000));
+
+        return {
+            refresh: refresh,
+            /** Pause the clock while hidden; catch up when shown again. */
+            visible: function (on) {
+                s.visible = Boolean(on);
+                if (s.visible) {
+                    tick();
+                    loadEvents(true);
+                }
+            },
+            destroy: function () {
+                s.destroyed = true;
+                s.timers.forEach(function (id) {
+                    clearInterval(id);
+                });
+                s.listeners.forEach(function (off) {
+                    off();
+                });
+                if (s.unsubscribe) {
+                    s.unsubscribe();
+                }
+                if (s.scroller) {
+                    s.scroller.detach();
+                }
+                root.innerHTML = "";
+            }
+        };
+    };
+
+    window.DailyPortal = {
+        VERSION: "0.4.0",
+        mount: mount,
+        httpTransport: httpTransport,
+        // exposed for tests
+        _phaseOf: phaseOf,
+        _bucketOf: bucketOf,
+        _countdownText: countdownText,
+        _relativeText: relativeText
+    };
+})();

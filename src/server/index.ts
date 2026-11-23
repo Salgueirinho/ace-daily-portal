@@ -10,6 +10,7 @@ import {
   withdrawFromRace,
   invalidateRaceCache,
   warmRaceCache,
+  copyJoinString,
 } from "./api.ts";
 import { checkSession } from "./acevo.ts";
 import { startSteamLogin, steamLoginState, onSteamLoginChange, cancelSteamLogin } from "./steam-login.ts";
@@ -207,6 +208,12 @@ async function route(path: string, method: string, request: Request): Promise<Re
     return json(await withdrawFromRace(decodeURIComponent(withdrawMatch[1])), 200, request);
   }
 
+  // A server's join string onto the Windows clipboard, for the Paste button in AC EVO's
+  // server list (the game page has no clipboard of its own).
+  if (path === "/api/clipboard" && method === "POST") {
+    return json(await copyJoinString((await readJson(request)).text), 200, request);
+  }
+
   return notFound(request);
 }
 
@@ -280,7 +287,7 @@ onSteamLoginChange((state) => {
 console.log(`ACE Daily Portal companion server running at ${SELF}`);
 console.log(`  Portal:   ${SELF}/            Sign in: ${SELF}/login`);
 console.log(`  Preview:  ${SELF}/ingame/     MCP:     ${SELF}/mcp`);
-console.log(`  API:      /health  /auth/*  /api/daily-races[/:id[/register-form|/register|/withdraw]]`);
+console.log(`  API:      /health  /auth/*  /api/daily-races[/:id[/register-form|/register|/withdraw]]  /api/clipboard`);
 console.log(`  In game:  ${bridge ? "file bridge on" : "file bridge off (app not installed)"}`);
 
 export { server };

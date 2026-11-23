@@ -2,9 +2,9 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { $ } from "bun";
 
-const PROJECT_ROOT = join(import.meta.dir, "..");
+const PROJECT_ROOT = join(import.meta.dir, "..", "..");
 const EXTRACTED_DIR = join(PROJECT_ROOT, "extracted_ui");
-const UI_SOURCE_DIR = join(PROJECT_ROOT, "ui", "app");
+const UI_SOURCE_DIR = join(PROJECT_ROOT, "src", "ui", "app");
 const VENDOR_DIR = join(PROJECT_ROOT, "vendor");
 
 // Candidate paths for content.kspkg (Windows and Linux/Proton).
@@ -52,9 +52,8 @@ function printMissingRequirements() {
   console.error("  1. Assetto Corsa EVO content.kspkg (install the game first)");
   console.error("  2. A .kspkg tool (ACEvo.Package or ace-kspkg)");
   console.error("");
-  console.error("Clone tooling:");
-  console.error("    git clone https://github.com/Nenkai/ACEvo.Package.git vendor/ACEvo.Package");
-  console.error("    git clone https://github.com/ntpopgetdope/ace-kspkg.git vendor/ace-kspkg");
+  console.error("Fetch the tooling (git submodules in vendor/):");
+  console.error("    git submodule update --init");
   console.error("");
   console.error("Or install .NET 10 SDK and build ACEvo.Package:");
   console.error("    cd vendor/ACEvo.Package && dotnet build");
@@ -122,7 +121,7 @@ async function main() {
   const mainMenuPath = mainMenuCandidates.find((p) => existsSync(join(EXTRACTED_DIR, p)));
   if (!mainMenuPath) {
     console.error("Could not locate the main menu HTML entry point.");
-    console.error("Please inspect extracted_ui/ and update scripts/build-kspkg.ts.");
+    console.error("Please inspect extracted_ui/ and update src/scripts/build-kspkg.ts.");
     process.exit(1);
   }
 

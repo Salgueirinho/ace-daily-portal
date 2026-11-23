@@ -1,10 +1,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-// Importing the server module starts the Bun server (defined in server/index.ts).
+// Importing the server module starts the Bun server (defined in src/server/index.ts).
 import "../server/index.ts";
 
-const VENDOR_DIR = join(import.meta.dir, "..", "vendor");
+const VENDOR_DIR = join(import.meta.dir, "..", "..", "vendor");
 
 const REPOS = [
   {
@@ -32,14 +32,20 @@ function printBanner() {
   console.log("");
 }
 
+// The vendor repos are git submodules: a clone without --recursive leaves their folders
+// empty, so look for a file inside rather than the folder.
 function ensureVendorRepos() {
+  let missing = false;
   for (const repo of REPOS) {
-    if (existsSync(repo.dir)) {
-      console.log(`✓ ${repo.name} already cloned`);
+    if (existsSync(join(repo.dir, "README.md"))) {
+      console.log(`✓ ${repo.name}`);
       continue;
     }
-    console.log(`✗ ${repo.name} missing — clone with:`);
-    console.log(`    git clone ${repo.url} ${repo.dir}`);
+    missing = true;
+    console.log(`✗ ${repo.name} not checked out (${repo.url})`);
+  }
+  if (missing) {
+    console.log("  Fetch them with: git submodule update --init");
   }
 }
 
@@ -49,7 +55,7 @@ function printVerificationSteps() {
   console.log("  1. Open http://127.0.0.1:41920 in your browser");
   console.log("  2. Confirm acevo.gg races load with driver counts");
   console.log("  3. Test auth status at http://127.0.0.1:41920/auth/status");
-  console.log("  4. Test MCP: bun run scripts/test-mcp.ts");
+  console.log("  4. Test MCP: bun run src/scripts/test-mcp.ts");
   console.log("  5. Try the CLI: bun run cli races list");
   console.log("  6. Run 'bun run discover' tomorrow after AC EVO is installed");
   console.log("  7. Run 'bun run build:kspkg' once content.kspkg is found");

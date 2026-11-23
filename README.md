@@ -57,39 +57,44 @@ It provides two integration paths:
 
 ```
 ace-daily-portal/
-├── cli.ts                   # Unified CLI entrypoint
-├── server/                  # Bun + TypeScript companion backend
-│   ├── index.ts             # HTTP server with CORS + static UI serving
-│   ├── mcp.ts               # MCP server (tools + resources)
-│   ├── auth.ts              # Session / Steam OpenID helpers (stub)
-│   ├── api.ts               # Race list / register / withdraw handlers
-│   ├── discovery.ts         # AC EVO path discovery helpers
-│   ├── types.ts             # Shared TypeScript types
-│   └── data/
-│       └── session.json      # acevo.gg session (dev checkouts; gitignored)
-├── ui/app/                  # Shared portal UI (browser + in-game)
-│   ├── portal.js            # Renders the whole portal into any element; HTTP transport
-│   ├── login.html           # acevo.gg sign-in page (/login)
-│   ├── portal.css           # Gameface-safe styles (flexbox only, rem units, no grid/text-transform)
-│   └── index.html           # Browser shell
-├── ui/ingame/               # ACE UI App Loader adapter
-│   ├── app.json             # Loader manifest (loads on every page)
-│   ├── dailyportal.js       # Launcher + overlay, F7 hotkey, loader settings
-│   ├── dailyportal.css
-│   └── preview.html         # Browser preview with a stubbed loader: /ingame/
-├── scripts/                 # Build & dev runners
-│   ├── dev.ts               # Starts server, checks vendor repos
-│   ├── build-kspkg.ts       # Builds DailyPortal.kspkg from local content.kspkg
-│   ├── build-app-loader.ts  # Packages the ACE UI App Loader app
-│   ├── discover-ace.ts      # Locates AC EVO paths on this PC
-│   └── test-mcp.ts          # Quick MCP client smoke test
-├── vendor/                  # Cloned reference tooling
-│   ├── ACEvo.Package/       # Nenkai's .kspkg tool (needs .NET 10 SDK to build)
-│   ├── ACEUIAppLoader/      # Reference for loader mechanics
-│   └── ace-kspkg/           # Python .kspkg alternative
-├── extracted_ui/            # Extracted stock UI (gitignored, never committed)
-└── dist/                    # Built mod packages (gitignored)
-```
+├── src/                        # Our code
+│   ├── cli.ts                  # Unified CLI entrypoint
+│   ├── server/                 # Bun + TypeScript companion backend
+│   │   ├── main.ts             # Entry point of DailyPortal.exe / `bun run start`
+│   │   ├── index.ts            # HTTP server with CORS + static UI serving
+│   │   ├── api.ts              # Race list / register / withdraw / join handlers
+│   │   ├── acevo.ts            # acevo.gg pages: races, servers, registration
+│   │   ├── auth.ts             # Stored acevo.gg session
+│   │   ├── steam-login.ts      # One-click Steam sign-in
+│   │   ├── bridge.ts           # File bridge to the in-game app
+│   │   ├── install.ts          # Installs the app and the ACE UI App Loader
+│   │   ├── mcp.ts              # MCP server (tools + resources)
+│   │   ├── discovery.ts        # AC EVO path discovery helpers
+│   │   ├── types.ts            # Shared TypeScript types
+│   │   └── data/session.json   # acevo.gg session (dev checkouts; gitignored)
+│   ├── ui/
+│   │   ├── app/                # Shared portal UI (browser + in-game)
+│   │   │   ├── portal.js       # Renders the whole portal into any element
+│   │   │   ├── portal.css      # Gameface-safe styles (flexbox only, rem units)
+│   │   │   ├── index.html      # Browser shell
+│   │   │   └── login.html      # acevo.gg sign-in page (/login)
+│   │   └── ingame/             # ACE UI App Loader adapter
+│   │       ├── app.json        # Loader manifest (loads on every page)
+│   │       ├── dailyportal.js  # Launcher + overlay, F7 hotkey, server joining
+│   │       ├── dailyportal.css
+│   │       └── preview.html    # Browser preview with a stubbed loader: /ingame/
+│   └── scripts/                # Build & dev runners
+│       ├── dev.ts              # Starts the server, checks the vendor submodules
+│       ├── build-app-loader.ts # Packages the ACE UI App Loader app
+│       ├── build-kspkg.ts      # Builds DailyPortal.kspkg from local content.kspkg
+│       ├── discover-ace.ts     # Locates AC EVO paths on this PC
+│       └── test-mcp.ts         # Quick MCP client smoke test
+├── vendor/                     # Third-party tools, as git submodules
+│   ├── ACEUIAppLoader/         # github.com/dreasgrech/ACEUIAppLoader
+│   ├── ACEvo.Package/          # github.com/Nenkai/ACEvo.Package (.NET 10 SDK to build)
+│   └── ace-kspkg/              # github.com/ntpopgetdope/ace-kspkg (Python)
+├── extracted_ui/               # Extracted stock UI (gitignored, never committed)
+└── dist/                       # Built packages and DailyPortal.exe (gitignored)```
 
 ---
 
@@ -102,14 +107,11 @@ ace-daily-portal/
 - Python 3 (for the `ace-kspkg` alternative)
 - .NET 10 SDK (only if building `ACEvo.Package` from source)
 
-### Install dependencies & vendor references
+### Install dependencies & vendor submodules
 
 ```bash
 bun install
-
-git clone https://github.com/Nenkai/ACEvo.Package.git vendor/ACEvo.Package
-git clone https://github.com/dreasgrech/ACEUIAppLoader.git vendor/ACEUIAppLoader
-git clone https://github.com/ntpopgetdope/ace-kspkg.git vendor/ace-kspkg
+git submodule update --init   # vendor/ tools; or clone with --recursive
 ```
 
 ### Run the dev server
@@ -195,7 +197,7 @@ Then call the tool with `confirm: true`.
 
 ```bash
 bun run server &
-bun run scripts/test-mcp.ts
+bun run src/scripts/test-mcp.ts
 ```
 
 ---
@@ -223,7 +225,7 @@ bun run scripts/test-mcp.ts
 - **server → game:** the companion server keeps `bridge.json` in the app folder up to date: a heartbeat every 3 s, a snapshot of the race list and sign-in state (so the portal opens instantly, without a round trip), and the answers to recent requests;
 - **game → server:** the portal puts requests under the storage key `dailyportal.outbox`; the server watches the storage file (read-only) and answers through `bridge.json`.
 
-A register/withdraw makes the round trip in well under a second. If the server is not running, the portal says so and picks it up again as soon as `bridge.json` is fresh. `server/bridge.ts` has the details; `/ingame/` previews the same transport in a browser.
+A register/withdraw makes the round trip in well under a second. If the server is not running, the portal says so and picks it up again as soon as `bridge.json` is fresh. `src/server/bridge.ts` has the details; `/ingame/` previews the same transport in a browser.
 
 **Troubleshooting.** Search the newest file in `Saved Games\ACE\Logs` for `[DailyPortal]`: it logs the page it loaded on and every change in the server connection. No `ACEUIAppLoader` lines at all means the loader itself did not load (see its README).
 
@@ -261,7 +263,7 @@ Requires AC EVO installed locally.
 
 ### Signing in
 
-Press **CONNECT ACEVO.GG** (or REGISTER on any race) and then **SIGN IN WITH STEAM**: the companion opens the throwaway sign-in window described above (`server/steam-login.ts`), and the portal, in game too, picks up the session on its own. The fallback, "Sign in another way", is a page (http://127.0.0.1:41920/login) where you paste the `daily-races` request copied with *Copy as cURL* (or just its `Cookie` value). Either way the server checks the session with acevo.gg before keeping it. When acevo.gg ends the session, the portal shows **SIGN-IN EXPIRED** and carries on with the public data.
+Press **CONNECT ACEVO.GG** (or REGISTER on any race) and then **SIGN IN WITH STEAM**: the companion opens the throwaway sign-in window described above (`src/server/steam-login.ts`), and the portal, in game too, picks up the session on its own. The fallback, "Sign in another way", is a page (http://127.0.0.1:41920/login) where you paste the `daily-races` request copied with *Copy as cURL* (or just its `Cookie` value). Either way the server checks the session with acevo.gg before keeping it. When acevo.gg ends the session, the portal shows **SIGN-IN EXPIRED** and carries on with the public data.
 
 Race data is cached: the list is served instantly and refreshed in the background every 30 s at most (2 min while only the in-game heartbeat is asking), and register/withdraw update it at once.
 

@@ -12,6 +12,6 @@
     "noEmit": true,
     "types": ["@types/bun"]
   },
-  "include": ["server/**/*.ts", "scripts/**/*.ts"],
+  "include": ["src/**/*.ts"],
   "exclude": ["node_modules", "vendor", "dist", "extracted_ui"]
 }

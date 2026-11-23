@@ -1,0 +1,9 @@
+[submodule "vendor/ACEUIAppLoader"]
+	path = vendor/ACEUIAppLoader
+	url = https://github.com/dreasgrech/ACEUIAppLoader.git
+[submodule "vendor/ACEvo.Package"]
+	path = vendor/ACEvo.Package
+	url = https://github.com/Nenkai/ACEvo.Package.git
+[submodule "vendor/ace-kspkg"]
+	path = vendor/ace-kspkg
+	url = https://github.com/ntpopgetdope/ace-kspkg.git

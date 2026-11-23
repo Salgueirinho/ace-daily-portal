@@ -18,7 +18,7 @@
  *                   "dailyportal.outbox"; the engine saves it to ui_storage.uistorage at
  *                   once and the server watches that file.
  *
- * See server/bridge.ts for the measurements behind this.
+ * See src/server/bridge.ts for the measurements behind this.
  */
 (function () {
     "use strict";
@@ -301,6 +301,41 @@
         return ACEUIAppLoader.page === ACEUIAppLoader.HUD_PAGE;
     };
 
+    // ----------------------------------------------------------------- joining
+    //
+    // How AC EVO itself joins a server from outside the server list (game log, a join
+    // pushed by acevo.gg's backend):
+    //
+    //   EventServerRequestJoin 31.44.44.14:9623|901757
+    //   [UIGameModeEvent]: command: "goto" parameters: "multiplayer.html"
+    //       parameters: "multiplayer/serverlist/31.44.44.14:9623|901757" parameters: "false" parameters: "true"
+    //   ... setting targetted server password
+    //
+    // The menu pages handle that UIGameModeEvent by opening the server list on that server
+    // with its password set, so we raise the same event. Only from the main menus: in a
+    // session (HUD, pit lane) the player has to leave first.
+
+    const MENU_PAGES = ["menu.html", "multiplayer.html"];
+
+    const joinFromGame = function (join) {
+        const target = String(join || "").replace(/^join:/, "");
+        if (!/^[\w.-]+:\d+\|/.test(target)) {
+            return { ok: false };
+        }
+        if (MENU_PAGES.indexOf(ACEUIAppLoader.page) < 0) {
+            return { ok: false, reason: "Leave the session first." };
+        }
+        if (!window.engine || typeof window.engine.trigger !== "function") {
+            return { ok: false };
+        }
+        me.log("joining " + target.replace(/\|.*/, "|***"));
+        window.engine.trigger("UIGameModeEvent", {
+            command: "goto",
+            parameters: ["multiplayer.html", "multiplayer/serverlist/" + target, "false", "true"]
+        });
+        return { ok: true };
+    };
+
     const attach = function (root) {
         const st = {
             open: false,
@@ -315,9 +350,10 @@
         root.innerHTML =
             '<div class="dpg-bar" data-ref="bar">' +
             '  <div class="dpg-launcher" data-ref="launcher">' +
-            '    <span class="dpg-launcher-mark"></span>' +
+            '    <span class="dpg-mark"><i></i><i></i><i></i></span>' +
             '    <span class="dpg-launcher-text">DAILY PORTAL</span>' +
             '    <span class="dpg-launcher-next" data-ref="next"></span>' +
+            '    <span class="dpg-key" data-ref="key"></span>' +
             "  </div>" +
             "</div>" +
             '<div class="dpg-overlay" data-ref="overlay">' +
@@ -336,16 +372,26 @@
             bar.className = "dpg-bar dpg-" + corner + (hidden || st.open ? " is-hidden" : "");
         };
 
+        const keyEl = root.querySelector("[data-ref=key]");
+
+        /** Collapsed: the launcher counts down to your race, amber in the last 5 minutes. */
         const renderLauncher = function () {
             const now = Date.now();
-            if (st.next && st.next.start) {
-                const live = now >= st.next.start;
-                nextEl.textContent = live ? "LIVE" : shortCountdown(st.next.start - now);
-                nextEl.className = "dpg-launcher-next is-shown" + (live ? " is-live" : "");
+            if (st.next && st.next.serverOpen) {
+                nextEl.textContent = "SERVER OPEN";
+                nextEl.className = "dpg-launcher-next is-shown is-join";
+            } else if (st.next && st.next.start) {
+                const left = st.next.start - now;
+                const live = left <= 0;
+                nextEl.textContent = live ? "LIVE" : shortCountdown(left);
+                nextEl.className = "dpg-launcher-next is-shown" + (live ? " is-live" : left < 5 * 60000 ? " is-soon" : "");
             } else {
                 nextEl.textContent = "";
                 nextEl.className = "dpg-launcher-next";
             }
+            const key = String(setting("toggleKey") || "");
+            keyEl.textContent = key.replace(/^Key/, "");
+            keyEl.className = "dpg-key" + (key ? " is-shown" : "");
         };
 
         const setOpen = function (on) {
@@ -374,6 +420,7 @@
                 st.next = next;
                 renderLauncher();
             },
+            joinServer: joinFromGame,
             scroller: function (parts) {
                 return ACEUIAppLoader.scroll.attach({
                     body: parts.body,

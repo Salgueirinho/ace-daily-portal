@@ -12,7 +12,7 @@ const subcommand = args[1];
 function printUsage() {
   console.log("ACE Daily Portal CLI");
   console.log("");
-  console.log("Usage: bun run cli.ts <command> [args]");
+  console.log("Usage: bun run src/cli.ts <command> [args]");
   console.log("");
   console.log("Commands:");
   console.log("  server                      Start the companion server");

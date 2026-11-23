@@ -8,6 +8,11 @@
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #0d0e10; overflow: hidden; }
     #app { width: 100%; height: 100%; }
+    /* Browser-only touches, kept out of portal.css because the game's engine warns on them. */
+    .dp-shell { font-variant-numeric: tabular-nums; }
+    .dp-scroll::-webkit-scrollbar { width: 0.5rem; }
+    .dp-scroll::-webkit-scrollbar-track { background: #0b0c0e; }
+    .dp-scroll::-webkit-scrollbar-thumb { background: #2c3139; border-radius: 0.25rem; }
   </style>
 </head>
 <body>

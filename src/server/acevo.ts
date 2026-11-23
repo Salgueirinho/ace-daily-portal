@@ -1,5 +1,5 @@
 import { parse } from "node-html-parser";
-import type { DailyRace, AuthSession } from "./types.ts";
+import type { DailyRace, AuthSession, GameServer } from "./types.ts";
 
 const ACEVO_BASE = "https://acevo.gg";
 
@@ -169,8 +169,101 @@ function mapStatus(statusClass: string, startMs: number, now: number): DailyRace
   return startMs <= now ? "in_progress" : "closed";
 }
 
+// ------------------------------------------------------------------- servers
+//
+// Every event page lists its practice lobbies ("Open to everyone. No need to register"):
+// a lobby name, a password and a Copy Details button whose data-value is the game's join
+// string, "join:ip:port|password". The page repeats the sidebar for small screens, hence
+// the de-duplication.
+//
+// The race server is per registration, on /user_championships/:id. Until it opens, the
+// name and password are countdowns (data-countdown-target = seconds to go); acevo.gg then
+// pushes the details live over its RaceServerReadyChannel, and a fresh page load renders
+// them, with the join string on the .seasons-split-<id>-server-details button.
+
+const JOIN_RE = /^join:[\w.-]+:\d+\|[^\s"'<>]*$/;
+
+function cleanText(text: string | undefined): string {
+  return (text ?? "").replace(/\s+/g, " ").trim();
+}
+
+function passwordOf(join: string): string {
+  return join.slice(join.indexOf("|") + 1);
+}
+
+export function parsePracticeServers(html: string): GameServer[] {
+  const root = parse(html);
+  const servers: GameServer[] = [];
+  for (const button of root.querySelectorAll(".copy-to-clipboard[data-value]")) {
+    const join = button.getAttribute("data-value")?.trim() ?? "";
+    if (!JOIN_RE.test(join) || servers.some((s) => s.join === join)) continue;
+    if (/seasons-split-\d+-server-details/.test(button.getAttribute("class") ?? "")) continue; // a race server
+    // Event page: <div><dl>Lobby Name / Password</dl><button/></div>.
+    // Registration page: <li><span>name</span><button/></li>.
+    const box = button.parentNode;
+    const name =
+      cleanText(box?.querySelector("dl .ff-code")?.text) ||
+      cleanText(box?.querySelector("span")?.text) ||
+      "Practice server";
+    servers.push({ name, password: passwordOf(join), join });
+  }
+  return servers;
+}
+
+export interface RaceServerInfo {
+  server: GameServer | null;
+  /** When acevo.gg reveals the server, if it has not yet. */
+  opensAt: string | null;
+}
+
+export function parseRaceServer(html: string, now = Date.now()): RaceServerInfo {
+  const root = parse(html);
+  const details = root.querySelector("[class*='-server-details']");
+  const join = details?.getAttribute("data-value")?.trim() ?? "";
+  const field = (suffix: string) => {
+    const el = root.querySelector(`span[class*='-server-${suffix}']`);
+    return el && !el.querySelector("[data-unit]") ? cleanText(el.text) : "";
+  };
+  const name = field("name");
+  const password = field("password");
+
+  if (JOIN_RE.test(join) || (name && password)) {
+    return {
+      server: {
+        name: name || "Race server",
+        password: password || (join ? passwordOf(join) : ""),
+        join: JOIN_RE.test(join) ? join : "",
+      },
+      opensAt: null,
+    };
+  }
+  const seconds = Number(root.querySelector("[data-countdown-target]")?.getAttribute("data-countdown-target"));
+  return { server: null, opensAt: Number.isFinite(seconds) ? new Date(now + seconds * 1000).toISOString() : null };
+}
+
+// A registration page is read once to learn when its server opens, then again only around
+// that moment; once the server is known it does not change.
+const RACE_SERVER_RETRY_MS = 15_000;
+const raceServerCache = new Map<string, { at: number; info: RaceServerInfo }>();
+
+export async function fetchRaceServer(session: AuthSession, registrationPath: string): Promise<RaceServerInfo> {
+  const now = Date.now();
+  const hit = raceServerCache.get(registrationPath);
+  if (hit) {
+    if (hit.info.server) return hit.info;
+    const opensAt = hit.info.opensAt ? Date.parse(hit.info.opensAt) : 0;
+    if (opensAt - now > 20_000 || now - hit.at < RACE_SERVER_RETRY_MS) return hit.info;
+  }
+  const res = await fetchHtml(registrationPath, session);
+  if (!res.ok) return hit?.info ?? { server: null, opensAt: null };
+  const info = parseRaceServer(res.html);
+  raceServerCache.set(registrationPath, { at: now, info });
+  return info;
+}
+
 export function parseEventRaces(html: string, meta: EventMeta, now = Date.now()): DailyRace[] {
   const root = parse(html);
+  const practiceServers = parsePracticeServers(html);
   const duration = Number(html.match(/(\d+)\s*min\+?\s*to complete/i)?.[1] ?? 0);
   const window = html.match(/opens\s+(\d+)\s+hours?\s+and\s+closes\s+(\d+)\s+(second|minute)s?\s+before/i);
   const opensBeforeMs = window ? Number(window[1]) * 3_600_000 : 0;
@@ -210,10 +303,15 @@ export function parseEventRaces(html: string, meta: EventMeta, now = Date.now())
       registeredCount: badge ? Number(badge) : 0,
       maxEntries: 0,
       status,
-      serverAddress: null,
+      practiceServers,
+      raceServer: null,
       thumbnail: meta.thumbnail,
       acevoEventId: meta.eventId,
       acevoRaceId: raceId,
+      acevoRegistrationPath:
+        status === "registered" || /user_registered/.test(statusClass)
+          ? row.querySelector("a[href^='/user_championships/']")?.getAttribute("href") ?? undefined
+          : undefined,
     });
   }
   return races;
@@ -245,10 +343,32 @@ export async function fetchDailyRaces(
       )
     );
     const races = pages.flat().sort((a, b) => a.startTime.localeCompare(b.startTime));
+    if (who !== ANONYMOUS) await attachRaceServers(who, races);
     return { success: true, races };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+/** Your races' server details: the next few hours of registrations only. */
+async function attachRaceServers(session: AuthSession, races: DailyRace[], now = Date.now()): Promise<void> {
+  const mine = races.filter(
+    (r) =>
+      r.acevoRegistrationPath &&
+      Date.parse(r.startTime) - now < 6 * 3_600_000 &&
+      Date.parse(r.startTime) + Math.max(r.durationMinutes, 30) * 60_000 > now
+  );
+  await Promise.all(
+    mine.map(async (race) => {
+      try {
+        const info = await fetchRaceServer(session, race.acevoRegistrationPath!);
+        race.raceServer = info.server;
+        if (info.opensAt) race.raceServerOpensAt = info.opensAt;
+      } catch {
+        // keep the race; its server shows on the next refresh
+      }
+    })
+  );
 }
 
 export interface CarOption {

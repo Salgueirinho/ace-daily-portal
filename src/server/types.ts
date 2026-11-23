@@ -22,10 +22,30 @@ export interface DailyRace {
   maxEntries: number;
   /** "scheduled": registration has not opened yet (acevo.gg opens it 4 h before). */
   status: "open" | "registered" | "scheduled" | "closed" | "in_progress" | "finished";
-  serverAddress: string | null;
+  /** Practice lobbies for the event: public, open to everyone, no registration. */
+  practiceServers?: GameServer[];
+  /**
+   * The race server for a race you are registered for. acevo.gg reveals it shortly before
+   * the start (`raceServerOpensAt`); null until then.
+   */
+  raceServer?: GameServer | null;
+  raceServerOpensAt?: string;
   thumbnail: string;
   acevoEventId?: string;
   acevoRaceId?: string;
+  /** Your registration's page on acevo.gg (/user_championships/:id), where its server shows. */
+  acevoRegistrationPath?: string;
+}
+
+/** A multiplayer server as acevo.gg hands it out. */
+export interface GameServer {
+  name: string;
+  password: string;
+  /**
+   * The game's own join string, "join:ip:port|password": what acevo.gg's Copy Details
+   * button copies and AC EVO's server list pastes.
+   */
+  join: string;
 }
 
 export interface AuthSession {
