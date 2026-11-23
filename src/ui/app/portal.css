@@ -360,7 +360,8 @@
   flex-direction: row;
   align-items: center;
   height: 2rem;
-  padding: 0 0.875rem;
+  padding: 0 0.75rem;
+  white-space: nowrap;
   border: 0;
   border-radius: 0.375rem;
   background-color: transparent;
@@ -411,8 +412,10 @@
   display: flex;
   flex-direction: row;
   align-items: center;
+  flex-shrink: 0;
   height: 2rem;
   padding: 0 0.875rem 0 0.75rem;
+  white-space: nowrap;
   border-radius: 1rem;
   border: 0.0625rem solid var(--line-2);
   background-color: var(--panel);
@@ -920,6 +923,216 @@
 .dp-detail--closed .dp-pip,
 .dp-detail--scheduled .dp-pip { background-color: var(--dim); }
 .dp-pips--lg .dp-pip { width: 0.5rem; height: 0.5rem; margin: 0 0.1875rem 0.1875rem 0; }
+
+/* --------------------------------------------------------------- results */
+
+.dp-filters.is-hidden { display: none; }
+
+.dp-flag--gold { background-color: rgba(242, 193, 78, 0.16); color: #f2c14e; }
+
+.dp-pos--gold { --tone: #f2c14e; --tone-soft: rgba(242, 193, 78, 0.15); }
+.dp-pos--silver { --tone: #c0c7d1; --tone-soft: rgba(192, 199, 209, 0.14); }
+.dp-pos--bronze { --tone: #cd7f32; --tone-soft: rgba(205, 127, 50, 0.16); }
+
+.dp-result {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-height: 4.25rem;
+  margin-bottom: 0.375rem;
+  padding: 0.4375rem 0 0.4375rem 0.25rem;
+  border-radius: 0.5rem;
+  border: 0.0625rem solid transparent;
+  border-left: 0.1875rem solid var(--tone);
+  background-color: var(--panel);
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.dp-result:hover { background-color: var(--panel-2); }
+
+.dp-result.is-selected {
+  background-color: var(--panel-2);
+  border-color: var(--line-2);
+  border-left-color: var(--tone);
+}
+
+.dp-result-pos {
+  flex-shrink: 0;
+  width: 4.5rem;
+  text-align: center;
+}
+
+.dp-result-pos b {
+  display: block;
+  font-size: 1.625rem;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--tone);
+}
+
+.dp-result-pos span {
+  display: block;
+  margin-top: 0.125rem;
+  font-size: 0.5rem;
+  font-weight: 900;
+  letter-spacing: 0.1rem;
+  color: var(--muted);
+}
+
+.dp-result-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 0.75rem;
+}
+
+.dp-result-title {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  font-size: 0.9375rem;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.dp-result-sub {
+  margin-top: 0.125rem;
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.07rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dp-result-when {
+  flex-shrink: 0;
+  width: 7rem;
+  text-align: right;
+  font-size: 0.625rem;
+  font-weight: 800;
+  letter-spacing: 0.06rem;
+  color: var(--muted);
+}
+
+.dp-result-go {
+  flex-shrink: 0;
+  width: 3.5rem;
+  padding-right: 0.75rem;
+  text-align: right;
+  font-size: 0.5625rem;
+  font-weight: 900;
+  letter-spacing: 0.1rem;
+  color: var(--dim);
+}
+
+.dp-result--skeleton {
+  cursor: default;
+  border-left-color: var(--line);
+}
+
+.dp-result--skeleton .dp-result-pos {
+  width: 3.5rem;
+  height: 1.5rem;
+  margin: 0 0.5rem;
+  border-radius: 0.25rem;
+  background-color: var(--panel-3);
+  animation: dp-pulse 1.4s ease-in-out infinite;
+}
+
+.dp-more {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 2.5rem;
+  margin: 0.75rem 0 0.5rem;
+  border-radius: 0.5rem;
+  border: 0.0625rem solid var(--line-2);
+  background-color: transparent;
+  color: var(--soft);
+  font-size: 0.6875rem;
+  font-weight: 800;
+  letter-spacing: 0.1rem;
+}
+
+.dp-more:hover { background-color: var(--panel-2); color: #ffffff; }
+
+.dp-results-loading {
+  padding: 0.75rem 0;
+  text-align: center;
+  font-size: 0.625rem;
+  font-weight: 800;
+  letter-spacing: 0.12rem;
+  color: var(--muted);
+}
+
+.dp-class {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 1rem;
+  border: 0.0625rem solid var(--line);
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+.dp-class-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-height: 1.75rem;
+  padding: 0 0.5rem;
+  border-top: 0.0625rem solid var(--line);
+  font-size: 0.6875rem;
+}
+
+.dp-class-row:first-child { border-top: 0; }
+
+.dp-class-row--head {
+  background-color: var(--panel-2);
+  color: var(--dim);
+  font-size: 0.5rem;
+  font-weight: 900;
+  letter-spacing: 0.12rem;
+}
+
+.dp-class-row.is-you {
+  background-color: var(--tone-soft);
+  color: #ffffff;
+}
+
+.dp-class-pos {
+  flex-shrink: 0;
+  width: 1.75rem;
+  text-align: center;
+  font-weight: 900;
+}
+
+.dp-class-driver {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-right: 0.5rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dp-class-lap {
+  flex-shrink: 0;
+  width: 4.25rem;
+  text-align: right;
+  color: var(--soft);
+}
+
+.dp-class-pts {
+  flex-shrink: 0;
+  width: 2.25rem;
+  text-align: right;
+  font-weight: 800;
+}
 
 /* ----------------------------------------------------------- series cards */
 

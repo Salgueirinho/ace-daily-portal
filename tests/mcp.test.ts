@@ -27,6 +27,9 @@ describe("MCP sessions", () => {
 
       expect(names).toContain("list_daily_races");
       expect(names).toContain("get_registration_form");
+      expect(names).toContain("list_my_results");
+      expect(names).toContain("get_race_classification");
+      expect(names).toContain("get_series_standings");
       expect(names).toContain("register_for_race");
       expect(secondTools.tools.map((tool) => tool.name)).toEqual(names);
 

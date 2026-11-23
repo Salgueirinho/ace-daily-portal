@@ -29,7 +29,9 @@ inside AC EVO through the ACE UI App Loader.
 | Register/withdraw with immediate cache patch + background confirmation | ✅ |
 | Shared race cache (30 s fresh / 10 min stale), event-page cache, generation guard | ✅ |
 | `splits`, `maxEntries`, `gridRatingMin/Max`, `car` in the list | ⚠️ always `0` / `""` |
-| Results, history, standings, driver profile | ❌ |
+| My results history (`/drivers/me/results`, paginated) | ✅ |
+| Race classification (full field, best lap, points) and season standings | ✅ |
+| Driver profile | ❌ |
 
 ### Authentication (`auth.ts`, `steam-login.ts`, `login.html`)
 
@@ -45,10 +47,10 @@ inside AC EVO through the ACE UI App Loader.
 
 | Feature | State |
 |---|---|
-| REST: health, auth, races, register-form, register, withdraw, clipboard | ✅ |
+| REST: health, auth, races, results/classification/standings, register-form, register, withdraw, clipboard | ✅ |
 | Loopback-only bind; origin allowlist for mutations | ✅ |
-| MCP: 9 tools + 2 resources, mutations gated by env + `confirm` | ✅ |
-| CLI: server/dev/build/discover/install/uninstall/doctor/races/auth/mcp | ✅ |
+| MCP: 12 tools + 2 resources, mutations gated by env + `confirm` | ✅ |
+| CLI: server/dev/build/discover/install/uninstall/doctor/races/results/auth/mcp | ✅ |
 | Retry/backoff/429 handling for acevo.gg | ✅ GET only |
 | Offline snapshot of the last race list | ✅ 6 h |
 | Multiple simultaneous MCP clients | ✅ one server/transport per session |
@@ -68,7 +70,7 @@ inside AC EVO through the ACE UI App Loader.
 | Ticks, phase re-render, toasts, skeleton/empty/error states | ✅ |
 | Keyboard navigation (browser only; arrows drive the car in game) | ✅ |
 | Search, favorites/pins, saved filter presets | ❌ |
-| Results/history/standings screens | ❌ |
+| RESULTS view: history, classification, series standings, load more | ✅ |
 | Notifications: server open, 10-minute warning, registration open | ✅ desktop + in-game |
 | Localization | ❌ English only (Gameface blocks `Intl`) |
 
@@ -107,7 +109,7 @@ inside AC EVO through the ACE UI App Loader.
 | Feature | State |
 |---|---|
 | Typecheck (`bun run typecheck`) | ✅ |
-| Parser/bridge/auth/manifest tests (`bun test`) | ✅ 10 suites |
+| Parser/bridge/auth/manifest/results tests (`bun test`) | ✅ 11 suites |
 | CI on push/PR | ✅ GitHub Actions |
 | Manifest/version drift guard | ✅ `tests/manifest.test.ts` |
 | Lint/formatter | ❌ |
@@ -148,7 +150,7 @@ inside AC EVO through the ACE UI App Loader.
   - [x] Desktop: PowerShell toast / osascript / notify-send; `ACE_DAILY_PORTAL_NOTIFICATIONS=off` disables.
   - [x] In game: recent events on the bridge, 9 s toasts, "Race notifications" option.
   - [x] Seen ids persisted so restarts and reloads do not repeat warnings.
-- [ ] **Results, history, standings** — the natural screen after registering; requires new scraping + UI.
+- [x] **Results, history, standings** — RESULTS view with the player's paginated history, each race's full classification (best lap, points, own row highlighted) and the series standings; REST, CLI and MCP access too.
 - [ ] **Richer race data** — populate `splits`, `maxEntries`, `gridRating*`, car where acevo.gg exposes them.
 - [ ] **Discovery** — search, pinned series, favorite races, saved filter presets, timezone toggle.
 - [ ] **Companion UX** — tray icon, optional launch-at-login, update-available prompt.
@@ -169,14 +171,14 @@ inside AC EVO through the ACE UI App Loader.
 1. Parser fixtures + CI (done — keep extending them with each selector).
 2. Proton/cross-platform paths (done).
 3. Race notifications (done).
-4. Results/history/standings.
+4. Results/history/standings (done).
 5. Companion UX (tray, startup, update prompt) + release workflow.
 
 ## Open decisions
 
 - **Track B** — does removing the App Loader dependency justify patch-by-patch maintenance?
 - **Windows-only** — is Linux/Proton a supported target or a best-effort path?
-- **Results scope** — your own races only, or full series standings?
+- **Results scope** — done: own history + full field per race + season standings; a driver profile page is still open.
 - **Session expiry** — can acevo.gg's cookie lifetime be read reliably, or stay reactive?
 
 ## Non-goals

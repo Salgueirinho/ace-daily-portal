@@ -1,7 +1,15 @@
 import { existsSync } from "node:fs";
 import { loadSession } from "./server/auth.ts";
 import { getAuthStatus, setCookies, clearSession, initiateLogin, parseCookieInput } from "./server/auth.ts";
-import { listDailyRaces, getDailyRace, registerForRace, withdrawFromRace } from "./server/api.ts";
+import {
+  listDailyRaces,
+  getDailyRace,
+  registerForRace,
+  withdrawFromRace,
+  listMyResults,
+  getRaceClassification,
+  getSeriesStandings,
+} from "./server/api.ts";
 import { discoverRaceEndpoints, checkSession } from "./server/acevo.ts";
 import { aceSavedGamesDir, discoverAll } from "./server/discovery.ts";
 import { appDir, appMarkerPath, installApp, loaderInstalled, uninstallApp } from "./server/install.ts";
@@ -30,6 +38,9 @@ function printUsage() {
   console.log("  races discover <id>         Inspect register/withdraw endpoints");
   console.log("  races register <id>         Register for a race");
   console.log("  races withdraw <id>         Withdraw from a race");
+  console.log("  results list [page]         Your finished races");
+  console.log("  results race <event> <race> <class>  A race's classification");
+  console.log("  results standings <event> <class> [page]  Season standings");
   console.log("  auth status                 Check acevo.gg auth status");
   console.log("  auth login                  Show login URL/instructions");
   console.log("  auth cookies <raw-string>   Paste browser Cookie header string");
@@ -128,6 +139,32 @@ async function main() {
       break;
     }
 
+    case "results": {
+      if (subcommand === "list") {
+        console.log(JSON.stringify(await listMyResults(Number(args[2] || "1")), null, 2));
+      } else if (subcommand === "race" && args[2] && args[3] && args[4]) {
+        console.log(
+          JSON.stringify(
+            await getRaceClassification({ eventId: args[2], raceId: args[3], classId: args[4] }),
+            null,
+            2
+          )
+        );
+      } else if (subcommand === "standings" && args[2] && args[3]) {
+        console.log(
+          JSON.stringify(
+            await getSeriesStandings({ eventId: args[2], classId: args[3], page: Number(args[4] || "1") }),
+            null,
+            2
+          )
+        );
+      } else {
+        console.error("Unknown results command. Use list [page], race <event> <race> <class>, or standings <event> <class> [page].");
+        process.exit(1);
+      }
+      break;
+    }
+
     case "auth":
       if (subcommand === "status") {
         console.log(JSON.stringify(getAuthStatus(), null, 2));
@@ -158,6 +195,10 @@ async function main() {
       console.log("Tools:");
       console.log("  list_daily_races");
       console.log("  get_daily_race");
+      console.log("  get_registration_form");
+      console.log("  list_my_results");
+      console.log("  get_race_classification");
+      console.log("  get_series_standings");
       console.log("  register_for_race");
       console.log("  withdraw_from_race");
       console.log("  check_auth_status");

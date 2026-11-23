@@ -3,7 +3,16 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "zod";
 import pkg from "../../package.json";
 import { getAuthStatus } from "./auth.ts";
-import { listDailyRaces, getDailyRace, getRegistrationForm, registerForRace, withdrawFromRace } from "./api.ts";
+import {
+  listDailyRaces,
+  getDailyRace,
+  getRegistrationForm,
+  registerForRace,
+  withdrawFromRace,
+  listMyResults,
+  getRaceClassification,
+  getSeriesStandings,
+} from "./api.ts";
 import * as aceDiscovery from "./discovery.ts";
 
 // Safety switch: agents cannot mutate race registration unless explicitly enabled.
@@ -19,7 +28,8 @@ export function createMcpServer(): McpServer {
     {
       instructions:
         "Companion server for the ACE Daily Portal mod. Provides read access to daily races, " +
-        "auth status, and AC EVO path discovery. Write operations (register/withdraw) require " +
+        "the player's results and classifications, season standings, auth status, and AC EVO " +
+        "path discovery. Write operations (register/withdraw) require " +
         "ACE_DAILY_PORTAL_ALLOW_AGENT_MUTATIONS=true to be set in the environment.",
     }
   );
@@ -119,6 +129,73 @@ export function createMcpServer(): McpServer {
     },
     async ({ id }: { id: string }) => {
       const result = await getRegistrationForm(id);
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(result, null, 2),
+          },
+        ],
+      };
+    }
+  );
+
+  server.registerTool(
+    "list_my_results",
+    {
+      description: "List the signed-in player's finished acevo.gg races, 20 per page (needs a sign-in).",
+      inputSchema: {
+        page: z.number().int().positive().optional().describe("Page number, starting at 1"),
+      },
+    },
+    async ({ page }: { page?: number }) => {
+      const result = await listMyResults(page ?? 1);
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(result, null, 2),
+          },
+        ],
+      };
+    }
+  );
+
+  server.registerTool(
+    "get_race_classification",
+    {
+      description: "Get the full classification of a finished race (position, driver, car, laps, best lap, points).",
+      inputSchema: {
+        eventId: z.string().describe("The event/championship ID"),
+        raceId: z.string().describe("The race ID"),
+        classId: z.string().describe("The class ID (filter_class_id)"),
+      },
+    },
+    async ({ eventId, raceId, classId }: { eventId: string; raceId: string; classId: string }) => {
+      const result = await getRaceClassification({ eventId, raceId, classId });
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(result, null, 2),
+          },
+        ],
+      };
+    }
+  );
+
+  server.registerTool(
+    "get_series_standings",
+    {
+      description: "Get a series' season standings for one class (position, driver, per-round results, points).",
+      inputSchema: {
+        eventId: z.string().describe("The event/championship ID"),
+        classId: z.string().describe("The class ID (filter_class_id)"),
+        page: z.number().int().positive().optional().describe("Page number, starting at 1"),
+      },
+    },
+    async ({ eventId, classId, page }: { eventId: string; classId: string; page?: number }) => {
+      const result = await getSeriesStandings({ eventId, classId, page: page ?? 1 });
       return {
         content: [
           {

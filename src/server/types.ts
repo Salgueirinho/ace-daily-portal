@@ -48,6 +48,87 @@ export interface GameServer {
   join: string;
 }
 
+/** One finished race in the player's history, from /drivers/me/results. */
+export interface RaceResult {
+  /** Stable across pages: event:race:class when acevo.gg gives all three. */
+  id: string;
+  position: number;
+  /** The badge acevo.gg prints, e.g. "1st" (also for DNF-style entries). */
+  positionText: string;
+  /** ISO time of the race. */
+  date: string;
+  /** e.g. "Week 52 · Race 15" */
+  round: string;
+  series: string;
+  eventId?: string;
+  raceId?: string;
+  classId?: string;
+  /** The public classification page, e.g. /events/27217/results?filter_class_id=... */
+  resultsPath?: string;
+  /** thesimgrid.com's own leaderboard, when the row links to it. */
+  externalUrl?: string;
+}
+
+export interface RaceResultPage {
+  results: RaceResult[];
+  page: number;
+  nextPage: number | null;
+}
+
+/** One driver's line in a finished race's classification. */
+export interface RaceClassificationRow {
+  position: number;
+  positionText: string;
+  driver: string;
+  driverId?: string;
+  vehicle: string;
+  laps: number;
+  bestLap: string;
+  raceTime: string;
+  gridRating?: number;
+  safetyRating?: string;
+  cleanVotes?: number;
+  crashyVotes?: number;
+  points?: number;
+}
+
+export interface RaceClassification {
+  eventId: string;
+  raceId: string;
+  classId: string;
+  series: string;
+  track: string;
+  carClass: string;
+  rows: RaceClassificationRow[];
+}
+
+export interface StandingsRound {
+  position: number | null;
+  points: number | null;
+}
+
+export interface StandingsRow {
+  position: number;
+  driver: string;
+  driverId?: string;
+  gridRating?: number;
+  safetyRating?: string;
+  /** One entry per round in `SeriesStandings.rounds`. */
+  rounds: StandingsRound[];
+  points: number;
+}
+
+export interface SeriesStandings {
+  eventId: string;
+  classId: string;
+  series: string;
+  /** Round labels from the table header, e.g. ["R1", "R2"]. */
+  rounds: string[];
+  rows: StandingsRow[];
+  page: number;
+  nextPage: number | null;
+}
+
 export interface AuthSession {
   authenticated: boolean;
   username?: string;

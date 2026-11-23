@@ -7,7 +7,7 @@ The [acevo.gg](https://acevo.gg) daily races inside Assetto Corsa EVO: every upc
 1. **Download `DailyPortal.exe`** from the releases page and run it. It installs the in-game portal into `Saved Games\ACE`, offers to install the [ACE UI App Loader](https://github.com/dreasgrech/ACEUIAppLoader) release that matches your game version (the free community mod the portal runs in), and then stays open as the portal's companion. No other downloads, no command line. Run it before you play; leave its window open.
 2. **Start AC EVO.** Click **DAILY PORTAL** (top right) or press **F7**. You can browse every race straight away. To register, press **SIGN IN WITH STEAM**: a sign-in window opens on your desktop (Alt+Tab), you sign in on Steam's own page, and it closes by itself.
 
-Once you are booked, the portal warns you in game and on the desktop 10 minutes before the race and when your server opens. Registration openings are announced once per series.
+Once you are booked, the portal warns you in game and on the desktop 10 minutes before the race and when your server opens. Registration openings are announced once per series. **MY RESULTS** keeps your finished races, shows the full classification of any of them, and opens the series standings for that class.
 
 Needs Windows 10 or 11 and, for the sign-in window, one of Edge, Chrome, Brave, Vivaldi, Opera or Firefox. Your acevo.gg session is kept in `%LOCALAPPDATA%\ACE Daily Portal` and only ever sent to acevo.gg. To uninstall, delete `Saved Games\ACE\mods\ACEUIAppLoader.kspkg` and the `mods\uiresources\ACEUIAppLoader\dailyportal` folder.
 
@@ -64,8 +64,8 @@ ace-daily-portal/
 │   ├── server/                 # Bun + TypeScript companion backend
 │   │   ├── main.ts             # Entry point of DailyPortal.exe / `bun run start`
 │   │   ├── index.ts            # HTTP server with CORS + static UI serving
-│   │   ├── api.ts              # Race list / register / withdraw / join handlers
-│   │   ├── acevo.ts            # acevo.gg pages: races, servers, registration
+│   │   ├── api.ts              # Race list / results / register / withdraw / join handlers
+│   │   ├── acevo.ts            # acevo.gg pages: races, results, servers, registration
 │   │   ├── auth.ts             # Stored acevo.gg session
 │   │   ├── steam-login.ts      # One-click Steam sign-in
 │   │   ├── bridge.ts           # File bridge to the in-game app
@@ -122,7 +122,7 @@ git submodule update --init   # vendor/ tools; or clone with --recursive
 bun run dev
 ```
 
-Then open http://127.0.0.1:41920 in your browser. You get a countdown to your next booked race, events grouped by series with their schedule, driver counts, live / closing-soon / not-open-yet states, filters by status and car class, a car picker, and a confirmation before withdrawing.
+Then open http://127.0.0.1:41920 in your browser. You get a countdown to your next booked race, events grouped by series with their schedule, driver counts, live / closing-soon / not-open-yet states, filters by status and car class, a car picker, and a confirmation before withdrawing. Signed in, **RESULTS** adds your finished races, each race's full classification and the season standings.
 
 `bun run start` runs the same setup-and-serve flow as `DailyPortal.exe`; `bun run build:exe` builds the exe (a single file with the Bun runtime, the UI and the in-game app embedded) into `dist/`. Race data always comes from acevo.gg: the public pages without a session, the signed-in ones with it.
 
@@ -133,6 +133,9 @@ The in-game version can be previewed in a browser at http://127.0.0.1:41920/inga
 ```bash
 curl http://127.0.0.1:41920/health
 curl http://127.0.0.1:41920/api/daily-races
+curl "http://127.0.0.1:41920/api/results?page=1"                       # needs a sign-in
+curl "http://127.0.0.1:41920/api/results/race?event=<event>&race=<race>&class=<class>"
+curl "http://127.0.0.1:41920/api/results/standings?event=<event>&class=<class>"
 curl -X POST http://127.0.0.1:41920/api/daily-races/acevo-<event>-<race>/register   # needs a sign-in
 curl -X POST http://127.0.0.1:41920/api/daily-races/acevo-<event>-<race>/withdraw
 ```
@@ -156,6 +159,9 @@ bun run cli races list                  # List upcoming daily races
 bun run cli races get <id>              # Get a specific race
 bun run cli races register <id>         # Register for a race
 bun run cli races withdraw <id>         # Withdraw from a race
+bun run cli results list [page]         # Your finished races
+bun run cli results race <event> <race> <class>  # A race's classification
+bun run cli results standings <event> <class> [page]  # Season standings
 bun run cli auth status                 # Check acevo.gg auth status
 bun run cli mcp                         # Print MCP endpoint info
 ```
@@ -177,6 +183,9 @@ It uses the **Streamable HTTP** transport (GET for SSE, POST for messages, DELET
 - `list_daily_races` — List upcoming races
 - `get_daily_race` — Get a race by ID
 - `get_registration_form` — List the cars for a race and the selected one
+- `list_my_results` — Your finished races (needs a sign-in)
+- `get_race_classification` — A finished race's full classification
+- `get_series_standings` — A series' season standings for one class
 - `register_for_race` — Register for a race (optionally specify `carId`)
 - `withdraw_from_race` — Withdraw from a race
 - `check_auth_status` — Check SimGrid auth status
@@ -287,7 +296,7 @@ Requires AC EVO installed locally.
 
 Press **CONNECT ACEVO.GG** (or REGISTER on any race) and then **SIGN IN WITH STEAM**: the companion opens the throwaway sign-in window described above (`src/server/steam-login.ts`), and the portal, in game too, picks up the session on its own. The fallback, "Sign in another way", is a page (http://127.0.0.1:41920/login) where you paste the `daily-races` request copied with *Copy as cURL* (or just its `Cookie` value). Either way the server checks the session with acevo.gg before keeping it. When acevo.gg ends the session, the portal shows **SIGN-IN EXPIRED** and carries on with the public data.
 
-Race data is cached: the list is served instantly and refreshed in the background every 30 s at most (2 min while only the in-game heartbeat is asking), and register/withdraw update it at once.
+Race data is cached: the list is served instantly and refreshed in the background every 30 s at most (2 min while only the in-game heartbeat is asking), and register/withdraw update it at once. Results are cached far longer (2 min for your history, 5–10 min for classifications and standings) because finished races do not change.
 
 Requests that change anything are refused when they come from another website's origin, so a page open in your browser cannot act on your acevo.gg account through the local server.
 

@@ -12,6 +12,9 @@ import {
   invalidateRaceCache,
   warmRaceCache,
   copyJoinString,
+  listMyResults,
+  getRaceClassification,
+  getSeriesStandings,
 } from "./api.ts";
 import { checkSession } from "./acevo.ts";
 import { startSteamLogin, steamLoginState, onSteamLoginChange, cancelSteamLogin } from "./steam-login.ts";
@@ -111,6 +114,12 @@ async function readJson(request: Request): Promise<Record<string, unknown>> {
 }
 
 async function route(path: string, method: string, request: Request): Promise<Response> {
+  // The in-game bridge passes "/api/results?page=2" as one string; HTTP passes the full
+  // URL. Both yield the same pathname and query here.
+  const url = new URL(request.url);
+  path = url.pathname;
+  const query = url.searchParams;
+
   if (method === "OPTIONS") {
     return new Response(null, { status: 204, headers: withCors(new Headers(), request) });
   }
@@ -183,6 +192,36 @@ async function route(path: string, method: string, request: Request): Promise<Re
 
   if (path === "/api/daily-races" && method === "GET") {
     return json(await listDailyRaces(), 200, request);
+  }
+
+  // Your finished races, a race's classification and its series standings. The history
+  // needs a sign-in; the other two are public.
+  if (path === "/api/results" && method === "GET") {
+    return json(await listMyResults(Number(query.get("page") || "1")), 200, request);
+  }
+
+  if (path === "/api/results/race" && method === "GET") {
+    return json(
+      await getRaceClassification({
+        eventId: query.get("event") || "",
+        raceId: query.get("race") || "",
+        classId: query.get("class") || "",
+      }),
+      200,
+      request
+    );
+  }
+
+  if (path === "/api/results/standings" && method === "GET") {
+    return json(
+      await getSeriesStandings({
+        eventId: query.get("event") || "",
+        classId: query.get("class") || "",
+        page: Number(query.get("page") || "1"),
+      }),
+      200,
+      request
+    );
   }
 
   const raceMatch = path.match(/^\/api\/daily-races\/([^/]+)$/);
@@ -312,7 +351,7 @@ onSteamLoginChange((state) => {
 console.log(`ACE Daily Portal companion server running at ${SELF}`);
 console.log(`  Portal:   ${SELF}/            Sign in: ${SELF}/login`);
 console.log(`  Preview:  ${SELF}/ingame/     MCP:     ${SELF}/mcp`);
-console.log(`  API:      /health  /auth/*  /api/daily-races[/:id[/register-form|/register|/withdraw]]  /api/clipboard`);
+console.log(`  API:      /health  /auth/*  /api/daily-races[/:id[/register-form|/register|/withdraw]]  /api/results[/race|/standings]  /api/clipboard`);
 console.log(`  In game:  ${bridge ? "file bridge on" : "file bridge off (app not installed)"}`);
 console.log(`  Notify:   ${notificationsEnabled() ? "desktop notifications on" : "off (ACE_DAILY_PORTAL_NOTIFICATIONS=off)"}`);
 

@@ -1,5 +1,15 @@
 import { parse } from "node-html-parser";
-import type { DailyRace, AuthSession, GameServer } from "./types.ts";
+import type {
+  DailyRace,
+  AuthSession,
+  GameServer,
+  RaceResult,
+  RaceResultPage,
+  RaceClassification,
+  RaceClassificationRow,
+  SeriesStandings,
+  StandingsRow,
+} from "./types.ts";
 import { fetchWithRetry } from "./http.ts";
 
 const ACEVO_BASE = "https://acevo.gg";
@@ -370,6 +380,272 @@ async function attachRaceServers(session: AuthSession, races: DailyRace[], now =
       }
     })
   );
+}
+
+// ------------------------------------------------------------------ results
+//
+// /drivers/me/results (signed in) is the player's own history: one table row per race
+// and class, 20 rows a page, with "next" pagination. Each row links to the race's public
+// classification (/events/:event/results?filter_class_id=:class&race_id=:race), and the
+// event's /standings page has the season table. All three are read-only.
+
+const RESULTS_TABLE = "table.admin-results-table";
+const CLASSIFICATION_TABLE = "table.table-results";
+
+function digits(text: string | undefined): number | null {
+  const clean = cleanText(text).replace(/,/g, "");
+  return /^\d+$/.test(clean) ? Number(clean) : null;
+}
+
+function positionNumber(text: string | undefined): number {
+  return Number(cleanText(text).match(/\d+/)?.[0] ?? 0);
+}
+
+function nextPageOf(root: ReturnType<typeof parse>): number | null {
+  const link = root.querySelector("a.page-link[rel='next']");
+  if (!link) return null;
+  try {
+    const page = new URL(link.getAttribute("href") ?? "", ACEVO_BASE).searchParams.get("page");
+    const number = Number(page);
+    return Number.isFinite(number) && number > 0 ? number : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Read one page of the player's finished races. */
+export function parseDriverResults(html: string): Omit<RaceResultPage, "page"> {
+  const root = parse(html);
+  const results: RaceResult[] = [];
+
+  for (const row of root.querySelectorAll(`${RESULTS_TABLE} tbody tr`)) {
+    const date = row.querySelector("time[datetime]")?.getAttribute("datetime") ?? "";
+    const roundLink = row.querySelector(".round-name a");
+    const seriesLink = row.querySelector(".event-name a");
+    const resultsPath = roundLink?.getAttribute("href") ?? "";
+    const round = cleanText(roundLink?.text);
+    const series = cleanText(seriesLink?.text);
+    if (!round && !series) continue;
+
+    const positionText = cleanText(row.querySelector(".badge-overlay")?.text);
+    const position = positionNumber(positionText);
+    let eventId: string | undefined;
+    let raceId: string | undefined;
+    let classId: string | undefined;
+    try {
+      const url = new URL(resultsPath, ACEVO_BASE);
+      eventId = url.pathname.match(/^\/events\/(\d+)/)?.[1];
+      raceId = url.searchParams.get("race_id") ?? undefined;
+      classId = url.searchParams.get("filter_class_id") ?? undefined;
+    } catch {
+      // keep the row with whatever the links gave us
+    }
+    if (!eventId) {
+      eventId = seriesLink?.getAttribute("href")?.match(/^\/events\/(\d+)/)?.[1];
+    }
+
+    const id =
+      eventId && raceId && classId
+        ? `${eventId}:${raceId}:${classId}`
+        : `${eventId ?? "result"}:${date}:${results.length}`;
+
+    results.push({
+      id,
+      position,
+      positionText: positionText || (position ? `${position}` : ""),
+      date,
+      round,
+      series,
+      eventId,
+      raceId,
+      classId,
+      resultsPath: resultsPath || undefined,
+      externalUrl: row.querySelector("a[href*='thesimgrid.com']")?.getAttribute("href") ?? undefined,
+    });
+  }
+
+  return { results, nextPage: nextPageOf(root) };
+}
+
+/** One field from the race page's "Session Details" sidebar (Track, Class, ...). */
+function sidebarValue(root: ReturnType<typeof parse>, label: string): string {
+  for (const dt of root.querySelectorAll("dl.info-block dt")) {
+    if (dt.querySelector("i[title]")?.getAttribute("title") === label) {
+      return cleanText(dt.nextElementSibling?.text);
+    }
+  }
+  return "";
+}
+
+function firstNumericSpan(root: ReturnType<typeof parse>): number | null {
+  for (const span of root.querySelectorAll("span.fw-bold")) {
+    const value = digits(span.text);
+    if (value !== null) return value;
+  }
+  return null;
+}
+
+/** The full classification of one finished race. */
+export function parseRaceClassification(
+  html: string,
+  ids: { eventId?: string; raceId?: string; classId?: string } = {}
+): RaceClassification {
+  const root = parse(html);
+  const table = root.querySelector(CLASSIFICATION_TABLE);
+  const rows: RaceClassificationRow[] = [];
+
+  if (table) {
+    for (const row of table.querySelectorAll("tbody tr")) {
+      const cells = row.querySelectorAll("td");
+      const driverLink = row.querySelector("a.entrant-name");
+      const driver = cleanText(driverLink?.text);
+      if (!driver || cells.length < 4) continue;
+
+      const positionText = cleanText(cells[0].text);
+      const driverId = driverLink?.getAttribute("href")?.match(/\/daily-stats\/drivers\/(\d+)/)?.[1];
+      const vehicle =
+        row.querySelector("small span[title]")?.getAttribute("title") ??
+        (cleanText(cells[3]?.text) || "");
+
+      // Points sit before a trailing empty cell; the columns before them hold deltas
+      // (+22, +1.26) that must not be mistaken for points.
+      let points: number | undefined;
+      for (let i = cells.length - 1; i >= 0; i--) {
+        const value = digits(cells[i].text);
+        if (value !== null) {
+          points = value;
+          break;
+        }
+      }
+
+      rows.push({
+        position: positionNumber(positionText),
+        positionText,
+        driver,
+        driverId,
+        vehicle,
+        laps: digits(cells[4]?.text) ?? 0,
+        bestLap: cleanText(cells[5]?.querySelector("code")?.text),
+        raceTime: cleanText(cells[6]?.querySelector("code")?.text),
+        gridRating: firstNumericSpan(row) ?? undefined,
+        safetyRating: cleanText(row.querySelector("span[title='Safety Rating']")?.text).replace(/^SR\s*/i, "") || undefined,
+        cleanVotes: digits(cleanText(row.querySelector(".vote-counts .clean")?.text)) ?? undefined,
+        crashyVotes: digits(cleanText(row.querySelector(".vote-counts .crashy")?.text)) ?? undefined,
+        points,
+      });
+    }
+  }
+
+  return {
+    eventId: ids.eventId ?? "",
+    raceId: ids.raceId ?? "",
+    classId: ids.classId ?? "",
+    series: cleanText(root.querySelector("h1")?.text),
+    track: sidebarValue(root, "Track"),
+    carClass: sidebarValue(root, "Class"),
+    rows,
+  };
+}
+
+/** The season standings for one event and class. */
+export function parseSeriesStandings(
+  html: string,
+  ids: { eventId?: string; classId?: string; page?: number } = {}
+): SeriesStandings {
+  const root = parse(html);
+  const table = root.querySelector(CLASSIFICATION_TABLE);
+  const rounds = table
+    ? table
+        .querySelectorAll("thead th, thead td")
+        .map((cell) => cleanText(cell.text))
+        .filter((label) => /^R\d+$/i.test(label))
+    : [];
+  const rows: StandingsRow[] = [];
+
+  if (table) {
+    for (const row of table.querySelectorAll("tbody tr")) {
+      const cells = row.querySelectorAll("td");
+      const driverLink = row.querySelector("a.entrant-name");
+      const driver = cleanText(driverLink?.text);
+      if (!driver || cells.length < 3) continue;
+
+      const roundCells = cells.filter((cell) => cell.querySelector(".show_positions"));
+      const roundCount = Math.min(rounds.length || roundCells.length, roundCells.length);
+      const roundsOfRow = roundCells.slice(0, roundCount).map((cell) => ({
+        position: digits(cleanText(cell.querySelector(".show_positions")?.text)),
+        points: digits(cleanText(cell.querySelector(".show_points")?.text)),
+      }));
+
+      rows.push({
+        position: positionNumber(cells[0].text),
+        driver,
+        driverId: driverLink?.getAttribute("href")?.match(/\/daily-stats\/drivers\/(\d+)/)?.[1],
+        gridRating: digits(cleanText(row.querySelector("span[title^='Grid Rating']")?.text)) ?? firstNumericSpan(row) ?? undefined,
+        safetyRating: cleanText(row.querySelector("span[title='Safety Rating']")?.text).replace(/^SR\s*/i, "") || undefined,
+        rounds: roundsOfRow,
+        points: digits(cleanText(cells[cells.length - 1]?.text)) ?? 0,
+      });
+    }
+  }
+
+  return {
+    eventId: ids.eventId ?? "",
+    classId: ids.classId ?? "",
+    series: cleanText(root.querySelector("h1")?.text),
+    rounds,
+    rows,
+    page: ids.page ?? 1,
+    nextPage: nextPageOf(root),
+  };
+}
+
+/** Fetch one page of the signed-in player's history. */
+export async function fetchMyResults(
+  session: AuthSession,
+  page = 1
+): Promise<{ data?: Omit<RaceResultPage, "page">; error?: string; expired?: boolean }> {
+  try {
+    const path = page > 1 ? `/drivers/me/results?page=${page}` : "/drivers/me/results";
+    const res = await fetchHtml(path, session);
+    if (!res.ok) return { error: `acevo.gg answered ${res.url} with an error` };
+    if (!isSignedInHtml(res.html)) {
+      return { error: "Your acevo.gg sign-in has expired. Sign in again.", expired: true };
+    }
+    return { data: parseDriverResults(res.html) };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** Fetch a finished race's classification (public). */
+export async function fetchRaceClassification(
+  session: AuthSession,
+  ids: { eventId: string; raceId: string; classId: string }
+): Promise<{ data?: RaceClassification; error?: string }> {
+  try {
+    const query = `filter_class_id=${encodeURIComponent(ids.classId)}&race_id=${encodeURIComponent(ids.raceId)}`;
+    const res = await fetchHtml(`/events/${ids.eventId}/results?${query}`, session);
+    if (!res.ok) return { error: `acevo.gg answered ${res.url} with an error` };
+    return { data: parseRaceClassification(res.html, ids) };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** Fetch a season standings page (public). */
+export async function fetchSeriesStandings(
+  session: AuthSession,
+  ids: { eventId: string; classId: string },
+  page = 1
+): Promise<{ data?: SeriesStandings; error?: string }> {
+  try {
+    const query = `filter_class_id=${encodeURIComponent(ids.classId)}${page > 1 ? `&page=${page}` : ""}`;
+    const res = await fetchHtml(`/events/${ids.eventId}/standings?${query}`, session);
+    if (!res.ok) return { error: `acevo.gg answered ${res.url} with an error` };
+    return { data: parseSeriesStandings(res.html, { ...ids, page }) };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 export interface CarOption {

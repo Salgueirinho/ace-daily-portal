@@ -6,10 +6,20 @@ import {
   registerForRace as acevoRegister,
   withdrawFromRace as acevoWithdraw,
   discoverRaceEndpoints,
+  fetchMyResults,
+  fetchRaceClassification,
+  fetchSeriesStandings,
   invalidateEventPages,
 } from "./acevo.ts";
 import { dataDir } from "./paths.ts";
-import type { DailyRace, ApiResponse, AuthSession } from "./types.ts";
+import type {
+  DailyRace,
+  ApiResponse,
+  AuthSession,
+  RaceResultPage,
+  RaceClassification,
+  SeriesStandings,
+} from "./types.ts";
 
 function parseAcevoId(compositeId: string): { eventId: string; raceId: string } | null {
   const match = compositeId.match(/^acevo-(\d+)-(\d+)$/);
@@ -26,6 +36,12 @@ function signedInSession(): AuthSession | null {
 const SIGN_IN_NEEDED: ApiResponse<never> = {
   success: false,
   error: "Sign in to acevo.gg to register for races.",
+  needsSignIn: true,
+};
+
+const SIGN_IN_NEEDED_RESULTS: ApiResponse<never> = {
+  success: false,
+  error: "Sign in to acevo.gg to see your results.",
   needsSignIn: true,
 };
 
@@ -145,9 +161,12 @@ function refresh(session: AuthSession | null): Promise<{ races?: DailyRace[]; er
   return promise;
 }
 
-/** Drop cached races (after a new sign-in or sign-out). */
+/** Drop cached races and results (after a new sign-in or sign-out). */
 export function invalidateRaceCache(): void {
   raceCache = null;
+  resultsCache.clear();
+  classificationCache.clear();
+  standingsCache.clear();
   invalidateEventPages();
 }
 
@@ -178,6 +197,111 @@ function raceServerDue(races: DailyRace[], now = Date.now()): boolean {
       Date.parse(r.raceServerOpensAt) <= now &&
       Date.parse(r.startTime) + Math.max(r.durationMinutes, 30) * 60_000 > now
   );
+}
+
+// -------------------------------------------------------------- results cache
+//
+// Finished races do not change, so the history, classifications and standings are cached
+// much longer than the live race list. The history is per identity (page numbers differ
+// for another account); classifications and standings are public.
+
+const RESULTS_FRESH_MS = 2 * 60_000;
+const CLASSIFICATION_FRESH_MS = 10 * 60_000;
+const STANDINGS_FRESH_MS = 5 * 60_000;
+
+const resultsCache = new Map<string, { at: number; data: RaceResultPage }>();
+const classificationCache = new Map<string, { at: number; data: RaceClassification }>();
+const standingsCache = new Map<string, { at: number; data: SeriesStandings }>();
+
+/** A page number from a query string, kept inside a sane range. */
+function safePage(page: number): number {
+  if (!Number.isFinite(page)) return 1;
+  return Math.max(1, Math.min(100, Math.floor(page)));
+}
+
+/** The signed-in player's finished races, newest first. Needs a sign-in. */
+export async function listMyResults(page = 1): Promise<ApiResponse<RaceResultPage>> {
+  const session = signedInSession();
+  if (!session) return SIGN_IN_NEEDED_RESULTS;
+
+  const wanted = safePage(page);
+  const key = `${cacheIdentity(session.cookies || ANON_KEY)}:${wanted}`;
+  const hit = resultsCache.get(key);
+  if (hit && Date.now() - hit.at < RESULTS_FRESH_MS) return { success: true, data: hit.data };
+
+  const result = await fetchMyResults(session, wanted);
+  if (result.expired) {
+    resultsCache.clear();
+    markSessionExpired();
+    return { success: false, error: result.error, needsSignIn: true };
+  }
+  if (!result.data) {
+    if (hit) {
+      return {
+        success: true,
+        data: hit.data,
+        warning: "acevo.gg is unreachable. Showing the last results loaded in this session.",
+      };
+    }
+    return { success: false, error: result.error || "Could not load your results" };
+  }
+
+  const data: RaceResultPage = { ...result.data, page: wanted };
+  resultsCache.set(key, { at: Date.now(), data });
+  return { success: true, data };
+}
+
+const NUMERIC_ID = /^\d+$/;
+
+/** A finished race's full classification. Public. */
+export async function getRaceClassification(ids: {
+  eventId: string;
+  raceId: string;
+  classId: string;
+}): Promise<ApiResponse<RaceClassification>> {
+  if (!NUMERIC_ID.test(ids.eventId) || !NUMERIC_ID.test(ids.raceId) || !NUMERIC_ID.test(ids.classId)) {
+    return { success: false, error: "Race result not found" };
+  }
+
+  const key = `${ids.eventId}:${ids.raceId}:${ids.classId}`;
+  const hit = classificationCache.get(key);
+  if (hit && Date.now() - hit.at < CLASSIFICATION_FRESH_MS) return { success: true, data: hit.data };
+
+  const session = signedInSession() || { authenticated: false };
+  const result = await fetchRaceClassification(session, ids);
+  if (!result.data) {
+    if (hit) return { success: true, data: hit.data, warning: "acevo.gg is unreachable. Showing the last classification loaded." };
+    return { success: false, error: result.error || "Could not load the race classification" };
+  }
+
+  classificationCache.set(key, { at: Date.now(), data: result.data });
+  return { success: true, data: result.data };
+}
+
+/** Season standings for an event and class. Public. */
+export async function getSeriesStandings(ids: {
+  eventId: string;
+  classId: string;
+  page?: number;
+}): Promise<ApiResponse<SeriesStandings>> {
+  if (!NUMERIC_ID.test(ids.eventId) || !NUMERIC_ID.test(ids.classId)) {
+    return { success: false, error: "Series not found" };
+  }
+
+  const wanted = safePage(ids.page ?? 1);
+  const key = `${ids.eventId}:${ids.classId}:${wanted}`;
+  const hit = standingsCache.get(key);
+  if (hit && Date.now() - hit.at < STANDINGS_FRESH_MS) return { success: true, data: hit.data };
+
+  const session = signedInSession() || { authenticated: false };
+  const result = await fetchSeriesStandings(session, ids, wanted);
+  if (!result.data) {
+    if (hit) return { success: true, data: hit.data, warning: "acevo.gg is unreachable. Showing the last standings loaded." };
+    return { success: false, error: result.error || "Could not load the standings" };
+  }
+
+  standingsCache.set(key, { at: Date.now(), data: result.data });
+  return { success: true, data: result.data };
 }
 
 const JOIN_RE = /^join:[\w.-]+:\d+\|[^\s"'<>]*$/;

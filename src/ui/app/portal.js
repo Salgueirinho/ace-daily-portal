@@ -40,6 +40,7 @@
     const PREFS_KEY = "dailyportal.prefs";
 
     const DAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+    const MONTHS = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
 
     /** Accent per car class; anything unknown gets a stable colour from its name. */
     const CLASS_TONES = {
@@ -333,7 +334,7 @@
             loading: true,
             loadError: "",
             conn: transport.name === "http" ? "online" : "connecting",
-            view: prefs.view === "series" ? "series" : "timeline",
+            view: prefs.view === "series" ? "series" : prefs.view === "results" ? "results" : "timeline",
             filter: prefs.filter || "all",
             classFilter: prefs.classFilter || "",
             selectedId: null,
@@ -350,7 +351,18 @@
             dataKey: "",
             changed: false,
             authKnown: false,
-            ticks: 0
+            ticks: 0,
+            // MY RESULTS: the history list, plus one cached classification/standings per race.
+            results: [],
+            resultsPage: 0,
+            resultsNextPage: null,
+            resultsLoaded: false,
+            resultsLoading: false,
+            resultsError: "",
+            selectedResultId: null,
+            classification: {},
+            standings: {},
+            showStandings: false
         };
 
         root.innerHTML = SHELL;
@@ -422,7 +434,21 @@
                     renderLogin();
                 }
                 if (now !== was) {
-                    renderDetail(Date.now());
+                    // Results belong to one account: drop them on sign-in or sign-out.
+                    s.results = [];
+                    s.resultsPage = 0;
+                    s.resultsNextPage = null;
+                    s.resultsLoaded = false;
+                    s.selectedResultId = null;
+                    s.classification = {};
+                    s.standings = {};
+                    s.showStandings = false;
+                    if (s.view === "results") {
+                        ensureResults();
+                        renderAll();
+                    } else {
+                        renderDetail(Date.now());
+                    }
                     renderFoot();
                 }
                 s.authKnown = true;
@@ -459,7 +485,14 @@
                 // Frequent polls usually bring the same data: leave the DOM (and hover,
                 // scroll position) alone unless something actually changed.
                 if (first || s.changed || !quiet) {
-                    renderAll();
+                    // A race-list refresh must not rebuild the results list (and lose its
+                    // scroll position) while the player is reading their history.
+                    if (s.view === "results" && !first) {
+                        renderTop();
+                        renderFoot();
+                    } else {
+                        renderAll();
+                    }
                 } else {
                     renderFoot();
                 }
@@ -470,7 +503,11 @@
             if (transport.retry) {
                 transport.retry();
             }
-            return Promise.all([loadAuth(), loadEvents()]);
+            const jobs = [loadAuth(), loadEvents()];
+            if (s.view === "results" && s.resultsLoaded) {
+                jobs.push(loadResults(s.resultsPage || 1));
+            }
+            return Promise.all(jobs);
         };
 
         const setBusy = function (id, on) {
@@ -580,6 +617,174 @@
                 return picked;
             }
             return myNext(now) || suggestion(now) || upcoming(now)[0] || null;
+        };
+
+        // ------------------------------------------------------------- results
+
+        const findResult = function (id) {
+            return s.results.filter(function (r) { return r.id === id; })[0];
+        };
+
+        const resultTone = function (position) {
+            return position === 1 ? "gold" : position === 2 ? "silver" : position === 3 ? "bronze" : "slate";
+        };
+
+        const resultLabel = function (result) {
+            return result.positionText ? upper(result.positionText) : "FINISHED";
+        };
+
+        const resultWhen = function (result) {
+            const t = timeOf(result.date);
+            return t ? dayText(t, Date.now()) + " " + clockText(t) : "";
+        };
+
+        const monthText = function (iso) {
+            const d = new Date(iso);
+            if (isNaN(d.getTime())) {
+                return "RESULTS";
+            }
+            return MONTHS[d.getMonth()] + " " + d.getFullYear();
+        };
+
+        const resultStats = function () {
+            let wins = 0;
+            let podiums = 0;
+            let best = 0;
+            let counted = 0;
+            s.results.forEach(function (r) {
+                if (!r.position) {
+                    return;
+                }
+                counted++;
+                if (r.position === 1) {
+                    wins++;
+                }
+                if (r.position <= 3) {
+                    podiums++;
+                }
+                if (!best || r.position < best) {
+                    best = r.position;
+                }
+            });
+            return { counted: counted, wins: wins, podiums: podiums, best: best };
+        };
+
+        const ensureResults = function () {
+            if (!authed() || s.resultsLoaded || s.resultsLoading) {
+                return;
+            }
+            loadResults(1);
+        };
+
+        const loadResults = function (page, append) {
+            if (s.resultsLoading) {
+                return Promise.resolve();
+            }
+            if (!append) {
+                s.resultsLoaded = true;
+            }
+            s.resultsLoading = true;
+            s.resultsError = "";
+            renderResultsView();
+            return api("GET", "/api/results?page=" + encodeURIComponent(page)).then(function (res) {
+                const data = res.data || {};
+                const incoming = Array.isArray(data.results) ? data.results : [];
+                const merged = append ? s.results.slice() : [];
+                const known = {};
+                merged.forEach(function (r) { known[r.id] = true; });
+                incoming.forEach(function (r) {
+                    if (!known[r.id]) {
+                        known[r.id] = true;
+                        merged.push(r);
+                    }
+                });
+                s.results = merged;
+                s.resultsPage = data.page || page;
+                s.resultsNextPage = data.nextPage || null;
+            }).catch(function (e) {
+                s.resultsError = e.message;
+                if (s.results.length === 0) {
+                    s.resultsLoaded = false; // let the next view switch or refresh retry
+                }
+            }).then(function () {
+                s.resultsLoading = false;
+                renderResultsView();
+            });
+        };
+
+        const openResult = function (id) {
+            s.selectedResultId = id;
+            s.showStandings = false;
+            if (!s.wide) {
+                s.sheetOpen = true;
+            }
+            if (!s.classification[id]) {
+                loadClassification(id);
+            } else {
+                renderResultsView();
+            }
+        };
+
+        const loadClassification = function (id) {
+            const result = findResult(id);
+            if (!result || !result.eventId || !result.raceId || !result.classId) {
+                s.classification[id] = { status: "error", error: "The classification is not available for this race." };
+                renderResultsView();
+                return;
+            }
+            s.classification[id] = { status: "loading" };
+            renderResultsView();
+            const path = "/api/results/race?event=" + encodeURIComponent(result.eventId) +
+                "&race=" + encodeURIComponent(result.raceId) +
+                "&class=" + encodeURIComponent(result.classId);
+            api("GET", path).then(function (res) {
+                s.classification[id] = { status: "ready", data: res.data || {} };
+            }).catch(function (e) {
+                s.classification[id] = { status: "error", error: e.message };
+            }).then(function () {
+                renderResultsView();
+            });
+        };
+
+        const loadStandings = function (id) {
+            const result = findResult(id);
+            if (!result || !result.eventId || !result.classId) {
+                s.standings[id] = { status: "error", error: "The standings are not available for this race." };
+                renderResultsView();
+                return;
+            }
+            if (s.standings[id] && s.standings[id].status === "ready") {
+                s.showStandings = true;
+                renderResultsView();
+                return;
+            }
+            s.showStandings = true;
+            s.standings[id] = { status: "loading" };
+            renderResultsView();
+            const path = "/api/results/standings?event=" + encodeURIComponent(result.eventId) +
+                "&class=" + encodeURIComponent(result.classId);
+            api("GET", path).then(function (res) {
+                s.standings[id] = { status: "ready", data: res.data || {} };
+            }).catch(function (e) {
+                s.standings[id] = { status: "error", error: e.message };
+            }).then(function () {
+                renderResultsView();
+            });
+        };
+
+        const ownDriverName = function (id) {
+            const result = findResult(id);
+            const classification = s.classification[id];
+            if (!result || !classification || classification.status !== "ready") {
+                return "";
+            }
+            const rows = (classification.data && classification.data.rows) || [];
+            for (let i = 0; i < rows.length; i++) {
+                if (rows[i].position === result.position) {
+                    return rows[i].driver;
+                }
+            }
+            return "";
         };
 
         // ------------------------------------------------------------ modals
@@ -898,7 +1103,7 @@
                 return '<button class="dp-view' + (s.view === key ? " is-active" : "") + '" data-action="view" data-value="' + key + '">' +
                     label + (env === "browser" ? '<span class="dp-kbd">' + hotkey + "</span>" : "") + "</button>";
             };
-            refs.views.innerHTML = view("timeline", "UP NEXT", "1") + view("series", "BY SERIES", "2");
+            refs.views.innerHTML = view("timeline", "UP NEXT", "1") + view("series", "BY SERIES", "2") + view("results", "RESULTS", "3");
         };
 
         const heroServerLine = function (race, live, start, closes, now) {
@@ -978,6 +1183,7 @@
         };
 
         const renderFilters = function (now) {
+            refs.filters.className = "dp-filters";
             const races = upcoming(now);
             const counts = { all: races.length, open: 0, mine: 0 };
             const classes = [];
@@ -1168,6 +1374,266 @@
             syncScroll();
         };
 
+        // ------------------------------------------------------------- results UI
+
+        const resultsSkeleton = function () {
+            let html = '<div class="dp-group"><span>LOADING RESULTS</span><i></i></div>';
+            for (let i = 0; i < 5; i++) {
+                html += '<div class="dp-result dp-result--skeleton"><div class="dp-result-pos"></div>' +
+                    '<div class="dp-result-info"><div class="dp-sk dp-sk--title"></div><div class="dp-sk dp-sk--sub"></div></div></div>';
+            }
+            return html;
+        };
+
+        const resultsEmpty = function () {
+            if (!authed()) {
+                return '<div class="dp-empty"><div class="dp-empty-mark"></div><b>SIGN IN TO SEE YOUR RESULTS</b>' +
+                    '<p>Your acevo.gg race history, classifications and standings live here.</p>' +
+                    '<button class="dp-btn dp-btn--signin" data-action="auth">SIGN IN</button></div>';
+            }
+            return '<div class="dp-empty"><div class="dp-empty-mark"></div><b>NO RESULTS YET</b>' +
+                '<p>Finish a daily race on acevo.gg and it appears here.</p></div>';
+        };
+
+        const resultRow = function (result, selected) {
+            const tone = resultTone(result.position);
+            return '<div class="dp-result dp-tone-slate dp-pos--' + tone + (selected ? " is-selected" : "") +
+                '" data-action="result" data-id="' + esc(result.id) + '">' +
+                '<div class="dp-result-pos"><b>' + esc(result.position || "—") + "</b><span>" + esc(resultLabel(result)) + "</span></div>" +
+                '<div class="dp-result-info">' +
+                '<div class="dp-result-title">' + esc(result.series) +
+                (result.position === 1 ? '<span class="dp-flag dp-flag--gold">WIN</span>' : "") + "</div>" +
+                '<div class="dp-result-sub">' + esc(upper(result.round)) + "</div>" +
+                "</div>" +
+                '<div class="dp-result-when">' + esc(resultWhen(result)) + "</div>" +
+                '<div class="dp-result-go">VIEW</div>' +
+                "</div>";
+        };
+
+        const renderResultsList = function () {
+            // The race list's offline/sign-in banner does not apply to the history.
+            refs.banner.className = "dp-banner";
+            refs.banner.innerHTML = "";
+            if (!authed()) {
+                refs.list.innerHTML = resultsEmpty();
+                syncScroll();
+                return;
+            }
+            if (s.resultsLoading && s.results.length === 0) {
+                refs.list.innerHTML = resultsSkeleton();
+                syncScroll();
+                return;
+            }
+            if (s.resultsError && s.results.length === 0) {
+                refs.list.innerHTML = '<div class="dp-banner dp-banner--error is-shown"><b>CAN\'T LOAD YOUR RESULTS</b>' +
+                    "<p>" + esc(s.resultsError) + "</p>" +
+                    '<button class="dp-btn dp-btn--ghost" data-action="results-retry">TRY AGAIN</button></div>';
+                syncScroll();
+                return;
+            }
+            if (s.results.length === 0) {
+                refs.list.innerHTML = resultsEmpty();
+                syncScroll();
+                return;
+            }
+
+            let html = "";
+            let current = "";
+            s.results.forEach(function (result) {
+                const group = monthText(result.date);
+                if (group !== current) {
+                    current = group;
+                    const count = s.results.filter(function (r) { return monthText(r.date) === group; }).length;
+                    html += '<div class="dp-group"><span>' + esc(group) + '</span><i></i><em>' + count + "</em></div>";
+                }
+                html += resultRow(result, result.id === s.selectedResultId);
+            });
+            if (s.resultsNextPage) {
+                html += '<button class="dp-more" data-action="results-more">LOAD MORE RESULTS</button>';
+            }
+            if (s.resultsLoading) {
+                html += '<div class="dp-results-loading">LOADING MORE</div>';
+            }
+            refs.list.innerHTML = html;
+            syncScroll();
+        };
+
+        const renderResultsHero = function () {
+            const stats = resultStats();
+            let sub;
+            if (!authed()) {
+                sub = "SIGN IN WITH YOUR ACEVO.GG ACCOUNT TO SEE YOUR RACE HISTORY";
+            } else if (stats.counted === 0) {
+                sub = "YOUR FINISHED DAILY RACES, CLASSIFICATIONS AND STANDINGS";
+            } else {
+                sub = stats.counted + (stats.counted === 1 ? " RACE LOADED" : " RACES LOADED") +
+                    " &middot; " + stats.wins + (stats.wins === 1 ? " WIN" : " WINS") +
+                    " &middot; " + stats.podiums + (stats.podiums === 1 ? " PODIUM" : " PODIUMS") +
+                    (stats.best ? " &middot; BEST P" + stats.best : "");
+            }
+            refs.hero.className = "dp-hero dp-hero--idle dp-tone-slate";
+            refs.hero.innerHTML =
+                '<div class="dp-hero-bar"></div>' +
+                '<div class="dp-hero-main">' +
+                '<div class="dp-hero-kicker"><span class="dp-dot dp-dot--ok"></span>YOUR RECORD</div>' +
+                '<div class="dp-hero-title">MY RESULTS</div>' +
+                '<div class="dp-hero-sub">' + sub + "</div>" +
+                "</div>" +
+                '<div class="dp-hero-cta">' +
+                (authed()
+                    ? '<button class="dp-btn dp-btn--ghost" data-action="results-refresh">REFRESH</button>'
+                    : '<button class="dp-btn dp-btn--signin" data-action="auth">SIGN IN</button>') +
+                "</div>";
+        };
+
+        const classificationHtml = function (result, classification) {
+            if (classification.status === "loading") {
+                return '<div class="dp-detail-label">CLASSIFICATION</div><div class="dp-detail-hint">Loading the full field&hellip;</div>';
+            }
+            if (classification.status === "error") {
+                return '<div class="dp-detail-label">CLASSIFICATION</div>' +
+                    '<div class="dp-detail-hint">' + esc(classification.error) + "</div>" +
+                    '<button class="dp-btn dp-btn--ghost dp-btn--block" data-action="result-retry" data-id="' + esc(result.id) + '">TRY AGAIN</button>';
+            }
+
+            const rows = (classification.data && classification.data.rows) || [];
+            const me = rows.filter(function (row) { return row.position === result.position; })[0];
+            let shown = rows.slice(0, 10);
+            if (me && shown.indexOf(me) < 0) {
+                shown = shown.concat([me]);
+            }
+
+            let html = '<div class="dp-detail-label">CLASSIFICATION</div><div class="dp-class">' +
+                '<div class="dp-class-row dp-class-row--head">' +
+                '<span class="dp-class-pos">P</span>' +
+                '<span class="dp-class-driver">DRIVER</span>' +
+                '<span class="dp-class-lap">BEST</span>' +
+                '<span class="dp-class-pts">PTS</span></div>';
+            shown.forEach(function (row) {
+                const you = row.position === result.position;
+                html += '<div class="dp-class-row' + (you ? " is-you" : "") + '">' +
+                    '<span class="dp-class-pos">' + esc(row.position || "—") + "</span>" +
+                    '<span class="dp-class-driver">' + esc(row.driver) + "</span>" +
+                    '<span class="dp-class-lap">' + esc(row.bestLap || "—") + "</span>" +
+                    '<span class="dp-class-pts">' + esc(row.points === undefined || row.points === null ? "—" : row.points) + "</span>" +
+                    "</div>";
+            });
+            html += "</div>";
+            if (rows.length > shown.length) {
+                html += '<div class="dp-detail-hint">TOP 10 SHOWN &middot; THE FULL FIELD IS ON ACEVO.GG</div>';
+            }
+            return html;
+        };
+
+        const standingsHtml = function (result, standings) {
+            if (standings.status === "loading") {
+                return '<div class="dp-detail-label dp-detail-label--others">SERIES STANDINGS</div><div class="dp-detail-hint">Loading the standings&hellip;</div>';
+            }
+            if (standings.status === "error") {
+                return '<div class="dp-detail-label dp-detail-label--others">SERIES STANDINGS</div>' +
+                    '<div class="dp-detail-hint">' + esc(standings.error) + "</div>";
+            }
+
+            const rows = (standings.data && standings.data.rows) || [];
+            const me = ownDriverName(result.id);
+            let shown = rows.slice(0, 10);
+            const mine = rows.filter(function (row) { return me && row.driver === me; })[0];
+            if (mine && shown.indexOf(mine) < 0) {
+                shown = shown.concat([mine]);
+            }
+
+            let html = '<div class="dp-detail-label dp-detail-label--others">SERIES STANDINGS</div><div class="dp-class">' +
+                '<div class="dp-class-row dp-class-row--head">' +
+                '<span class="dp-class-pos">P</span>' +
+                '<span class="dp-class-driver">DRIVER</span>' +
+                '<span class="dp-class-pts">PTS</span></div>';
+            shown.forEach(function (row) {
+                html += '<div class="dp-class-row' + (me && row.driver === me ? " is-you" : "") + '">' +
+                    '<span class="dp-class-pos">' + esc(row.position || "—") + "</span>" +
+                    '<span class="dp-class-driver">' + esc(row.driver) + "</span>" +
+                    '<span class="dp-class-pts">' + esc(row.points) + "</span>" +
+                    "</div>";
+            });
+            html += "</div>";
+            if (rows.length > shown.length) {
+                html += '<div class="dp-detail-hint">TOP 10 SHOWN &middot; THE FULL TABLE IS ON ACEVO.GG</div>';
+            }
+            return html;
+        };
+
+        const resultDetailHtml = function (result) {
+            const classification = s.classification[result.id];
+            const ready = classification && classification.status === "ready" ? classification.data : null;
+            const tone = ready && ready.carClass ? toneFor(ready.carClass) : "slate";
+            const rows = (ready && ready.rows) || [];
+            const mine = rows.filter(function (row) { return row.position === result.position; })[0];
+
+            const facts = [];
+            facts.push('<div class="dp-fact"><b>' + esc(resultLabel(result)) + "</b><span>FINISH</span></div>");
+            if (mine && mine.bestLap) {
+                facts.push('<div class="dp-fact"><b>' + esc(mine.bestLap) + "</b><span>BEST LAP</span></div>");
+            }
+            if (mine && mine.points !== undefined) {
+                facts.push('<div class="dp-fact"><b>' + esc(mine.points) + "</b><span>POINTS</span></div>");
+            }
+
+            const standings = s.standings[result.id];
+            return '<div class="dp-detail dp-tone-' + tone + ' dp-detail--finished">' +
+                '<div class="dp-detail-head">' +
+                (s.wide ? "" : '<button class="dp-icon dp-detail-close" data-action="sheet-close">CLOSE</button>') +
+                '<div class="dp-detail-kicker"><span class="dp-chip-dot"></span>' + esc(resultWhen(result)) + "</div>" +
+                '<div class="dp-detail-title">' + esc(result.series) + "</div>" +
+                '<div class="dp-detail-sub">' +
+                (ready && ready.track ? esc(upper(ready.track)) + " &middot; " : "") +
+                (ready && ready.carClass ? esc(upper(ready.carClass)) : "FINISHED RACE") + "</div>" +
+                "</div>" +
+                '<div class="dp-detail-body">' +
+                '<div class="dp-facts">' + facts.join("") + "</div>" +
+                (s.showStandings && standings
+                    ? standingsHtml(result, standings)
+                    : classification
+                    ? classificationHtml(result, classification)
+                    : '<div class="dp-detail-hint">Loading the classification&hellip;</div>') +
+                '<div class="dp-detail-act">' +
+                '<button class="dp-btn dp-btn--ghost dp-btn--block" data-action="result-standings" data-id="' + esc(result.id) + '">' +
+                (s.showStandings ? "HIDE STANDINGS" : "SERIES STANDINGS") + "</button></div>" +
+                (result.resultsPath && env === "browser"
+                    ? '<div class="dp-detail-act dp-detail-act--sub">' +
+                      '<a class="dp-btn dp-btn--ghost dp-btn--block" href="https://acevo.gg' + esc(result.resultsPath) + '" target="_blank" rel="noreferrer">OPEN ON ACEVO.GG</a></div>'
+                    : "") +
+                "</div></div>";
+        };
+
+        const renderResultsDetail = function () {
+            const result = s.selectedResultId ? findResult(s.selectedResultId) : null;
+            const html = result ? resultDetailHtml(result)
+                : '<div class="dp-detail dp-detail--none"><div class="dp-empty-mark"></div><b>PICK A RESULT</b><p>Its full classification and the series standings show up here.</p></div>';
+
+            if (s.wide) {
+                refs.side.innerHTML = html;
+                shell.className = shellBase + " is-wide";
+            } else {
+                refs.side.innerHTML = "";
+                shell.className = shellBase + " is-narrow" + (s.sheetOpen && result ? " has-sheet" : "");
+                if (s.sheetOpen && result) {
+                    if (!s.modal || s.modal.kind === "sheet") {
+                        showModal({ kind: "sheet" }, html);
+                    }
+                }
+            }
+        };
+
+        const renderResultsView = function () {
+            if (s.destroyed) {
+                return;
+            }
+            const now = Date.now();
+            renderResultsHero(now);
+            renderResultsList(now);
+            renderResultsDetail(now);
+            renderFoot();
+        };
+
         const fillPercent = function (from, to, now) {
             if (now <= from) {
                 return 0;
@@ -1289,7 +1755,7 @@
                 ? '<span class="dp-dot dp-dot--ok"></span>LIVE FROM ACEVO.GG' + (authed() ? "" : " &middot; BROWSING AS GUEST")
                 : "&nbsp;";
             refs.keys.innerHTML = env === "browser"
-                ? "<span class=\"dp-kbd\">&uarr;</span><span class=\"dp-kbd\">&darr;</span> PICK <span class=\"dp-kbd\">ENTER</span> REGISTER <span class=\"dp-kbd\">R</span> REFRESH"
+                ? "<span class=\"dp-kbd\">&uarr;</span><span class=\"dp-kbd\">&darr;</span> PICK <span class=\"dp-kbd\">ENTER</span> REGISTER <span class=\"dp-kbd\">R</span> REFRESH <span class=\"dp-kbd\">3</span> RESULTS"
                 : "";
             refs.updated.innerHTML = s.updatedAt ? "UPDATED " + clockText(s.updatedAt) + (env === "game" ? " &middot; " + upper(transport.name) : "") : "&nbsp;";
         };
@@ -1297,10 +1763,18 @@
         const renderAll = function () {
             const now = Date.now();
             renderTop();
-            renderHero(now);
-            renderFilters(now);
-            renderList(now);
-            renderDetail(now);
+            if (s.view === "results") {
+                refs.filters.className = "dp-filters is-hidden";
+                ensureResults();
+                renderResultsHero(now);
+                renderResultsList(now);
+                renderResultsDetail(now);
+            } else {
+                renderHero(now);
+                renderFilters(now);
+                renderList(now);
+                renderDetail(now);
+            }
             renderFoot();
             if (opts.onNext) {
                 const mine = myNext(now);
@@ -1362,7 +1836,7 @@
             const phaseKey = s.races.map(function (r) { return phaseOf(r, now) + (bucketOf(r, now).key); }).join(",");
             if (phaseKey !== lastPhaseKey) {
                 lastPhaseKey = phaseKey;
-                if (!s.loading) {
+                if (!s.loading && s.view !== "results") {
                     renderAll();
                 }
             }
@@ -1417,6 +1891,27 @@
             }
         };
 
+        const moveResultSelection = function (delta) {
+            if (!s.results.length) {
+                return;
+            }
+            let index = -1;
+            s.results.forEach(function (result, i) {
+                if (result.id === s.selectedResultId) {
+                    index = i;
+                }
+            });
+            const next = s.results[Math.max(0, Math.min(s.results.length - 1, index + delta))];
+            if (!next) {
+                return;
+            }
+            openResult(next.id);
+            const el = refs.list.querySelector('.dp-result[data-id="' + next.id + '"]');
+            if (el && el.scrollIntoView) {
+                el.scrollIntoView({ block: "nearest" });
+            }
+        };
+
         const onClick = function (event) {
             let el = event.target;
             while (el && el !== root && !(el.getAttribute && el.getAttribute("data-action"))) {
@@ -1454,10 +1949,26 @@
             } else if (action === "sign-out") {
                 signOut();
             } else if (action === "view") {
-                s.view = value === "series" ? "series" : "timeline";
+                s.view = value === "series" ? "series" : value === "results" ? "results" : "timeline";
                 remember();
-                renderTop();
-                renderList(Date.now());
+                renderAll();
+            } else if (action === "result") {
+                openResult(id);
+            } else if (action === "results-more") {
+                if (s.resultsNextPage) {
+                    loadResults(s.resultsNextPage, true);
+                }
+            } else if (action === "results-retry" || action === "results-refresh") {
+                loadResults(1);
+            } else if (action === "result-retry") {
+                loadClassification(id);
+            } else if (action === "result-standings") {
+                if (s.showStandings) {
+                    s.showStandings = false;
+                    renderResultsView();
+                } else {
+                    loadStandings(id);
+                }
             } else if (action === "filter") {
                 s.filter = value;
                 remember();
@@ -1549,12 +2060,27 @@
                 return;
             }
             if (key === "ArrowDown" || key === "j") {
-                moveSelection(1);
+                if (s.view === "results") {
+                    moveResultSelection(1);
+                } else {
+                    moveSelection(1);
+                }
                 event.preventDefault();
             } else if (key === "ArrowUp" || key === "k") {
-                moveSelection(-1);
+                if (s.view === "results") {
+                    moveResultSelection(-1);
+                } else {
+                    moveSelection(-1);
+                }
                 event.preventDefault();
             } else if (key === "Enter") {
+                if (s.view === "results") {
+                    if (s.selectedResultId) {
+                        openResult(s.selectedResultId);
+                        event.preventDefault();
+                    }
+                    return;
+                }
                 const race = detailRace(Date.now());
                 if (race) {
                     const phase = phaseOf(race, Date.now());
@@ -1565,11 +2091,10 @@
                     }
                     event.preventDefault();
                 }
-            } else if (key === "1" || key === "2") {
-                s.view = key === "2" ? "series" : "timeline";
+            } else if (key === "1" || key === "2" || key === "3") {
+                s.view = key === "2" ? "series" : key === "3" ? "results" : "timeline";
                 remember();
-                renderTop();
-                renderList(Date.now());
+                renderAll();
             } else if (key === "r" || key === "R") {
                 refresh();
             }
@@ -1664,7 +2189,7 @@
     };
 
     window.DailyPortal = {
-        VERSION: "0.4.0",
+        VERSION: "0.6.0",
         mount: mount,
         httpTransport: httpTransport,
         // exposed for tests
