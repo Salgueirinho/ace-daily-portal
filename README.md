@@ -9,6 +9,8 @@ The [acevo.gg](https://acevo.gg) daily races inside Assetto Corsa EVO: every upc
 
 Once you are booked, the portal warns you in game and on the desktop 10 minutes before the race and when your server opens. Registration openings are announced once per series. **MY RESULTS** keeps your finished races, shows the full classification of any of them, and opens the series standings for that class.
 
+On Windows the companion also puts a tray icon next to the clock: right-click for **Open portal**, **Check for updates** or **Quit**. To have it start with your PC, run `DailyPortal.exe --startup` once (`--no-startup` undoes it, or simply delete the shortcut in your Startup folder). When a newer release exists, the portal footer says so.
+
 Needs Windows 10 or 11 and, for the sign-in window, one of Edge, Chrome, Brave, Vivaldi, Opera or Firefox. Your acevo.gg session is kept in `%LOCALAPPDATA%\ACE Daily Portal` and only ever sent to acevo.gg. To uninstall, delete `Saved Games\ACE\mods\ACEUIAppLoader.kspkg` and the `mods\uiresources\ACEUIAppLoader\dailyportal` folder.
 
 **How sign-in works.** acevo.gg keeps its session in an HttpOnly cookie that no web page can read, so the companion opens its own sign-in window: your browser, started with a fresh throwaway profile and a remote-control port on 127.0.0.1 only. When acevo.gg shows you signed in, the companion reads that window's acevo.gg cookies (DevTools protocol for Chromium browsers, WebDriver BiDi for Firefox), checks them with acevo.gg, closes the window and deletes its profile. Your everyday browser profile is never touched and your Steam password never passes through the portal. Pasting the session by hand (http://127.0.0.1:41920/login) remains as a fallback.
@@ -136,6 +138,7 @@ curl http://127.0.0.1:41920/api/daily-races
 curl "http://127.0.0.1:41920/api/results?page=1"                       # needs a sign-in
 curl "http://127.0.0.1:41920/api/results/race?event=<event>&race=<race>&class=<class>"
 curl "http://127.0.0.1:41920/api/results/standings?event=<event>&class=<class>"
+curl http://127.0.0.1:41920/api/update                                    # null when unknown (offline, no release)
 curl -X POST http://127.0.0.1:41920/api/daily-races/acevo-<event>-<race>/register   # needs a sign-in
 curl -X POST http://127.0.0.1:41920/api/daily-races/acevo-<event>-<race>/withdraw
 ```
@@ -153,6 +156,8 @@ bun run cli discover                    # Find AC EVO paths on this PC
 bun run cli install                     # Install/update the in-game app
 bun run cli uninstall --yes             # Remove the in-game app (keeps the loader)
 bun run cli doctor                      # Diagnose paths, install, bridge and auth
+bun run cli startup [on|off]            # Launch the companion when you log in
+bun run cli update                      # Check GitHub for a newer companion
 bun run cli build kspkg                 # Build DailyPortal.kspkg
 bun run cli build app-loader            # Package the ACE UI App Loader app
 bun run cli races list                  # List upcoming daily races
@@ -230,6 +235,18 @@ Delivery:
 - **Desktop** — a Windows toast via PowerShell, `osascript` on macOS, or `notify-send` on Linux. Disable with `ACE_DAILY_PORTAL_NOTIFICATIONS=off`.
 - **In game** — `bridge.json` carries recent events; the portal shows a 9-second toast. The app's options include a **Race notifications** switch.
 - Seen event ids are persisted, so restarts and page reloads do not repeat a warning.
+
+---
+
+## Companion app
+
+The thing players keep running (`DailyPortal.exe` or `bun run start`) also handles the desktop side of the portal:
+
+- **Tray icon (Windows)** — right-click for *Open portal*, *Check for updates* and *Quit*. If PowerShell/WinForms is missing, the companion just runs without it. `--no-tray` turns it off.
+- **Launch at login** — `bun run cli startup on` (or `DailyPortal.exe --startup`) writes a minimized Startup-folder shortcut; macOS gets a LaunchAgent, Linux an autostart `.desktop` entry. `startup off` removes it.
+- **Update check** — one GitHub releases lookup per session (`/api/update`, cached 6 h). A newer tag shows in the portal footer and on the companion's first screen; the tray's *Check for updates* forces a fresh check and toasts the result. Offline, rate-limited or release-less repositories simply show nothing. `ACE_DAILY_PORTAL_UPDATE_CHECK=off` disables it.
+
+Startup entries point at where the app lived when they were created, so re-run `startup on` after moving the exe or the checkout.
 
 ---
 
@@ -349,6 +366,8 @@ Environment overrides:
 - `ACE_SAVED_GAMES_DIR` — AC EVO save folder (needed on Linux/Proton; the server does not auto-detect compatdata paths)
 - `ACE_DAILY_PORTAL_DATA` — where `session.json` lives (use for tests or a portable install)
 - `ACE_DAILY_PORTAL_NOTIFICATIONS` — set to `off` to disable desktop notifications
+- `ACE_DAILY_PORTAL_UPDATE_CHECK` — set to `off` to skip the GitHub update check
+- `ACE_DAILY_PORTAL_TRAY` — `on`/`off` forces the tray icon (the packaged exe has it on by default)
 - `ACE_DAILY_PORTAL_PORT` — run on another port when 41920 is taken (e.g. alongside the installed app)
 - `DP_SIGNIN_DEBUG` — log the sign-in window's page transitions
 

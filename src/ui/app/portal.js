@@ -293,6 +293,7 @@
         '  <footer class="dp-foot">',
         '    <span data-ref="source">&nbsp;</span>',
         '    <span class="dp-foot-keys" data-ref="keys"></span>',
+        '    <span class="dp-foot-update" data-ref="update">&nbsp;</span>',
         '    <span data-ref="updated">&nbsp;</span>',
         "  </footer>",
         '  <div class="dp-modal" data-ref="modal"><div class="dp-modal-backdrop" data-action="modal-cancel"></div><div class="dp-modal-box" data-ref="modalBox"></div></div>',
@@ -331,6 +332,7 @@
             auth: { authenticated: false },
             warning: "",
             updatedAt: 0,
+            update: null,
             loading: true,
             loadError: "",
             conn: transport.name === "http" ? "online" : "connecting",
@@ -499,11 +501,21 @@
             });
         };
 
+        const loadUpdate = function () {
+            // Optional: GitHub may be unreachable, rate-limited or have no release yet.
+            return api("GET", "/api/update").then(function (res) {
+                s.update = res.data && res.data.available ? res.data : null;
+                renderFoot();
+            }).catch(function () {
+                // stay quiet; the footer simply keeps no update badge
+            });
+        };
+
         const refresh = function () {
             if (transport.retry) {
                 transport.retry();
             }
-            const jobs = [loadAuth(), loadEvents()];
+            const jobs = [loadAuth(), loadEvents(), loadUpdate()];
             if (s.view === "results" && s.resultsLoaded) {
                 jobs.push(loadResults(s.resultsPage || 1));
             }
@@ -1758,6 +1770,11 @@
                 ? "<span class=\"dp-kbd\">&uarr;</span><span class=\"dp-kbd\">&darr;</span> PICK <span class=\"dp-kbd\">ENTER</span> REGISTER <span class=\"dp-kbd\">R</span> REFRESH <span class=\"dp-kbd\">3</span> RESULTS"
                 : "";
             refs.updated.innerHTML = s.updatedAt ? "UPDATED " + clockText(s.updatedAt) + (env === "game" ? " &middot; " + upper(transport.name) : "") : "&nbsp;";
+            refs.update.innerHTML = s.update
+                ? (env === "browser"
+                    ? '<a href="' + esc(s.update.url) + '" target="_blank" rel="noopener">UPDATE ' + esc(s.update.latest) + " AVAILABLE</a>"
+                    : "UPDATE " + esc(s.update.latest))
+                : "&nbsp;";
         };
 
         const renderAll = function () {

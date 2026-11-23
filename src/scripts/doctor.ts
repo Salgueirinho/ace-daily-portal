@@ -16,6 +16,7 @@ import {
   otherPackages,
 } from "../server/install.ts";
 import { IS_COMPILED } from "../server/paths.ts";
+import { startupStatus } from "../server/startup.ts";
 import { SELF } from "../server/config.ts";
 
 const ok = (label: string, detail = "") => console.log(`  ✓ ${label}${detail ? `  ${detail}` : ""}`);
@@ -149,6 +150,15 @@ export async function runDoctor(): Promise<void> {
     else warn("Answered oddly", `${SELF}/health`);
   } catch {
     warn("Not running", SELF);
+  }
+  console.log("");
+
+  const startup = startupStatus();
+  if (startup.supported) {
+    if (startup.enabled) ok("Launch at login", startup.path || "");
+    else console.log(`      Launch at login off (bun run cli startup on adds it)`);
+  } else {
+    console.log(`      Launch at login not supported on ${process.platform}`);
   }
   console.log("");
 }

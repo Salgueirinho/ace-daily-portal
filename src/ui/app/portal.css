@@ -1611,6 +1611,10 @@
 
 .dp-foot-keys .dp-kbd { margin: 0 0.25rem 0 0.75rem; }
 
+.dp-foot-update { color: var(--amber); }
+.dp-foot-update a { color: inherit; text-decoration: none; }
+.dp-foot-update a:hover { color: #ffffff; }
+
 /* ------------------------------------------------------------------ modal */
 
 .dp-modal {

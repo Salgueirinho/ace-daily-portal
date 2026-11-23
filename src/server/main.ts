@@ -12,6 +12,10 @@ import { aceSavedGamesDir } from "./bridge.ts";
 import { detectGameBuild, findLoaderRelease, installApp, installLoader, loaderInstalled, otherPackages } from "./install.ts";
 import { IS_COMPILED } from "./paths.ts";
 import { SELF } from "./config.ts";
+import { enableStartup, startupStatus } from "./startup.ts";
+import { startTray } from "./tray.ts";
+import { checkForUpdate } from "./update-check.ts";
+import { desktopNotify } from "./desktop-notify.ts";
 
 const bold = (s: string) => `\x1b[1m${s}\x1b[0m`;
 const green = (s: string) => `\x1b[32m${s}\x1b[0m`;
@@ -28,6 +32,8 @@ function ask(question: string, yesByDefault: boolean): boolean {
 }
 
 function holdWindow(): never {
+  // A startup-entry window is minimized and nobody is there to press Enter.
+  if (process.argv.includes("--login")) process.exit(1);
   // Double-clicked exes close their window on exit; keep the message readable.
   if (IS_COMPILED && process.stdin.isTTY) prompt("Press Enter to close.");
   process.exit(1);
@@ -95,6 +101,24 @@ async function setup(): Promise<void> {
     console.log(dim(`    Other mods found (${others.join(", ")}). If one of them also changes the in-car HUD,`));
     console.log(dim("    only one can win; removing mods\\ACEUIAppLoader.kspkg undoes the loader."));
   }
+
+  // 3. A newer companion (best effort: silent when offline or GitHub has no release).
+  const update = await checkForUpdate({ timeoutMs: 2500 });
+  if (update && update.available) {
+    console.log(yellow("  ! ") + `A newer companion is available: ${update.latest} (this is ${update.current})`);
+    console.log(`    ${update.url}`);
+  }
+
+  // 4. Optional launch-at-login.
+  if (process.argv.includes("--startup")) {
+    const result = enableStartup();
+    console.log(result.ok ? green("  ✓ ") + "Starts when you log in" : red("  ✗ ") + `Could not add the startup entry: ${result.error}`);
+  } else if (!process.argv.includes("--no-startup")) {
+    const startup = startupStatus();
+    if (startup.supported && !startup.enabled) {
+      console.log(dim(`    Optional: start it with your PC -> ${IS_COMPILED ? "DailyPortal.exe --startup" : "bun run cli startup on"}`));
+    }
+  }
 }
 
 if (await alreadyRunning()) {
@@ -110,7 +134,36 @@ try {
 }
 
 console.log("");
-await import("./index.ts");
+const { shutdown, openInBrowser } = await import("./index.ts");
+
+// The tray is Windows-only and best effort; the companion works without it.
+const tray =
+  process.argv.includes("--no-tray")
+    ? null
+    : startTray({
+        log: (message) => {
+          if (message.startsWith("tray icon unavailable")) console.log(yellow(`  ! ${message}`));
+        },
+        onAction: (action) => {
+          if (action === "open") {
+            openInBrowser(SELF);
+          } else if (action === "quit") {
+            shutdown();
+          } else if (action === "update") {
+            void checkForUpdate({ force: true }).then((update) => {
+              if (!update) {
+                desktopNotify("ACE Daily Portal", "Could not check GitHub for updates.", true);
+              } else if (update.available) {
+                desktopNotify("ACE Daily Portal update", `${update.latest} is available (you have ${update.current}). ${update.url}`, true);
+              } else {
+                desktopNotify("ACE Daily Portal", `You are on the latest version (${update.current}).`, true);
+              }
+            });
+          }
+        },
+      });
+if (tray) console.log(dim("  Tray:     right-click the icon to open the portal, check for updates or quit."));
+
 console.log("");
 console.log(bold("  Ready.") + " Leave this window open while you play.");
 console.log("  In game: click DAILY PORTAL (top right) or press F7. Sign in with Steam from there.");

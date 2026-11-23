@@ -100,7 +100,8 @@ inside AC EVO through the ACE UI App Loader.
 | Native main-menu `.kspkg` injection (Track B) | 🚧 stub |
 | MCP `build_kspkg` | 🚧 stub |
 | Uninstall/repair command | ✅ uninstall; install is idempotent repair |
-| Auto-update + release workflow | ❌ |
+| Auto-update + release workflow | ⚠️ in-app update check; no published releases yet |
+| Tray icon + launch at login (Windows; plist/autostart elsewhere) | ✅ |
 | Proton/Linux save-path auto-detection | ✅ |
 | Clipboard join outside Windows | ✅ pbcopy / wl-copy / xclip / xsel |
 
@@ -109,7 +110,7 @@ inside AC EVO through the ACE UI App Loader.
 | Feature | State |
 |---|---|
 | Typecheck (`bun run typecheck`) | ✅ |
-| Parser/bridge/auth/manifest/results tests (`bun test`) | ✅ 11 suites |
+| Parser/bridge/auth/manifest/results/startup/update tests (`bun test`) | ✅ 13 suites |
 | CI on push/PR | ✅ GitHub Actions |
 | Manifest/version drift guard | ✅ `tests/manifest.test.ts` |
 | Lint/formatter | ❌ |
@@ -153,7 +154,11 @@ inside AC EVO through the ACE UI App Loader.
 - [x] **Results, history, standings** — RESULTS view with the player's paginated history, each race's full classification (best lap, points, own row highlighted) and the series standings; REST, CLI and MCP access too.
 - [ ] **Richer race data** — populate `splits`, `maxEntries`, `gridRating*`, car where acevo.gg exposes them.
 - [ ] **Discovery** — search, pinned series, favorite races, saved filter presets, timezone toggle.
-- [ ] **Companion UX** — tray icon, optional launch-at-login, update-available prompt.
+- [x] **Companion UX** — tray icon, optional launch-at-login, update-available prompt.
+  - [x] Windows tray icon (open portal, check for updates, quit) with a silent fallback.
+  - [x] `startup on|off` / `--startup`: Startup-folder shortcut, LaunchAgent, autostart entry.
+  - [x] Update check against GitHub releases: footer badge, companion line, tray toast, `/api/update`.
+  - [ ] Published releases (and checksums/changelog) are still Phase 3 release engineering.
 - [ ] **Join improvements** — investigate joining without leaving a session; otherwise make the "leave first" flow clearer.
 
 ### Phase 3 — Platform decisions
@@ -172,13 +177,16 @@ inside AC EVO through the ACE UI App Loader.
 2. Proton/cross-platform paths (done).
 3. Race notifications (done).
 4. Results/history/standings (done).
-5. Companion UX (tray, startup, update prompt) + release workflow.
+5. Companion UX — tray, startup, update prompt (done; the update prompt needs published releases).
+6. Release workflow, so the exe and update check have something to point at.
+7. Richer race data and discovery (search/pins/presets).
 
 ## Open decisions
 
 - **Track B** — does removing the App Loader dependency justify patch-by-patch maintenance?
 - **Windows-only** — is Linux/Proton a supported target or a best-effort path?
 - **Results scope** — done: own history + full field per race + season standings; a driver profile page is still open.
+- **Update feed** — the check reads this repository's GitHub releases; nothing is published yet, so it stays silent until the Phase 3 workflow ships tags.
 - **Session expiry** — can acevo.gg's cookie lifetime be read reliably, or stay reactive?
 
 ## Non-goals

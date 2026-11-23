@@ -18,6 +18,8 @@ bun run src/scripts/test-mcp.ts # MCP smoke test; server must already be running
 bun run doctor                  # read-only: paths, install, bridge, logs, auth, server
 bun run cli install             # install/update the in-game app
 bun run cli uninstall --yes     # remove the app folder + marker (keeps the loader)
+bun run cli startup on|off      # launch-at-login entry (Startup shortcut / LaunchAgent / autostart)
+bun run cli update              # check GitHub releases for a newer companion
 bun run build:app-loader --install
 bun run build:exe               # Windows-only single-file dist/DailyPortal.exe
 bun run discover
@@ -31,7 +33,9 @@ bun run build:kspkg             # Track B stub; needs the game + vendor tools
 ## Wiring
 
 - `src/server/index.ts` is the router and calls `Bun.serve` when imported. Importing it from a script binds port 41920 and keeps the process alive.
-- `src/server/main.ts` is the `DailyPortal.exe` / `bun run start` wrapper: installs the app, offers the ACE UI App Loader, then imports `index.ts`; it exits if `/health` says a server is already running.
+- `src/server/main.ts` is the `DailyPortal.exe` / `bun run start` wrapper: installs the app, offers the ACE UI App Loader, checks for a newer release, then imports `index.ts` and starts the Windows tray. It exits if `/health` says a server is already running.
+- `src/server/startup.ts` writes launch-at-login entries (Startup `.lnk` via PowerShell, macOS LaunchAgent plist, Linux autostart `.desktop`); `--startup`/`--no-startup` and `cli startup` use it. `src/server/tray.ts` keeps a PowerShell NotifyIcon alive and reads `action open|update|quit` from its stdout; failures only disable the tray.
+- `src/server/update-check.ts` queries `Salgueirinho/ace-daily-portal` releases (6 h cache, `null` when unknown) for `/api/update`, the footer badge and the tray.
 - `src/server/acevo.ts` is HTML scraping (CSS classes, CSRF, race status, results/standings); `api.ts` holds the shared race/results caches plus an offline race snapshot; `auth.ts` persists the session (atomic write, 0600 where possible). Result history lives at `/drivers/me/results` (signed in); classifications and standings are public.
 - `src/server/http.ts` is GET-only retry/backoff (429/5xx); never retry register/withdraw POSTs.
 - `src/server/notifications.ts` computes transition events (registration just opened, server appeared, 10-minute warning); `desktop-notify.ts` sends toasts via PowerShell/osascript/notify-send. `index.ts` refreshes them every 15 s; the bridge snapshot carries `notifications.events` for the in-game toasts.
@@ -55,6 +59,7 @@ bun run build:kspkg             # Track B stub; needs the game + vendor tools
 - `extracted_ui/` and stock game assets are never committed. `dist/` and `*.kspkg` are generated; don't hand-edit.
 - `vendor/` submodules are third-party checkouts; leave them alone (their own `AGENTS.md`/`CLAUDE.md` do not apply here).
 - Test isolation override: `ACE_DAILY_PORTAL_DATA`; sign-in tracing: `DP_SIGNIN_DEBUG`.
+- `ACE_DAILY_PORTAL_UPDATE_CHECK=off` skips the GitHub release lookup; `ACE_DAILY_PORTAL_TRAY=on|off` forces the tray (the packaged exe has it on by default, a source checkout off).
 - `src/server/data/races-cache.json` is the last successful race list (offline start). It is runtime data, gitignored, written 0600, keyed by a hash of the cookies (never the cookies themselves), and may contain server details. Delete it to force a fresh fetch.
 - `src/server/data/notifications.json` holds seen event ids; it is gitignored and safe to delete (that re-arms current warnings once). Desktop notifications are transition-based, so do not add code that fires on every refresh.
 - Set `ACE_DAILY_PORTAL_NOTIFICATIONS=off` when running the server for development if you do not want real toasts.

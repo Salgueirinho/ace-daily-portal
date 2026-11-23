@@ -62,8 +62,8 @@ export function notificationCommand(
 }
 
 /** Fire and forget. Returns false when notifications are off or no command exists. */
-export function desktopNotify(title: string, body: string): boolean {
-  if (!notificationsEnabled()) return false;
+export function desktopNotify(title: string, body: string, force = false): boolean {
+  if (!force && !notificationsEnabled()) return false;
   const command = notificationCommand(process.platform, title, body);
   if (!command) return false;
   try {

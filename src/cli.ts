@@ -13,6 +13,8 @@ import {
 import { discoverRaceEndpoints, checkSession } from "./server/acevo.ts";
 import { aceSavedGamesDir, discoverAll } from "./server/discovery.ts";
 import { appDir, appMarkerPath, installApp, loaderInstalled, uninstallApp } from "./server/install.ts";
+import { disableStartup, enableStartup, startupStatus } from "./server/startup.ts";
+import { checkForUpdate, RELEASES_URL } from "./server/update-check.ts";
 import { buildAppLoaderPackage } from "./scripts/build-app-loader.ts";
 
 const args = process.argv.slice(2);
@@ -31,6 +33,8 @@ function printUsage() {
   console.log("  install                     Install/update the in-game app");
   console.log("  uninstall --yes             Remove the in-game app (keeps the loader)");
   console.log("  doctor                      Diagnose paths, install, bridge and auth");
+  console.log("  startup [on|off]            Launch the companion when you log in");
+  console.log("  update                      Check GitHub for a newer companion");
   console.log("  build kspkg                 Build DailyPortal.kspkg");
   console.log("  build app-loader            Package the ACE UI App Loader app");
   console.log("  races list                  List upcoming daily races");
@@ -101,6 +105,43 @@ async function main() {
     case "doctor":
       await import("./scripts/doctor.ts").then((module) => module.runDoctor());
       break;
+
+    case "startup": {
+      if (subcommand === "on" || subcommand === "off") {
+        const result = subcommand === "on" ? enableStartup() : disableStartup();
+        if (!result.ok) {
+          console.error(result.error || "Could not change the startup entry.");
+          process.exit(1);
+        }
+        console.log(`${subcommand === "on" ? "Launch at login enabled" : "Launch at login removed"}:\n  ${result.path}`);
+        break;
+      }
+      const status = startupStatus();
+      if (!status.supported) {
+        console.log(`Launch at login is not supported on ${process.platform}.`);
+        break;
+      }
+      console.log(`Launch at login: ${status.enabled ? "enabled" : "off"}`);
+      console.log(`  Entry: ${status.path}`);
+      console.log(`  Runs:  ${[status.target.program, ...status.target.args].join(" ")}`);
+      break;
+    }
+
+    case "update": {
+      const info = await checkForUpdate({ force: true });
+      if (!info) {
+        console.log(`No update information (no published release, or GitHub is unreachable).`);
+        console.log(RELEASES_URL);
+        break;
+      }
+      if (info.available) {
+        console.log(`Update available: ${info.latest} (you have ${info.current})`);
+        console.log(info.url);
+      } else {
+        console.log(`Up to date (${info.current}).`);
+      }
+      break;
+    }
 
     case "build":
       if (subcommand === "kspkg") {

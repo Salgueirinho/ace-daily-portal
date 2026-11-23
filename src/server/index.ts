@@ -22,6 +22,7 @@ import { startBridge } from "./bridge.ts";
 import { handleMcpRequest } from "./mcp.ts";
 import { NotificationCenter, loadSeen, saveSeen, notificationsEnabled } from "./notifications.ts";
 import { desktopNotify } from "./desktop-notify.ts";
+import { checkForUpdate } from "./update-check.ts";
 import type { ApiResponse } from "./types.ts";
 
 const MIME_TYPES: Record<string, string> = {
@@ -89,7 +90,7 @@ function authStatus() {
 }
 
 /** Open a URL in the player's default browser (the in-game sign-in button). */
-function openInBrowser(url: string): boolean {
+export function openInBrowser(url: string): boolean {
   try {
     const cmd =
       process.platform === "win32"
@@ -130,6 +131,11 @@ async function route(path: string, method: string, request: Request): Promise<Re
 
   if (path === "/health" && method === "GET") {
     return json({ success: true, data: { status: "ok", service: "ace-daily-portal" } }, 200, request);
+  }
+
+  // "Is there a newer companion?" -- null when GitHub has no answer (offline, no releases).
+  if (path === "/api/update" && method === "GET") {
+    return json({ success: true, data: await checkForUpdate() }, 200, request);
   }
 
   if (path === "/auth/status" && method === "GET") {
@@ -351,7 +357,7 @@ onSteamLoginChange((state) => {
 console.log(`ACE Daily Portal companion server running at ${SELF}`);
 console.log(`  Portal:   ${SELF}/            Sign in: ${SELF}/login`);
 console.log(`  Preview:  ${SELF}/ingame/     MCP:     ${SELF}/mcp`);
-console.log(`  API:      /health  /auth/*  /api/daily-races[/:id[/register-form|/register|/withdraw]]  /api/results[/race|/standings]  /api/clipboard`);
+console.log(`  API:      /health  /auth/*  /api/daily-races[/:id[/register-form|/register|/withdraw]]  /api/results[/race|/standings]  /api/update  /api/clipboard`);
 console.log(`  In game:  ${bridge ? "file bridge on" : "file bridge off (app not installed)"}`);
 console.log(`  Notify:   ${notificationsEnabled() ? "desktop notifications on" : "off (ACE_DAILY_PORTAL_NOTIFICATIONS=off)"}`);
 
