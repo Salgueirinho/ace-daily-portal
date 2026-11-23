@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 // Importing the server module starts the Bun server (defined in src/server/index.ts).
 import "../server/index.ts";
+import { SELF } from "../server/config.ts";
 
 const VENDOR_DIR = join(import.meta.dir, "..", "..", "vendor");
 
@@ -52,9 +53,9 @@ function ensureVendorRepos() {
 function printVerificationSteps() {
   console.log("");
   console.log("Verification steps:");
-  console.log("  1. Open http://127.0.0.1:41920 in your browser");
+  console.log("  1. Open " + SELF + " in your browser");
   console.log("  2. Confirm acevo.gg races load with driver counts");
-  console.log("  3. Test auth status at http://127.0.0.1:41920/auth/status");
+  console.log("  3. Test auth status at " + SELF + "/auth/status");
   console.log("  4. Test MCP: bun run src/scripts/test-mcp.ts");
   console.log("  5. Try the CLI: bun run cli races list");
   console.log("  6. Run 'bun run discover' tomorrow after AC EVO is installed");

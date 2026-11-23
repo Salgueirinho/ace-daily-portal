@@ -1,0 +1,89 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import manifest from "../src/ui/ingame/app.json";
+import { appDir, installApp, isSafeZipEntry, otherPackages, uninstallApp } from "../src/server/install.ts";
+
+const tempDirs: string[] = [];
+
+function tempAce(): string {
+  const dir = mkdtempSync(join(tmpdir(), "ace-portal-test-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const marker = (ace: string) => join(ace, "Video", "ACEUIAppLoader-dailyportal.settingspreset");
+
+describe("installApp", () => {
+  test("installs every app file and the empty loader marker", async () => {
+    const ace = tempAce();
+    const result = await installApp(ace);
+
+    expect(result.version).toBe(manifest.version);
+    expect(result.updated).toBe(true);
+    for (const file of ["app.json", "portal.js", "portal.css", "dailyportal.js", "dailyportal.css"]) {
+      expect(existsSync(join(appDir(ace), file))).toBe(true);
+    }
+    expect(statSync(marker(ace)).size).toBe(0);
+  });
+
+  test("a second install is a no-op", async () => {
+    const ace = tempAce();
+    await installApp(ace);
+    expect((await installApp(ace)).updated).toBe(false);
+  });
+});
+
+describe("uninstallApp", () => {
+  test("removes the app folder and marker but leaves other mods alone", async () => {
+    const ace = tempAce();
+    await installApp(ace);
+    mkdirSync(join(ace, "mods"), { recursive: true });
+    writeFileSync(join(ace, "mods", "SomeOtherMod.kspkg"), "");
+
+    const result = uninstallApp(ace);
+
+    expect(result.removed.length).toBe(2);
+    expect(existsSync(appDir(ace))).toBe(false);
+    expect(existsSync(marker(ace))).toBe(false);
+    expect(existsSync(join(ace, "mods", "SomeOtherMod.kspkg"))).toBe(true);
+    expect(result.loaderStillInstalled).toBe(false);
+  });
+
+  test("is idempotent", async () => {
+    const ace = tempAce();
+    await installApp(ace);
+    uninstallApp(ace);
+    expect(uninstallApp(ace).removed).toEqual([]);
+  });
+});
+
+describe("otherPackages", () => {
+  test("lists non-loader .kspkg files", () => {
+    const ace = tempAce();
+    mkdirSync(join(ace, "mods"), { recursive: true });
+    writeFileSync(join(ace, "mods", "ACEUIAppLoader.kspkg"), "");
+    writeFileSync(join(ace, "mods", "VitaCorsa.kspkg"), "");
+    writeFileSync(join(ace, "mods", "notes.txt"), "");
+
+    expect(otherPackages(ace)).toEqual(["VitaCorsa.kspkg"]);
+  });
+});
+
+describe("isSafeZipEntry", () => {
+  test("accepts relative release paths", () => {
+    expect(isSafeZipEntry("mods/ACEUIAppLoader.kspkg")).toBe(true);
+    expect(isSafeZipEntry("mods\\uiresources\\ACEUIAppLoader\\app.json")).toBe(true);
+  });
+
+  test("rejects traversal and absolute paths", () => {
+    for (const entry of ["../evil.kspkg", "mods/../../evil", "/etc/passwd", "C:\\Windows\\evil.dll", "C:/Windows/evil.dll"]) {
+      expect(isSafeZipEntry(entry)).toBe(false);
+    }
+  });
+});

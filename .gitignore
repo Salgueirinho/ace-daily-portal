@@ -5,8 +5,8 @@ node_modules/
 dist/
 *.kspkg
 
-# Runtime data
-src/server/data/session.json
+# Runtime data (session, cached races)
+src/server/data/
 
 # Extracted game assets (copyrighted — never commit)
 extracted_ui/

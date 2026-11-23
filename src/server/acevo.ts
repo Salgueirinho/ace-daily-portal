@@ -1,5 +1,6 @@
 import { parse } from "node-html-parser";
 import type { DailyRace, AuthSession, GameServer } from "./types.ts";
+import { fetchWithRetry } from "./http.ts";
 
 const ACEVO_BASE = "https://acevo.gg";
 
@@ -27,7 +28,7 @@ async function fetchHtml(
 ): Promise<{ ok: boolean; html: string; url: string; headers: Headers }> {
   const url = `${ACEVO_BASE}${path}`;
   const headers = { ...getHeaders(session), ...extraHeaders };
-  const res = await fetch(url, { headers });
+  const res = await fetchWithRetry(url, { headers }, { attempts: 3, timeoutMs: 15_000 });
   const html = await res.text();
   return { ok: res.ok, html, url: res.url, headers: res.headers };
 }
@@ -105,7 +106,7 @@ function extractCsrfToken(html: string): string | null {
 // least one driver has joined). Both pages are public; signed in, the rows also say which
 // races the player is registered for.
 
-interface EventMeta {
+export interface EventMeta {
   eventId: string;
   series: string;
   description: string;
@@ -131,7 +132,7 @@ function cardField(card: ReturnType<typeof parse>, label: string): string {
   return "";
 }
 
-function parseEventCards(html: string): EventMeta[] {
+export function parseEventCards(html: string): EventMeta[] {
   const root = parse(html);
   const events: EventMeta[] = [];
   for (const card of root.querySelectorAll(".event-card")) {
@@ -160,7 +161,7 @@ function parseEventCards(html: string): EventMeta[] {
 }
 
 /** acevo.gg race-status classes -> our status. */
-function mapStatus(statusClass: string, startMs: number, now: number): DailyRace["status"] | "drop" {
+export function mapStatus(statusClass: string, startMs: number, now: number): DailyRace["status"] | "drop" {
   if (/user_registered/.test(statusClass)) return "registered";
   if (/race_complete|results_published|cancelled/.test(statusClass)) return "drop";
   if (/registration_available/.test(statusClass)) return "open";
@@ -382,7 +383,7 @@ export interface RegistrationFormDetails {
   selectedCarId: string;
 }
 
-function extractRegisterFormDetails(html: string): RegistrationFormDetails | null {
+export function extractRegisterFormDetails(html: string): RegistrationFormDetails | null {
   const root = parse(html);
   const form = root.querySelector("form[action='/user_championships']");
   if (!form) return null;

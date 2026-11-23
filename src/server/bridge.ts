@@ -21,6 +21,9 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { aceSavedGamesDir } from "./discovery.ts";
+
+export { aceSavedGamesDir };
 
 export const OUTBOX_KEY = "dailyportal.outbox";
 const BRIDGE_FILE = "bridge.json";
@@ -40,12 +43,6 @@ export interface BridgeRequest {
 
 export type BridgeHandler = (method: string, path: string, body: unknown) => Promise<{ status: number; body: unknown }>;
 export type SnapshotProvider = () => Promise<Record<string, unknown>>;
-
-export function aceSavedGamesDir(): string {
-  if (process.env.ACE_SAVED_GAMES_DIR) return process.env.ACE_SAVED_GAMES_DIR;
-  const home = process.env.USERPROFILE || process.env.HOME || "";
-  return join(home, "Saved Games", "ACE");
-}
 
 // ----------------------------------------------------------- ui_storage reader
 

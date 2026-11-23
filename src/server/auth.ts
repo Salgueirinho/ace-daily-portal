@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { chmodSync, readFileSync, renameSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import type { AuthSession } from "./types.ts";
 import { dataDir } from "./paths.ts";
@@ -17,7 +17,15 @@ export function loadSession(): AuthSession {
 }
 
 export function saveSession(session: AuthSession): void {
-  writeFileSync(SESSION_PATH, JSON.stringify(session, null, 2));
+  // Atomic write, and 0600 where the platform honours modes: the file holds live cookies.
+  const temporary = `${SESSION_PATH}.tmp`;
+  writeFileSync(temporary, JSON.stringify(session, null, 2), { mode: 0o600 });
+  renameSync(temporary, SESSION_PATH);
+  try {
+    chmodSync(SESSION_PATH, 0o600);
+  } catch {
+    // Windows has no POSIX mode; the per-user profile is the protection there.
+  }
   for (const listener of sessionListeners) listener();
 }
 

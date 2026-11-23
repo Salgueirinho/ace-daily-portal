@@ -1,8 +1,10 @@
+import { existsSync } from "node:fs";
 import { loadSession } from "./server/auth.ts";
 import { getAuthStatus, setCookies, clearSession, initiateLogin, parseCookieInput } from "./server/auth.ts";
 import { listDailyRaces, getDailyRace, registerForRace, withdrawFromRace } from "./server/api.ts";
 import { discoverRaceEndpoints, checkSession } from "./server/acevo.ts";
-import { discoverAll } from "./server/discovery.ts";
+import { aceSavedGamesDir, discoverAll } from "./server/discovery.ts";
+import { appDir, appMarkerPath, installApp, loaderInstalled, uninstallApp } from "./server/install.ts";
 import { buildAppLoaderPackage } from "./scripts/build-app-loader.ts";
 
 const args = process.argv.slice(2);
@@ -18,6 +20,9 @@ function printUsage() {
   console.log("  server                      Start the companion server");
   console.log("  dev                         Start dev mode");
   console.log("  discover                    Find AC EVO paths on this PC");
+  console.log("  install                     Install/update the in-game app");
+  console.log("  uninstall --yes             Remove the in-game app (keeps the loader)");
+  console.log("  doctor                      Diagnose paths, install, bridge and auth");
   console.log("  build kspkg                 Build DailyPortal.kspkg");
   console.log("  build app-loader            Package the ACE UI App Loader app");
   console.log("  races list                  List upcoming daily races");
@@ -52,6 +57,38 @@ async function main() {
 
     case "discover":
       console.log(JSON.stringify(discoverAll(), null, 2));
+      break;
+
+    case "install": {
+      const ace = aceSavedGamesDir();
+      if (!existsSync(ace)) {
+        console.error(`AC EVO save folder not found: ${ace}\nStart the game once, or set ACE_SAVED_GAMES_DIR.`);
+        process.exit(1);
+      }
+      const installed = await installApp(ace);
+      console.log(JSON.stringify({ ...installed, loaderInstalled: loaderInstalled(ace) }, null, 2));
+      if (!loaderInstalled(ace)) {
+        console.error("ACE UI App Loader is not installed; the in-game app will not load until it is.");
+      }
+      break;
+    }
+
+    case "uninstall": {
+      const ace = aceSavedGamesDir();
+      if (!args.includes("--yes")) {
+        console.log("This removes:");
+        console.log(`  ${appDir(ace)}`);
+        console.log(`  ${appMarkerPath(ace)}`);
+        console.log("Run again with --yes to remove them. The ACE UI App Loader is kept.");
+        break;
+      }
+      const result = uninstallApp(ace);
+      console.log(JSON.stringify(result, null, 2));
+      break;
+    }
+
+    case "doctor":
+      await import("./scripts/doctor.ts").then((module) => module.runDoctor());
       break;
 
     case "build":

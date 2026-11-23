@@ -1,3 +1,5 @@
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { loadSession, markSessionExpired } from "./auth.ts";
 import {
   fetchDailyRaces,
@@ -6,6 +8,7 @@ import {
   discoverRaceEndpoints,
   invalidateEventPages,
 } from "./acevo.ts";
+import { dataDir } from "./paths.ts";
 import type { DailyRace, ApiResponse, AuthSession } from "./types.ts";
 
 function parseAcevoId(compositeId: string): { eventId: string; raceId: string } | null {
@@ -37,6 +40,23 @@ const LIVE_FRESH_MS = 30_000;
 const LIVE_MAX_STALE_MS = 10 * 60_000;
 const ANON_KEY = "anonymous";
 
+// A shutdown or an offline start should still show the last race list. Signed-in rows can
+// include registration state and server passwords, so the file is private (0600) and the
+// identity is stored as a hash: never duplicate the session cookies on disk.
+const RACE_CACHE_PATH = join(dataDir(), "races-cache.json");
+const DISK_MAX_AGE_MS = 6 * 60 * 60_000;
+
+/** Stable, non-reversible cache key: the cookies never reach races-cache.json. */
+export function cacheIdentity(who: string): string {
+  if (who === ANON_KEY) return ANON_KEY;
+  return new Bun.CryptoHasher("sha256").update(who).digest("hex");
+}
+
+export interface CachedRaceList {
+  at: number;
+  races: DailyRace[];
+}
+
 interface RaceCache {
   who: string;
   at: number;
@@ -52,6 +72,53 @@ let inFlight: { who: string; generation: number; promise: Promise<{ races?: Dail
  */
 let generation = 0;
 
+/** Parse a saved race list; only for the same identity and within the offline window. */
+export function parseCachedRaces(text: string | null, who: string, now = Date.now()): CachedRaceList | null {
+  if (!text) return null;
+  try {
+    const doc = JSON.parse(text) as { v?: unknown; who?: unknown; at?: unknown; races?: unknown };
+    if (doc.v !== 1 || doc.who !== who || typeof doc.at !== "number" || !Number.isFinite(doc.at)) return null;
+    if (!Array.isArray(doc.races)) return null;
+    if (now - doc.at > DISK_MAX_AGE_MS || doc.at > now + 60_000) return null;
+
+    const races = doc.races.filter((race): race is DailyRace => {
+      const candidate = race as Partial<DailyRace> | null;
+      return Boolean(
+        candidate &&
+          typeof candidate.id === "string" &&
+          typeof candidate.series === "string" &&
+          typeof candidate.startTime === "string"
+      );
+    });
+    if (doc.races.length > 0 && races.length === 0) return null;
+    return { at: doc.at, races };
+  } catch {
+    return null;
+  }
+}
+
+function readDiskCache(who: string): CachedRaceList | null {
+  try {
+    return parseCachedRaces(readFileSync(RACE_CACHE_PATH, "utf-8"), cacheIdentity(who));
+  } catch {
+    return null;
+  }
+}
+
+function writeDiskCache(who: string, races: DailyRace[]): void {
+  const temporary = `${RACE_CACHE_PATH}.tmp`;
+  try {
+    writeFileSync(
+      temporary,
+      JSON.stringify({ v: 1, who: cacheIdentity(who), at: Date.now(), races }),
+      { mode: 0o600 }
+    );
+    renameSync(temporary, RACE_CACHE_PATH);
+  } catch {
+    // A full disk or a locked file must not break the race list.
+  }
+}
+
 function refresh(session: AuthSession | null): Promise<{ races?: DailyRace[]; error?: string }> {
   const who = session?.cookies || ANON_KEY;
   if (inFlight && inFlight.who === who && inFlight.generation === generation) return inFlight.promise;
@@ -59,7 +126,10 @@ function refresh(session: AuthSession | null): Promise<{ races?: DailyRace[]; er
   const promise = fetchDailyRaces(session)
     .then((result) => {
       if (result.success && result.races) {
-        if (startedAt === generation) raceCache = { who, at: Date.now(), races: result.races };
+        if (startedAt === generation) {
+          raceCache = { who, at: Date.now(), races: result.races };
+          writeDiskCache(who, result.races);
+        }
         return { races: result.races };
       }
       if (result.expired) {
@@ -112,18 +182,42 @@ function raceServerDue(races: DailyRace[], now = Date.now()): boolean {
 
 const JOIN_RE = /^join:[\w.-]+:\d+\|[^\s"'<>]*$/;
 
+/** Clipboard writers per platform, tried in order. */
+export function clipboardCommands(platform: NodeJS.Platform = process.platform): string[][] {
+  if (platform === "win32") return [["clip.exe"]];
+  if (platform === "darwin") return [["pbcopy"]];
+  return [
+    ["wl-copy"],
+    ["xclip", "-selection", "clipboard"],
+    ["xsel", "--clipboard", "--input"],
+  ];
+}
+
 /**
- * Put a join string on the Windows clipboard, for AC EVO's Paste button in the server
- * list. Only join strings: nothing else from a request ever reaches the clipboard.
+ * Put a join string on the clipboard, for AC EVO's Paste button in the server list.
+ * Only join strings: nothing else from a request ever reaches the clipboard.
  */
 export async function copyJoinString(text: unknown): Promise<ApiResponse<{ copied: string }>> {
   if (typeof text !== "string" || !JOIN_RE.test(text)) return { success: false, error: "Not a server join string" };
-  if (process.platform !== "win32") return { success: false, error: "Copying needs Windows" };
-  const proc = Bun.spawn(["clip.exe"], { stdin: "pipe", stdout: "ignore", stderr: "ignore" });
-  proc.stdin.write(text);
-  proc.stdin.end();
-  const code = await proc.exited;
-  return code === 0 ? { success: true, data: { copied: text } } : { success: false, error: "Could not reach the clipboard" };
+
+  for (const command of clipboardCommands()) {
+    try {
+      const proc = Bun.spawn(command, { stdin: "pipe", stdout: "ignore", stderr: "ignore" });
+      proc.stdin.write(text);
+      proc.stdin.end();
+      if ((await proc.exited) === 0) return { success: true, data: { copied: text } };
+    } catch {
+      // not installed: try the next writer
+    }
+  }
+
+  const hint =
+    process.platform === "linux"
+      ? " Install wl-clipboard, xclip or xsel."
+      : process.platform === "darwin"
+        ? " pbcopy should ship with macOS."
+        : "";
+  return { success: false, error: `Could not reach the clipboard.${hint}` };
 }
 
 /**
@@ -135,7 +229,14 @@ export async function listDailyRaces(options: { freshMs?: number } = {}): Promis
   const freshMs = options.freshMs ?? LIVE_FRESH_MS;
   let session = signedInSession();
   const who = session?.cookies || ANON_KEY;
-  const cache = raceCache && raceCache.who === who ? raceCache : null;
+  let cache = raceCache && raceCache.who === who ? raceCache : null;
+
+  // Nothing in memory (a restart): seed from the last saved list so the first look is
+  // instant, then let the normal freshness rules refresh it.
+  if (!cache) {
+    const saved = readDiskCache(who);
+    if (saved) cache = raceCache = { who, ...saved };
+  }
   const age = cache ? Date.now() - cache.at : Infinity;
 
   if (cache && age < freshMs && !raceServerDue(cache.races)) return { success: true, data: cache.races };
@@ -156,6 +257,18 @@ export async function listDailyRaces(options: { freshMs?: number } = {}): Promis
       success: true,
       data: result.races,
       warning: expired ? "Your acevo.gg sign-in has expired. Sign in again to register." : undefined,
+    };
+  }
+
+  // acevo.gg is unreachable. Prefer a list saved for whoever is signed in now (the session
+  // may have expired during the attempt), and say it is stale.
+  const fallbackWho = signedInSession()?.cookies || ANON_KEY;
+  const saved = readDiskCache(fallbackWho);
+  if (saved && saved.races.length) {
+    return {
+      success: true,
+      data: saved.races,
+      warning: "acevo.gg is unreachable. Showing the last race list saved on this PC.",
     };
   }
   return { success: false, error: `Could not reach acevo.gg: ${result.error}` };

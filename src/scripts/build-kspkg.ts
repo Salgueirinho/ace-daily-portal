@@ -1,36 +1,12 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { $ } from "bun";
+import { aceSavedGamesDir, discoverGame } from "../server/discovery.ts";
 
 const PROJECT_ROOT = join(import.meta.dir, "..", "..");
 const EXTRACTED_DIR = join(PROJECT_ROOT, "extracted_ui");
 const UI_SOURCE_DIR = join(PROJECT_ROOT, "src", "ui", "app");
 const VENDOR_DIR = join(PROJECT_ROOT, "vendor");
-
-// Candidate paths for content.kspkg (Windows and Linux/Proton).
-const CONTENT_KSPKG_CANDIDATES = [
-  // Windows Steam libraries
-  "C:/Program Files (x86)/Steam/steamapps/common/Assetto Corsa EVO/content.kspkg",
-  "C:/Program Files/Steam/steamapps/common/Assetto Corsa EVO/content.kspkg",
-  // Linux Proton
-  `${process.env.HOME}/.steam/steam/steamapps/common/Assetto Corsa EVO/content.kspkg`,
-  `${process.env.HOME}/.local/share/Steam/steamapps/common/Assetto Corsa EVO/content.kspkg`,
-];
-
-const MODS_DIR_CANDIDATES = [
-  // Windows
-  `${process.env.USERPROFILE}/Saved Games/ACE/mods`,
-  // Proton
-  `${process.env.HOME}/.steam/steam/steamapps/compatdata/3058630/pfx/drive_c/users/steamuser/Saved Games/ACE/mods`,
-  `${process.env.HOME}/.local/share/Steam/steamapps/compatdata/3058630/pfx/drive_c/users/steamuser/Saved Games/ACE/mods`,
-];
-
-function findExisting(candidates: string[]): string | null {
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
-  }
-  return null;
-}
 
 function findTool(name: string): string | null {
   const candidates = [
@@ -89,8 +65,8 @@ async function main() {
   console.log("ACE Daily Portal — .kspkg builder");
   console.log("");
 
-  const contentKspkg = findExisting(CONTENT_KSPKG_CANDIDATES);
-  const modDir = findExisting(MODS_DIR_CANDIDATES) || MODS_DIR_CANDIDATES[0];
+  const contentKspkg = discoverGame().find((result) => result.exists)?.path ?? null;
+  const modDir = join(aceSavedGamesDir(), "mods");
   const tool = findTool("ACEvo.Package.CLI.exe") || findTool("main.py") || findTool("ace-kspkg.py");
 
   if (!contentKspkg || !tool) {

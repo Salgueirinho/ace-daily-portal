@@ -15,6 +15,6 @@ export function dataDir(): string {
     (IS_COMPILED
       ? join(process.env.LOCALAPPDATA || join(process.env.HOME || ".", ".local", "share"), "ACE Daily Portal")
       : join(import.meta.dir, "data"));
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
 }

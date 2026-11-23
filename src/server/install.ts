@@ -7,13 +7,19 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { APP_FILES } from "./assets.ts";
-import { aceSavedGamesDir } from "./bridge.ts";
+import { aceSavedGamesDir } from "./discovery.ts";
+import { fetchWithRetry } from "./http.ts";
 
 export const APP_NAME = "dailyportal";
 const LOADER_REPO = "dreasgrech/ACEUIAppLoader";
 
 export function appDir(aceDir = aceSavedGamesDir()): string {
   return join(aceDir, "mods", "uiresources", "ACEUIAppLoader", APP_NAME);
+}
+
+/** The loader finds apps through the game's video presets: this 0-byte marker is required. */
+export function appMarkerPath(aceDir = aceSavedGamesDir()): string {
+  return join(aceDir, "Video", `ACEUIAppLoader-${APP_NAME}.settingspreset`);
 }
 
 /** Write (or update) the in-game app and its empty marker. Keeps the bridge's own file. */
@@ -32,9 +38,25 @@ export async function installApp(aceDir = aceSavedGamesDir()): Promise<{ dir: st
   }
   // The loader finds apps through the game's video presets: a 0-byte marker is required.
   mkdirSync(join(aceDir, "Video"), { recursive: true });
-  writeFileSync(join(aceDir, "Video", `ACEUIAppLoader-${APP_NAME}.settingspreset`), "");
+  writeFileSync(appMarkerPath(aceDir), "");
   const version = JSON.parse(await Bun.file(APP_FILES["app.json"]).text()).version as string;
   return { dir, version, updated };
+}
+
+/** Remove only DailyPortal's own files; the App Loader may host other apps. */
+export function uninstallApp(aceDir = aceSavedGamesDir()): { removed: string[]; loaderStillInstalled: boolean } {
+  const removed: string[] = [];
+  const dir = appDir(aceDir);
+  if (existsSync(dir)) {
+    rmSync(dir, { recursive: true, force: true });
+    removed.push(dir);
+  }
+  const marker = appMarkerPath(aceDir);
+  if (existsSync(marker)) {
+    rmSync(marker, { force: true });
+    removed.push(marker);
+  }
+  return { removed, loaderStillInstalled: loaderInstalled(aceDir) };
 }
 
 export function loaderInstalled(aceDir = aceSavedGamesDir()): boolean {
@@ -91,18 +113,38 @@ export async function findLoaderRelease(gameBuild: string): Promise<LoaderReleas
   return null;
 }
 
+/** Reject absolute paths, drive letters and `..` in a release zip before extracting it. */
+export function isSafeZipEntry(entry: string): boolean {
+  const normalized = entry.replace(/\\/g, "/");
+  if (!normalized || normalized.startsWith("/") || /^[a-z]:\//i.test(normalized)) return false;
+  return !normalized.split("/").includes("..");
+}
+
 /** Download a loader release and merge its `mods` folder into Saved Games\ACE. */
 export async function installLoader(release: LoaderRelease, aceDir = aceSavedGamesDir()): Promise<void> {
   const work = mkdtempSync(join(tmpdir(), "ace-daily-portal-loader-"));
   try {
     const zip = join(work, "loader.zip");
-    const res = await fetch(release.url, { headers: { "User-Agent": "ace-daily-portal" } });
+    const res = await fetchWithRetry(
+      release.url,
+      { headers: { "User-Agent": "ace-daily-portal" } },
+      { attempts: 3, timeoutMs: 60_000 }
+    );
     if (!res.ok) throw new Error(`download failed (${res.status})`);
     await Bun.write(zip, res);
 
+    // tar.exe ships with Windows 10 and later and reads zip files.
+    const list = Bun.spawnSync(["tar", "-tf", zip], { stdout: "pipe", stderr: "pipe" });
+    if (list.exitCode !== 0) throw new Error(`could not read the zip: ${list.stderr.toString().trim()}`);
+    const unsafe = list.stdout
+      .toString()
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .find((entry) => !isSafeZipEntry(entry));
+    if (unsafe) throw new Error(`the release zip contains an unsafe path: ${unsafe}`);
+
     const out = join(work, "x");
     mkdirSync(out);
-    // tar.exe ships with Windows 10 and later and reads zip files.
     const tar = Bun.spawnSync(["tar", "-xf", zip, "-C", out], { stdout: "ignore", stderr: "pipe" });
     if (tar.exitCode !== 0) throw new Error(`could not unpack the zip: ${tar.stderr.toString().trim()}`);
 

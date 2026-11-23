@@ -11,8 +11,8 @@ import { existsSync } from "node:fs";
 import { aceSavedGamesDir } from "./bridge.ts";
 import { detectGameBuild, findLoaderRelease, installApp, installLoader, loaderInstalled, otherPackages } from "./install.ts";
 import { IS_COMPILED } from "./paths.ts";
+import { SELF } from "./config.ts";
 
-const PORT = 41920;
 const bold = (s: string) => `\x1b[1m${s}\x1b[0m`;
 const green = (s: string) => `\x1b[32m${s}\x1b[0m`;
 const yellow = (s: string) => `\x1b[33m${s}\x1b[0m`;
@@ -35,7 +35,7 @@ function holdWindow(): never {
 
 async function alreadyRunning(): Promise<boolean> {
   try {
-    const res = await fetch(`http://127.0.0.1:${PORT}/health`, { signal: AbortSignal.timeout(1500) });
+    const res = await fetch(`${SELF}/health`, { signal: AbortSignal.timeout(1500) });
     return res.ok && JSON.stringify(await res.json()).includes("ace-daily-portal");
   } catch {
     return false;
@@ -84,7 +84,7 @@ async function setup(): Promise<void> {
           await installLoader(release, ace);
           console.log(green("  ✓ ") + `ACE UI App Loader ${release.tag} installed for game ${build}`);
         } else {
-          console.log("    Skipped. The portal still works in your browser at http://127.0.0.1:41920");
+          console.log("    Skipped. The portal still works in your browser at " + SELF);
         }
       }
     }
@@ -98,7 +98,7 @@ async function setup(): Promise<void> {
 }
 
 if (await alreadyRunning()) {
-  console.log("ACE Daily Portal is already running (http://127.0.0.1:41920). You can close this window.");
+  console.log(`ACE Daily Portal is already running (${SELF}). You can close this window.`);
   holdWindow();
 }
 
@@ -114,5 +114,5 @@ await import("./index.ts");
 console.log("");
 console.log(bold("  Ready.") + " Leave this window open while you play.");
 console.log("  In game: click DAILY PORTAL (top right) or press F7. Sign in with Steam from there.");
-console.log(`  In a browser: ${bold("http://127.0.0.1:41920")}`);
+console.log(`  In a browser: ${bold(SELF)}`);
 console.log("");

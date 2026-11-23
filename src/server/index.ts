@@ -1,6 +1,7 @@
 import { serve } from "bun";
 import { join, extname } from "node:path";
 import { WEB_FILES } from "./assets.ts";
+import { HOST, PORT, SELF } from "./config.ts";
 import { getAuthStatus, initiateLogin, setCookies, clearSession, parseCookieInput, onSessionChange } from "./auth.ts";
 import {
   listDailyRaces,
@@ -16,11 +17,9 @@ import { checkSession } from "./acevo.ts";
 import { startSteamLogin, steamLoginState, onSteamLoginChange, cancelSteamLogin } from "./steam-login.ts";
 import { startBridge } from "./bridge.ts";
 import { handleMcpRequest } from "./mcp.ts";
+import { NotificationCenter, loadSeen, saveSeen, notificationsEnabled } from "./notifications.ts";
+import { desktopNotify } from "./desktop-notify.ts";
 import type { ApiResponse } from "./types.ts";
-
-const PORT = 41920;
-const HOST = "127.0.0.1";
-const SELF = `http://${HOST}:${PORT}`;
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -265,15 +264,41 @@ const server = serve({
   },
 });
 
+const notifications = new NotificationCenter({
+  initialSeen: loadSeen(),
+  persist: saveSeen,
+  notify: (event) => {
+    console.log(`[notify] ${event.title} — ${event.body}`);
+    desktopNotify(event.title, event.body);
+  },
+});
+
 const bridge = startBridge({
   handler: dispatch,
   snapshot: async () => ({
     auth: authStatus(),
     // A longer freshness window here: the heartbeat alone refreshes acevo.gg at most every 2 min.
     races: await listDailyRaces({ freshMs: 2 * 60_000 }),
+    notifications: { events: notifications.recentEvents() },
   }),
 });
 warmRaceCache();
+
+// Desktop notifications must work even when the in-game app is not installed, so this
+// loop does not depend on the bridge. The race cache makes it nearly free.
+let notificationsBusy = false;
+const refreshNotifications = async () => {
+  if (notificationsBusy) return;
+  notificationsBusy = true;
+  try {
+    const result = await listDailyRaces({ freshMs: 2 * 60_000 });
+    if (result.data) notifications.update(result.data);
+  } finally {
+    notificationsBusy = false;
+  }
+};
+const notificationTimer = setInterval(() => void refreshNotifications(), 15_000);
+void refreshNotifications();
 // A sign-in from the browser reaches the game on the next bridge write, not the next heartbeat.
 onSessionChange(() => bridge?.poke());
 onSteamLoginChange((state) => {
@@ -289,5 +314,28 @@ console.log(`  Portal:   ${SELF}/            Sign in: ${SELF}/login`);
 console.log(`  Preview:  ${SELF}/ingame/     MCP:     ${SELF}/mcp`);
 console.log(`  API:      /health  /auth/*  /api/daily-races[/:id[/register-form|/register|/withdraw]]  /api/clipboard`);
 console.log(`  In game:  ${bridge ? "file bridge on" : "file bridge off (app not installed)"}`);
+console.log(`  Notify:   ${notificationsEnabled() ? "desktop notifications on" : "off (ACE_DAILY_PORTAL_NOTIFICATIONS=off)"}`);
+
+let stopping = false;
+
+/** Stop timers and the listener; safe to call twice (Ctrl+C, terminal close, tests). */
+export function shutdown(): void {
+  if (stopping) return;
+  stopping = true;
+  clearInterval(notificationTimer);
+  try {
+    bridge?.stop();
+  } catch {
+    // already stopped
+  }
+  try {
+    server.stop(true);
+  } catch {
+    // already stopped
+  }
+  process.exit(0);
+}
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, shutdown);
 
 export { server };

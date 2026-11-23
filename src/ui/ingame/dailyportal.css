@@ -170,6 +170,7 @@
   align-items: center;
   justify-content: center;
   background-color: rgba(4, 5, 7, 0.66);
+  z-index: 9100;
 }
 
 #dailyportal .dpg-overlay.is-open {
@@ -183,4 +184,54 @@
   border-radius: 0.75rem;
   border: 0.0625rem solid #2c3139;
   overflow: hidden;
+}
+
+/* ---------------------------------------------------------- notifications */
+
+#dailyportal .dpg-toasts {
+  position: absolute;
+  top: 5.5rem;
+  left: 0;
+  width: 100vw;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  z-index: 9200;
+  pointer-events: none;
+}
+
+#dailyportal .dpg-toast {
+  width: 22rem;
+  margin-right: 1rem;
+  margin-bottom: 0.5rem;
+  padding: 0.75rem 0.875rem;
+  border-left: 0.1875rem solid #e10600;
+  border-radius: 0.375rem;
+  background-color: rgba(11, 12, 14, 0.96);
+  box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.45);
+  color: #eef1f4;
+  font-family: var(--font-family-main);
+  font-size: 0.75rem;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+#dailyportal .dpg-toast--join {
+  border-left-color: #2fcf6b;
+}
+
+#dailyportal .dpg-toast--soon {
+  border-left-color: #f5a524;
+}
+
+#dailyportal .dpg-toast-title {
+  margin-bottom: 0.25rem;
+  color: #ffffff;
+  font-weight: 900;
+  letter-spacing: 0.08rem;
+}
+
+#dailyportal .dpg-toast-body {
+  color: #aeb4bd;
+  line-height: 1.35;
 }

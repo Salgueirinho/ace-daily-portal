@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
+import pkg from "../../package.json";
 import { getAuthStatus } from "./auth.ts";
 import { listDailyRaces, getDailyRace, getRegistrationForm, registerForRace, withdrawFromRace } from "./api.ts";
 import * as aceDiscovery from "./discovery.ts";
@@ -8,10 +9,12 @@ import * as aceDiscovery from "./discovery.ts";
 // Safety switch: agents cannot mutate race registration unless explicitly enabled.
 const ALLOW_AGENT_MUTATIONS = process.env.ACE_DAILY_PORTAL_ALLOW_AGENT_MUTATIONS === "true";
 
-const server = new McpServer(
+/** A fresh MCP server per client session; McpServer binds to one transport at a time. */
+export function createMcpServer(): McpServer {
+  const server = new McpServer(
     {
       name: "ace-daily-portal",
-      version: "0.1.0",
+      version: pkg.version,
     },
     {
       instructions:
@@ -95,6 +98,27 @@ const server = new McpServer(
     },
     async ({ id }: { id: string }) => {
       const result = await getDailyRace(id);
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(result, null, 2),
+          },
+        ],
+      };
+    }
+  );
+
+  server.registerTool(
+    "get_registration_form",
+    {
+      description: "List the cars acevo.gg offers for a race and the currently selected one (needs a sign-in).",
+      inputSchema: {
+        id: z.string().describe("The race ID"),
+      },
+    },
+    async ({ id }: { id: string }) => {
+      const result = await getRegistrationForm(id);
       return {
         content: [
           {
@@ -280,17 +304,50 @@ const server = new McpServer(
     }
   );
 
-const transport = new WebStandardStreamableHTTPServerTransport({
-  sessionIdGenerator: () => crypto.randomUUID(),
-  enableJsonResponse: false,
-});
+  return server;
+}
 
-let connected = false;
+interface McpSession {
+  server: McpServer;
+  transport: WebStandardStreamableHTTPServerTransport;
+}
 
+const sessions = new Map<string, McpSession>();
+
+/**
+ * One McpServer + transport per client session. A single shared transport means the
+ * second MCP client (another editor, an agent and a CLI) collides with the first.
+ */
 export async function handleMcpRequest(request: Request): Promise<Response> {
-  if (!connected) {
-    await server.connect(transport);
-    connected = true;
+  const sessionId = request.headers.get("mcp-session-id");
+  if (sessionId) {
+    const existing = sessions.get(sessionId);
+    if (existing) return existing.transport.handleRequest(request);
+    return new Response(
+      JSON.stringify({ jsonrpc: "2.0", error: { code: -32001, message: "Unknown MCP session" }, id: null }),
+      { status: 404, headers: { "Content-Type": "application/json" } }
+    );
   }
+
+  let session: McpSession | undefined;
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: () => crypto.randomUUID(),
+    enableJsonResponse: false,
+    onsessioninitialized: (id) => {
+      if (session) sessions.set(id, session);
+    },
+    onsessionclosed: (id) => {
+      sessions.delete(id);
+    },
+  });
+
+  const server = createMcpServer();
+  session = { server, transport };
+  transport.onclose = () => {
+    const id = transport.sessionId;
+    if (id) sessions.delete(id);
+  };
+
+  await server.connect(transport);
   return transport.handleRequest(request);
 }

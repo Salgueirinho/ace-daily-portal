@@ -43,7 +43,7 @@
      * Routine reads (race list, sign-in state) are answered from the latest snapshot
      * without a round trip; everything else goes through the outbox.
      */
-    const createBridge = function () {
+    const createBridge = function (onNotification) {
         let markRead = null;
         const b = {
             // Settles after the first bridge.json read (a few ms): routine reads made on page
@@ -98,6 +98,16 @@
             b.written = doc.written || 0;
             b.snapshot = doc.snapshot || null;
             setStatus(Date.now() - b.written < SERVER_SILENT_MS ? "online" : "offline");
+
+            // Race notifications ride on the snapshot; the adapter de-duplicates ids.
+            if (b.status === "online" && onNotification && doc.snapshot && doc.snapshot.notifications) {
+                const events = doc.snapshot.notifications.events;
+                if (Array.isArray(events)) {
+                    events.forEach(function (event) {
+                        onNotification(event);
+                    });
+                }
+            }
 
             const answers = doc.responses || {};
             let answered = false;
@@ -277,6 +287,13 @@
             type: "toggle",
             label: "Show launcher while driving",
             value: true
+        },
+        {
+            key: "notifications",
+            type: "toggle",
+            label: "Race notifications",
+            value: true,
+            hint: "Server open, race start and registration opening"
         }
     ]);
 
@@ -343,6 +360,7 @@
             portal: null,
             transport: null,
             timer: 0,
+            toastTimers: [],
             offs: [],
             lastConn: ""
         };
@@ -358,7 +376,8 @@
             "</div>" +
             '<div class="dpg-overlay" data-ref="overlay">' +
             '  <div class="dpg-window" data-ref="window"></div>' +
-            "</div>";
+            "</div>" +
+            '<div class="dpg-toasts" data-ref="app-toasts"></div>';
 
         const bar = root.querySelector("[data-ref=bar]");
         const launcher = root.querySelector("[data-ref=launcher]");
@@ -407,7 +426,83 @@
             me.log(st.open ? "opened" : "closed");
         };
 
-        st.transport = createBridge();
+        // ------------------------------------------------------- notifications
+        //
+        // The server decides what is news and puts recent events in bridge.json. Ids are
+        // remembered in localStorage so a page reload does not repeat a toast.
+
+        const NOTIFIED_KEY = "dailyportal.notified";
+        const toastsEl = root.querySelector("[data-ref=app-toasts]");
+        let notified = [];
+        try {
+            const saved = JSON.parse(window.localStorage.getItem(NOTIFIED_KEY) || "[]");
+            if (Array.isArray(saved)) {
+                notified = saved.filter(function (id) { return typeof id === "string"; }).slice(-100);
+            }
+        } catch (e) {
+            // storage unavailable: in-memory de-duplication still works for this page
+        }
+
+        const removeToast = function (el) {
+            if (el && el.parentNode) {
+                el.parentNode.removeChild(el);
+            }
+        };
+
+        const rememberNotification = function (id) {
+            notified.push(id);
+            if (notified.length > 100) {
+                notified = notified.slice(-100);
+            }
+            try {
+                window.localStorage.setItem(NOTIFIED_KEY, JSON.stringify(notified));
+            } catch (e) {
+                // best effort
+            }
+        };
+
+        const showNotification = function (event) {
+            if (!event || typeof event.id !== "string" || !toastsEl) {
+                return;
+            }
+            if (notified.indexOf(event.id) >= 0) {
+                return;
+            }
+            rememberNotification(event.id);
+            if (!setting("notifications")) {
+                return;
+            }
+
+            const el = document.createElement("div");
+            el.className = "dpg-toast" +
+                (event.kind === "server-open" ? " dpg-toast--join" : event.kind === "starting" ? " dpg-toast--soon" : "");
+            const title = document.createElement("div");
+            title.className = "dpg-toast-title";
+            title.textContent = String(event.title || "Daily Portal");
+            const body = document.createElement("div");
+            body.className = "dpg-toast-body";
+            body.textContent = String(event.body || "");
+            el.appendChild(title);
+            el.appendChild(body);
+
+            const timer = setTimeout(function () {
+                removeToast(el);
+            }, 9000);
+            st.toastTimers.push(timer);
+            el.addEventListener("click", function () {
+                clearTimeout(timer);
+                removeToast(el);
+                setOpen(true);
+            });
+
+            toastsEl.appendChild(el);
+            while (toastsEl.childNodes.length > 3) {
+                removeToast(toastsEl.firstChild);
+            }
+            me.log("notification " + event.kind + " " + event.raceId);
+        };
+
+        st.transport = createBridge(showNotification);
 
         st.portal = DailyPortal.mount(win, {
             transport: st.transport,
@@ -463,6 +558,7 @@
 
     const detach = function (st) {
         clearInterval(st.timer);
+        (st.toastTimers || []).forEach(function (timer) { clearTimeout(timer); });
         st.offs.forEach(function (off) {
             if (typeof off === "function") {
                 off();

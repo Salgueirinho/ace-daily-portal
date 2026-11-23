@@ -1,0 +1,78 @@
+# AGENTS.md
+
+Bun + TypeScript companion app: scrapes acevo.gg into a local API/UI at `127.0.0.1:41920`, and ships a vanilla-JS portal that runs both in a browser and inside Assetto Corsa EVO (Coherent Gameface). Use Bun (`bun.lock`); there is no bundler, framework, or lint. Tests are `bun:test` files in `tests/`, and CI (`.github/workflows/ci.yml`) runs `bun run check`. Feature status and current priorities live in `ROADMAP.md`.
+
+## Commands
+
+```bash
+bun install
+git submodule update --init     # vendor/ tools (only needed for Track B .kspkg work)
+
+bun run server                  # HTTP server only
+bun run start                   # setup + install into Saved Games\ACE, then server (side effects)
+bun run dev                     # same server (imports src/server/index.ts) + vendor/verification banner; no watch/reload
+bun run check                   # typecheck + bun test; run this after any parser/UI-manifest change
+bun run typecheck               # bunx tsc --noEmit (covers src and tests)
+
+bun run src/scripts/test-mcp.ts # MCP smoke test; server must already be running
+bun run doctor                  # read-only: paths, install, bridge, logs, auth, server
+bun run cli install             # install/update the in-game app
+bun run cli uninstall --yes     # remove the app folder + marker (keeps the loader)
+bun run build:app-loader --install
+bun run build:exe               # Windows-only single-file dist/DailyPortal.exe
+bun run discover
+bun run build:kspkg             # Track B stub; needs the game + vendor tools
+```
+
+- `dev` and `start` are not watch modes: both run the server until killed.
+- `start` and `build:app-loader --install` write into `Saved Games\ACE` and only run after the game has been launched once.
+- Save-folder detection lives in `src/server/discovery.ts`: `ACE_SAVED_GAMES_DIR` overrides it everywhere (server, installer, build scripts), and on Linux it checks each Steam library's Proton `compatdata/3058630` prefix before `~/Saved Games/ACE`.
+
+## Wiring
+
+- `src/server/index.ts` is the router and calls `Bun.serve` when imported. Importing it from a script binds port 41920 and keeps the process alive.
+- `src/server/main.ts` is the `DailyPortal.exe` / `bun run start` wrapper: installs the app, offers the ACE UI App Loader, then imports `index.ts`; it exits if `/health` says a server is already running.
+- `src/server/acevo.ts` is HTML scraping (CSS classes, CSRF, race status); `api.ts` holds the shared race cache plus an offline snapshot; `auth.ts` persists the session (atomic write, 0600 where possible).
+- `src/server/http.ts` is GET-only retry/backoff (429/5xx); never retry register/withdraw POSTs.
+- `src/server/notifications.ts` computes transition events (registration just opened, server appeared, 10-minute warning); `desktop-notify.ts` sends toasts via PowerShell/osascript/notify-send. `index.ts` refreshes them every 15 s; the bridge snapshot carries `notifications.events` for the in-game toasts.
+- `src/server/mcp.ts` creates one `McpServer` + transport per MCP session; tools are registered in `createMcpServer()`.
+- `src/ui/app/portal.js` + `portal.css` are shared by browser and game. `src/ui/ingame/dailyportal.js` is the loader adapter (F7 launcher, file bridge). Don't fork the shared portal for in-game fixes.
+- In-game pages have no network access. Data flows via `src/server/bridge.ts`: server writes `bridge.json` into the app folder; game writes requests to `ui_storage.uistorage` under `dailyportal.outbox`. `/ingame/` previews this in a browser and posts to `/dev/outbox`.
+
+## Gotchas
+
+- **Adding/renaming a UI file touches three places**: `src/server/assets.ts` (`WEB_FILES`/`APP_FILES`), `src/ui/ingame/app.json`, and the `SOURCES` map in `src/scripts/build-app-loader.ts`. Miss one and the exe/install silently omits or 404s it.
+- Port `41920` comes from `src/server/config.ts`; `ACE_DAILY_PORTAL_PORT` overrides it everywhere (`server`, `main`, `doctor`, `test-mcp`, CORS), but `.claude/launch.json` still names 41920.
+- `src/ui/ingame/app.json` `version` is what the installer reports — it must match `package.json`, and `tests/manifest.test.ts` enforces that plus the `assets.ts`/`SOURCES` registration.
+- In-game UI must stay Gameface-safe (see the header of `portal.js` and `CSS_PITFALLS` in `build-app-loader.ts`): flexbox only, no grid/`gap`/`text-transform`/`:disabled`/`overflow: auto` scrolling/`Intl`; function expressions, no classes, no `this`.
+- Source edits to `src/ui` do not reach the game until you run `bun run build:app-loader --install` (or `bun run start`). In-game logs: search `[DailyPortal]` in `Saved Games\ACE\Logs`.
+- Mutating HTTP routes reject non-allowlisted `Origin`s (`ALLOWED_ORIGINS` in `index.ts`); requests without `Origin` (CLI, MCP, bridge) pass.
+
+## Safety / data
+
+- `src/server/data/session.json` (or `%LOCALAPPDATA%\ACE Daily Portal` when compiled) holds live acevo.gg cookies. It is gitignored but may exist locally: never print, copy, commit, or expose it.
+- Don't hit register/withdraw against the real acevo.gg account while testing. MCP mutations require `ACE_DAILY_PORTAL_ALLOW_AGENT_MUTATIONS=true` plus `confirm: true` and stay blocked otherwise.
+- `extracted_ui/` and stock game assets are never committed. `dist/` and `*.kspkg` are generated; don't hand-edit.
+- `vendor/` submodules are third-party checkouts; leave them alone (their own `AGENTS.md`/`CLAUDE.md` do not apply here).
+- Test isolation override: `ACE_DAILY_PORTAL_DATA`; sign-in tracing: `DP_SIGNIN_DEBUG`.
+- `src/server/data/races-cache.json` is the last successful race list (offline start). It is runtime data, gitignored, written 0600, keyed by a hash of the cookies (never the cookies themselves), and may contain server details. Delete it to force a fresh fetch.
+- `src/server/data/notifications.json` holds seen event ids; it is gitignored and safe to delete (that re-arms current warnings once). Desktop notifications are transition-based, so do not add code that fires on every refresh.
+- Set `ACE_DAILY_PORTAL_NOTIFICATIONS=off` when running the server for development if you do not want real toasts.
+
+## Tests
+
+- `bun test` runs `tests/*.test.ts`. The acevo.gg parser tests use public-page fixtures in `tests/fixtures/acevo/` with a fixed `NOW`; keep fixtures anonymous and never add signed-in captures.
+- `tests/manifest.test.ts` guards the three-place UI registration and the `app.json`/`package.json` version.
+- `tests/notifications.test.ts` covers the transition rules and platform command shapes without spawning a real toast.
+- Add parser coverage for any new selector rather than only manual `debug-*.ts` dumps.
+
+## Verify
+
+1. `bun run check`
+2. `bun run doctor` (read-only; no cookies printed)
+3. Start `bun run server`, then `curl http://127.0.0.1:41920/health` and `/api/daily-races`
+4. Check `/` and `/ingame/` (F7 preview) in a browser
+5. `bun run src/scripts/test-mcp.ts` for MCP
+6. For the game: rebuild/install, launch AC EVO, check the `[DailyPortal]` log lines
+
+`src/scripts/debug-*.ts` fetch live acevo.gg pages for selector work; they need a stored session and write HTML dumps.

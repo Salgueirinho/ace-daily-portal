@@ -15,6 +15,7 @@
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { aceSavedGamesDir } from "../server/discovery.ts";
 
 const APP_NAME = "dailyportal";
 const PROJECT_ROOT = join(import.meta.dir, "..", "..");
@@ -26,8 +27,8 @@ const APP_REL = join("mods", "uiresources", "ACEUIAppLoader", APP_NAME);
 const MARKER_REL = join("Video", `ACEUIAppLoader-${APP_NAME}.settingspreset`);
 const LOADER_PACKAGE_REL = join("mods", "ACEUIAppLoader.kspkg");
 
-/** Where each file listed in app.json comes from. */
-const SOURCES: Record<string, string> = {
+/** Where each file listed in app.json comes from. Exported so tests can catch drift. */
+export const SOURCES: Record<string, string> = {
   "portal.js": join(SHARED_DIR, "portal.js"),
   "portal.css": join(SHARED_DIR, "portal.css"),
   "dailyportal.js": join(INGAME_DIR, "dailyportal.js"),
@@ -61,8 +62,8 @@ export interface AppLoaderInstall {
 }
 
 export function defaultAceDir(): string {
-  const home = process.env.USERPROFILE || process.env.HOME || "";
-  return join(home, "Saved Games", "ACE");
+  // Same detection as the server, so ACE_SAVED_GAMES_DIR and Proton paths apply here too.
+  return aceSavedGamesDir();
 }
 
 export function buildAppLoaderPackage(): AppLoaderBuild {

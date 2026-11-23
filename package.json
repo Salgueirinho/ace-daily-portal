@@ -9,9 +9,13 @@
     "server": "bun run src/server/index.ts",
     "build:exe": "bun build src/server/main.ts --compile --minify --target=bun-windows-x64 --outfile dist/DailyPortal.exe",
     "cli": "bun run src/cli.ts",
+    "typecheck": "bunx tsc --noEmit",
+    "test": "bun test",
+    "check": "bun run typecheck && bun run test",
     "build:kspkg": "bun run src/scripts/build-kspkg.ts",
     "build:app-loader": "bun run src/scripts/build-app-loader.ts",
-    "discover": "bun run src/scripts/discover-ace.ts"
+    "discover": "bun run src/scripts/discover-ace.ts",
+    "doctor": "bun run src/scripts/doctor.ts"
   },
   "devDependencies": {
     "@types/bun": "latest"

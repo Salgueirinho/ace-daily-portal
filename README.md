@@ -7,6 +7,8 @@ The [acevo.gg](https://acevo.gg) daily races inside Assetto Corsa EVO: every upc
 1. **Download `DailyPortal.exe`** from the releases page and run it. It installs the in-game portal into `Saved Games\ACE`, offers to install the [ACE UI App Loader](https://github.com/dreasgrech/ACEUIAppLoader) release that matches your game version (the free community mod the portal runs in), and then stays open as the portal's companion. No other downloads, no command line. Run it before you play; leave its window open.
 2. **Start AC EVO.** Click **DAILY PORTAL** (top right) or press **F7**. You can browse every race straight away. To register, press **SIGN IN WITH STEAM**: a sign-in window opens on your desktop (Alt+Tab), you sign in on Steam's own page, and it closes by itself.
 
+Once you are booked, the portal warns you in game and on the desktop 10 minutes before the race and when your server opens. Registration openings are announced once per series.
+
 Needs Windows 10 or 11 and, for the sign-in window, one of Edge, Chrome, Brave, Vivaldi, Opera or Firefox. Your acevo.gg session is kept in `%LOCALAPPDATA%\ACE Daily Portal` and only ever sent to acevo.gg. To uninstall, delete `Saved Games\ACE\mods\ACEUIAppLoader.kspkg` and the `mods\uiresources\ACEUIAppLoader\dailyportal` folder.
 
 **How sign-in works.** acevo.gg keeps its session in an HttpOnly cookie that no web page can read, so the companion opens its own sign-in window: your browser, started with a fresh throwaway profile and a remote-control port on 127.0.0.1 only. When acevo.gg shows you signed in, the companion reads that window's acevo.gg cookies (DevTools protocol for Chromium browsers, WebDriver BiDi for Firefox), checks them with acevo.gg, closes the window and deletes its profile. Your everyday browser profile is never touched and your Steam password never passes through the portal. Pasting the session by hand (http://127.0.0.1:41920/login) remains as a fallback.
@@ -145,6 +147,9 @@ A unified command-line interface is available via `bun run cli`:
 bun run cli server                      # Start the companion server
 bun run cli dev                         # Start dev mode
 bun run cli discover                    # Find AC EVO paths on this PC
+bun run cli install                     # Install/update the in-game app
+bun run cli uninstall --yes             # Remove the in-game app (keeps the loader)
+bun run cli doctor                      # Diagnose paths, install, bridge and auth
 bun run cli build kspkg                 # Build DailyPortal.kspkg
 bun run cli build app-loader            # Package the ACE UI App Loader app
 bun run cli races list                  # List upcoming daily races
@@ -165,12 +170,13 @@ The companion server exposes an **MCP server** at:
 http://127.0.0.1:41920/mcp
 ```
 
-It uses the **Streamable HTTP** transport (GET for SSE, POST for messages, DELETE to close a session).
+It uses the **Streamable HTTP** transport (GET for SSE, POST for messages, DELETE to close a session). Each client gets its own MCP session, so an editor plugin, an agent and the CLI can be connected at the same time.
 
 ### Tools
 
 - `list_daily_races` — List upcoming races
 - `get_daily_race` — Get a race by ID
+- `get_registration_form` — List the cars for a race and the selected one
 - `register_for_race` — Register for a race (optionally specify `carId`)
 - `withdraw_from_race` — Withdraw from a race
 - `check_auth_status` — Check SimGrid auth status
@@ -199,6 +205,22 @@ Then call the tool with `confirm: true`.
 bun run server &
 bun run src/scripts/test-mcp.ts
 ```
+
+---
+
+## Notifications
+
+The companion checks the race list every 15 seconds and announces state changes, never the same state on every refresh:
+
+- **Your server is open** — a registered race's server just appeared.
+- **Race starts soon** — 10 minutes before a registered race.
+- **Registration open** — a race's registration just opened (at most one per series).
+
+Delivery:
+
+- **Desktop** — a Windows toast via PowerShell, `osascript` on macOS, or `notify-send` on Linux. Disable with `ACE_DAILY_PORTAL_NOTIFICATIONS=off`.
+- **In game** — `bridge.json` carries recent events; the portal shows a 9-second toast. The app's options include a **Race notifications** switch.
+- Seen event ids are persisted, so restarts and page reloads do not repeat a warning.
 
 ---
 
@@ -285,25 +307,41 @@ From the command line, with the same formats (raw cookies, a `Cookie:` line or a
      -d "_dino_session=...; remember_user_token=...; tz=..."
    ```
 
-4. The server now uses those cookies to fetch real races and register you.
+The server now uses those cookies to fetch real races and register you.
 
-### In-game auth flow (planned)
+### In-game sign-in
 
-When the UI is injected into AC EVO, a "Login" button will open a local WebView to `https://acevo.gg/users/auth/steam`. The companion server will capture the session cookie from the WebView, so the user never has to manually copy cookies inside the game.
+There is no in-game WebView. **SIGN IN WITH STEAM** asks the companion to open the throwaway browser window described above; the in-game portal picks up the stored session through the file bridge on its next refresh. A supported desktop browser is required even when playing, because the fallback `/login` page also runs in the browser.
 
 ### Limitations
 
-- The HTML parsing is fragile and may break if `acevo.gg` updates its layout.
+- The HTML parsing is fragile and may break if `acevo.gg` updates its layout. The parsers are covered by fixtures in `tests/fixtures/`; a layout change should fail `bun run check`.
 - Be aware that scraping SimGrid endpoints may violate their Terms of Service. The safest design is to keep the user inside their normal browser login flow.
 
 ---
 
 ## Debugging
 
+Run the checks (typecheck + parser/bridge tests, also run in CI):
+
+```bash
+bun run check
+```
+
+`bun run doctor` prints the detected save folder, install state, game build, bridge freshness, auth state (never cookies), and whether the companion server is running.
+
 AC EVO's embedded Chromium logs can be found in:
 
 - Windows: `%USERPROFILE%\Saved Games\ACE\Logs`
 - Linux/Proton: `~/.steam/steam/steamapps/compatdata/3058630/pfx/drive_c/users/steamuser/Saved Games/ACE/Logs`
+
+Environment overrides:
+
+- `ACE_SAVED_GAMES_DIR` — AC EVO save folder (needed on Linux/Proton; the server does not auto-detect compatdata paths)
+- `ACE_DAILY_PORTAL_DATA` — where `session.json` lives (use for tests or a portable install)
+- `ACE_DAILY_PORTAL_NOTIFICATIONS` — set to `off` to disable desktop notifications
+- `ACE_DAILY_PORTAL_PORT` — run on another port when 41920 is taken (e.g. alongside the installed app)
+- `DP_SIGNIN_DEBUG` — log the sign-in window's page transitions
 
 ---
 

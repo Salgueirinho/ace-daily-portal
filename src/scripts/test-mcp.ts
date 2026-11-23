@@ -1,7 +1,8 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { SELF } from "../server/config.ts";
 
-const MCP_URL = "http://127.0.0.1:41920/mcp";
+const MCP_URL = `${SELF}/mcp`;
 
 async function main() {
   const transport = new StreamableHTTPClientTransport(new URL(MCP_URL));
