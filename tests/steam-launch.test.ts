@@ -18,6 +18,8 @@ import {
   writeLaunchOptions,
 } from "../src/server/steam-config.ts";
 import {
+  addSteamLaunch,
+  declineSteamLaunch,
   isSkip,
   offerSteamLaunch,
   readState,
@@ -210,7 +212,7 @@ test("a Steam in another folder is not the one being edited", () => {
 
 const context = (program: string): LaunchContext => ({ command: [program, "--steam"] });
 const EXE = "C:\\Data\\DailyPortal.exe";
-const PREFIX = `cmd /c start "" /min "${EXE}" "--steam" & `;
+const PREFIX = `"${EXE}" --steam-run `;
 
 function environment(dir: string | null, running = () => false): SteamEnvironment & { lines: string[] } {
   const lines: string[] = [];
@@ -311,9 +313,9 @@ describe("setup's question", () => {
 
   test("stays quiet without Steam, or when the options need a person", () => {
     expect(offer(environment(null), true)).toEqual({ result: "skipped", asked: 0 });
-    const dir = steam({ "100": vdf("cmd /c other & %command%") });
+    const dir = steam({ "100": vdf("%command% %command%") });
     expect(offer(environment(dir), true)).toEqual({ result: "skipped", asked: 0 });
-    expect(optionsIn(dir)).toBe("cmd /c other & %command%");
+    expect(optionsIn(dir)).toBe("%command% %command%");
   });
 
   test("a failure reports it and leaves Steam's file alone", () => {
@@ -375,6 +377,16 @@ describe("--steam-launch", () => {
     expect(readFileSync(configFile(dir), "utf-8")).toBe(vdf("-novid"));
   });
 
+  test("a line saved by an earlier version becomes the one without a cmd window", () => {
+    const old = `cmd /c start "" /min "${EXE}" "--steam" & ${VITA}`;
+    const dir = steam({ "100": vdf(old) });
+    const env = environment(dir);
+    expect(run("write", env)).toBe(0);
+    expect(optionsIn(dir)).toBe(PREFIX + VITA);
+    run("remove", env);
+    expect(optionsIn(dir)).toBe(VITA);
+  });
+
   test("with Steam running it changes nothing and prints the combined line", () => {
     const dir = steam({ "100": vdf(VITA) });
     const env = environment(dir, () => true);
@@ -392,6 +404,34 @@ describe("--steam-launch", () => {
     expect(run("print", env)).toBe(0);
     expect(env.lines.some((line) => line.endsWith(VITA))).toBe(true);
     expect(readFileSync(configFile(dir), "utf-8")).toBe(vdf(VITA));
+  });
+});
+
+describe("the setup page's Steam switch", () => {
+  test("adds, refuses while Steam runs, and remembers a no", () => {
+    const dir = steam({ "100": vdf(VITA) });
+    let running = true;
+    const env = environment(dir, () => running);
+    let installs = 0;
+    const install = () => {
+      installs += 1;
+      return EXE;
+    };
+    const add = () => addSteamLaunch(env, install, context);
+    expect(add()).toEqual({ ok: false, error: "Close Steam first (Steam > Exit)." });
+    expect(installs).toBe(0);
+    running = false;
+    expect(add()).toEqual({ ok: true });
+    expect(optionsIn(dir)).toBe(PREFIX + VITA);
+    expect(add()).toEqual({ ok: true }); // already there
+
+    expect(addSteamLaunch(environment(null), () => EXE, context).error).toContain("not found");
+    const odd = steam({ "100": vdf("%command% %command%") });
+    expect(addSteamLaunch(environment(odd), () => EXE, context).error).toContain("left alone");
+
+    declineSteamLaunch(env.dataDir);
+    expect(readState(env.dataDir).declined).toBe(true);
+    expect(readState(env.dataDir).accounts).toBeDefined(); // the undo information survives
   });
 });
 

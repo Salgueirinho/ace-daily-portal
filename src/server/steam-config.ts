@@ -227,27 +227,54 @@ export function steamAccounts(dir: string): SteamAccount[] {
  * Is the Steam client in `dir` running? Anything unclear counts as running, because writing
  * under a live client loses the change.
  */
+function steamQuery(): string[] {
+  return [
+    "powershell.exe",
+    "-NoProfile",
+    "-NonInteractive",
+    "-Command",
+    "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Process steam -ErrorAction SilentlyContinue | ForEach-Object { if ($_.Path) { $_.Path } else { '?' } }; 'done'",
+  ];
+}
+
+function steamAnswer(stdout: string, dir: string): boolean {
+  const lines = stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.pop() !== "done") return true;
+  const key = (path: string) => path.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+  return lines.some((path) => path === "?" || key(dirname(path)) === key(dir));
+}
+
 export function steamRunning(dir: string): boolean {
   if (process.platform !== "win32") return true;
   try {
-    const result = Bun.spawnSync(
-      [
-        "powershell.exe",
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Process steam -ErrorAction SilentlyContinue | ForEach-Object { if ($_.Path) { $_.Path } else { '?' } }; 'done'",
-      ],
-      { stdin: "ignore", stdout: "pipe", stderr: "ignore", windowsHide: true, timeout: 15_000 },
-    );
-    const lines = result.stdout
-      .toString()
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-    if (lines.pop() !== "done") return true;
-    const key = (path: string) => path.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
-    return lines.some((path) => path === "?" || key(dirname(path)) === key(dir));
+    const result = Bun.spawnSync(steamQuery(), {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+      windowsHide: true,
+      timeout: 15_000,
+    });
+    return steamAnswer(result.stdout.toString(), dir);
+  } catch {
+    return true;
+  }
+}
+
+/** The same without blocking the server: the setup page asks every few seconds. */
+export async function steamRunningAsync(dir: string): Promise<boolean> {
+  if (process.platform !== "win32") return true;
+  try {
+    const proc = Bun.spawn(steamQuery(), {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+      windowsHide: true,
+      timeout: 15_000,
+    });
+    return steamAnswer(await new Response(proc.stdout).text(), dir);
   } catch {
     return true;
   }

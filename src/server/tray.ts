@@ -15,7 +15,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dataDir, IS_COMPILED } from "./paths.ts";
 
-export type TrayAction = "open" | "update" | "quit" | "auto-update on" | "auto-update off";
+export type TrayAction = "open" | "settings" | "update" | "quit" | "auto-update on" | "auto-update off";
 
 export interface TrayHandle {
   stop: () => void;
@@ -31,7 +31,7 @@ export function trayEnabled(
   return compiled || env.ACE_DAILY_PORTAL_TRAY === "on";
 }
 
-export function trayScript(parentId?: number, autoUpdate = true): string {
+export function trayScript(parentId?: number, autoUpdate = true, iconFile?: string): string {
   const lines = [
     "$ErrorActionPreference = 'Stop'",
     "Add-Type -AssemblyName System.Windows.Forms",
@@ -41,11 +41,17 @@ export function trayScript(parentId?: number, autoUpdate = true): string {
     "  [Console]::Out.Flush()",
     "}",
     "$notify = New-Object System.Windows.Forms.NotifyIcon",
-    "$notify.Icon = [System.Drawing.SystemIcons]::Application",
+    // ExtractAssociatedIcon reads the exe's own icon; the .ico works for a source checkout.
+    iconFile
+      ? `try { $notify.Icon = [System.Drawing.Icon]::ExtractAssociatedIcon('${iconFile.replace(/'/g, "''")}') } catch { $notify.Icon = [System.Drawing.SystemIcons]::Application }`
+      : "$notify.Icon = [System.Drawing.SystemIcons]::Application",
     "$notify.Text = 'ACE Daily Portal'",
     "$menu = New-Object System.Windows.Forms.ContextMenuStrip",
     "$open = $menu.Items.Add('Open portal')",
     "$open.add_Click({ Send-Action 'open' })",
+    "$settings = $menu.Items.Add('Settings')",
+    "$settings.add_Click({ Send-Action 'settings' })",
+    "$null = $menu.Items.Add('-')",
     "$check = $menu.Items.Add('Check for updates')",
     "$check.add_Click({ Send-Action 'update' })",
     "$auto = $menu.Items.Add('Update automatically')",
@@ -84,6 +90,8 @@ export interface StartTrayOptions {
   onAction: (action: TrayAction) => void;
   /** Initial state of the "Update automatically" checkbox. */
   autoUpdate?: boolean;
+  /** The exe or .ico whose icon to show. */
+  iconFile?: string;
   /** Called for "icon ready" and for failures; failures are not fatal. */
   log?: (message: string) => void;
 }
@@ -97,7 +105,8 @@ export function startTray(options: StartTrayOptions): TrayHandle | null {
   let spawned: ReturnType<typeof Bun.spawn>;
   try {
     scriptPath = join(dataDir(), "tray.ps1");
-    writeFileSync(scriptPath, trayScript(process.pid, options.autoUpdate));
+    // The BOM makes Windows PowerShell read it as UTF-8: the icon path may hold accents.
+    writeFileSync(scriptPath, `\ufeff${trayScript(process.pid, options.autoUpdate, options.iconFile)}`);
     spawned = Bun.spawn(
       ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath],
       // windowsHide gives the helper its own hidden console. "-WindowStyle Hidden" would hide

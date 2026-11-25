@@ -24,8 +24,10 @@ import { buildDiagnostics } from "./diagnostics.ts";
 import { aceGameDir } from "./discovery.ts";
 import { handleMcpRequest } from "./mcp.ts";
 import { loadSeen, NotificationCenter, notificationsEnabled, saveSeen } from "./notifications.ts";
+import { openUrl } from "./open-url.ts";
 import { gameProbe, type PresenceHandle, startPresence } from "./presence.ts";
 import { loadSettings, parseSettingsPatch, updateSettings } from "./settings.ts";
+import { handleSetup } from "./setup.ts";
 import { cancelSteamLogin, onSteamLoginChange, startSteamLogin, steamLoginState } from "./steam-login.ts";
 import type { ApiResponse } from "./types.ts";
 import { autoUpdateSupported, installOnQuit, pendingUpdate } from "./update-apply.ts";
@@ -82,6 +84,7 @@ async function serveStaticFile(path: string, request: Request): Promise<Response
   const aliases: Record<string, string> = {
     "/": "/index.html",
     "/login": "/login.html",
+    "/setup": "/setup.html",
     "/ingame": "/ingame/preview.html",
     "/ingame/": "/ingame/preview.html",
   };
@@ -98,22 +101,6 @@ async function serveStaticFile(path: string, request: Request): Promise<Response
 function authStatus() {
   const signIn = steamLoginState();
   return { ...getAuthStatus(), signIn: signIn.state === "idle" ? undefined : signIn };
-}
-
-/** Open a URL in the player's default browser (the in-game sign-in button). */
-export function openInBrowser(url: string): boolean {
-  try {
-    const cmd =
-      process.platform === "win32"
-        ? ["cmd", "/c", "start", "", url]
-        : process.platform === "darwin"
-          ? ["open", url]
-          : ["xdg-open", url];
-    Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore", windowsHide: true });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 async function readJson(request: Request): Promise<Record<string, unknown>> {
@@ -202,7 +189,7 @@ async function route(path: string, method: string, request: Request): Promise<Re
 
   // Opens the sign-in page on this PC's browser; used by the in-game CONNECT button.
   if (path === "/auth/open-browser" && method === "POST") {
-    const opened = openInBrowser(`${SELF}/login`);
+    const opened = openUrl(`${SELF}/login`);
     return json(
       opened
         ? { success: true, data: { opened: true, url: `${SELF}/login` } }
@@ -315,6 +302,17 @@ async function route(path: string, method: string, request: Request): Promise<Re
     );
   }
 
+  // Setup and settings for this PC (the /setup page). Same-page requests only; see setup.ts.
+  if (path === "/api/setup" || path.startsWith("/api/setup/")) {
+    const result = await handleSetup(path, method, request, {
+      origins: ALLOWED_ORIGINS,
+      body: method === "POST" ? await readJson(request) : {},
+      appInstalled: ensureBridge,
+      quit: () => setTimeout(() => shutdown({ relaunch: false }), 300),
+    });
+    if (result) return json(result.body, result.status, request);
+  }
+
   return notFound(request);
 }
 
@@ -375,15 +373,24 @@ const notifications = new NotificationCenter({
   },
 });
 
-const bridge = startBridge({
-  handler: dispatch,
-  snapshot: async () => ({
-    auth: authStatus(),
-    // A longer freshness window here: the heartbeat alone refreshes acevo.gg at most every 2 min.
-    races: await listDailyRaces({ freshMs: 2 * 60_000 }),
-    notifications: { events: notifications.recentEvents() },
-  }),
-});
+const createBridge = () =>
+  startBridge({
+    handler: dispatch,
+    snapshot: async () => ({
+      auth: authStatus(),
+      // A longer freshness window here: the heartbeat alone refreshes acevo.gg at most every 2 min.
+      races: await listDailyRaces({ freshMs: 2 * 60_000 }),
+      notifications: { events: notifications.recentEvents() },
+    }),
+  });
+
+let bridge = createBridge();
+
+/** The in-game app may be installed from the setup page after this process started. */
+function ensureBridge(): void {
+  bridge ??= createBridge();
+}
+
 warmRaceCache();
 
 // Desktop notifications must work even when the in-game app is not installed, so this
@@ -519,7 +526,7 @@ export function shutdown(options: { relaunch?: boolean } = {}): void {
   try {
     const staged = loadSettings().autoUpdate ? pendingUpdate() : null;
     if (staged && installOnQuit(staged, { relaunch: options.relaunch !== false && !stoppedByGame })) {
-      console.log(`[update] ${staged.version} installs when this window closes`);
+      console.log(`[update] ${staged.version} installs now that the companion is closing`);
     }
   } catch {
     // best effort: a failed swap must never block quitting

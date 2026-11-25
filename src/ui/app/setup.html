@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="icon" href="/favicon.ico" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Settings - ACE Daily Portal</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: #0d0e10; color: #eef0f2; font: 15px/1.5 "Segoe UI", Roboto, Arial, sans-serif; display: flex; justify-content: center; }
+    main { width: 100%; max-width: 46rem; padding: 2.5rem 1.25rem 4rem; }
+    .brand { display: flex; align-items: center; gap: .9rem; margin-bottom: 1.75rem; }
+    .mark { display: flex; gap: .2rem; padding-left: .3rem; }
+    .mark i { width: .35rem; height: 2.1rem; background: #e10600; transform: skewX(-18deg); }
+    .mark i:nth-child(2) { opacity: .7; }
+    .mark i:nth-child(3) { opacity: .4; }
+    .brand b { display: block; font-size: 1.35rem; letter-spacing: .12rem; line-height: 1.2; }
+    .brand span { font-size: .7rem; font-weight: 600; letter-spacing: .12rem; color: #8b9099; }
+    h1 { font-size: 1.5rem; margin: 0 0 .25rem; text-wrap: balance; }
+    .lead { color: #a7acb4; margin: 0 0 1.5rem; }
+    h2 { font-size: .75rem; letter-spacing: .1rem; color: #8b9099; margin: 1.75rem 0 .6rem; font-weight: 700; }
+    .card { padding: 1rem 1.15rem; margin-bottom: .6rem; border: 1px solid #23272c; border-radius: .6rem; background: #15171a; }
+    .row { display: flex; align-items: center; gap: 1rem; }
+    .row > div { flex: 1; min-width: 0; }
+    .card h3 { margin: 0; font-size: 1rem; }
+    .card p { margin: .15rem 0 0; color: #a7acb4; font-size: .87rem; }
+    .state { flex: none; font-size: .72rem; font-weight: 800; letter-spacing: .08rem; color: #8b9099; }
+    .state.ok { color: #2fcf6b; }
+    .state.warn { color: #f5b83d; }
+    button, a.btn { flex: none; padding: .55rem 1rem; border: 1px solid transparent; border-radius: .4rem; font: 800 .72rem "Segoe UI", sans-serif; letter-spacing: .08rem; cursor: pointer; text-decoration: none; display: inline-block; }
+    .primary { background: #e10600; color: #fff; }
+    .primary:hover { background: #ff2a1f; }
+    .ghost { background: transparent; border-color: #3a3f47; color: #d5d8dc; }
+    .ghost:hover { background: #1f2227; }
+    button:disabled { opacity: .5; cursor: default; }
+    :focus-visible { outline: 2px solid #f5b83d; outline-offset: 2px; }
+    .switch { position: relative; flex: none; width: 2.75rem; height: 1.5rem; padding: 0; border-radius: 1rem; background: #2c3139; border: 0; transition: background .15s; }
+    .switch::after { content: ""; position: absolute; top: .2rem; left: .2rem; width: 1.1rem; height: 1.1rem; border-radius: 1rem; background: #eef0f2; transition: left .15s; }
+    .switch[aria-checked="true"] { background: #e10600; }
+    .switch[aria-checked="true"]::after { left: 1.45rem; }
+    @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
+    .lines { margin: .8rem 0 0; font-size: .8rem; color: #8b9099; }
+    .lines code { display: block; margin: .2rem 0 .6rem; padding: .55rem .7rem; border-radius: .4rem; background: #0f1113; border: 1px solid #23272c; color: #f5c86b; font: .78rem/1.5 Consolas, monospace; overflow-wrap: anywhere; }
+    .actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .8rem; }
+    .msg { margin: .7rem 0 0; font-size: .87rem; font-weight: 600; color: #ff8a84; }
+    .foot { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.75rem; }
+    .foot .quit { margin-left: auto; }
+    .note { color: #8b9099; font-size: .82rem; margin-top: 1.25rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand"><div class="mark"><i></i><i></i><i></i></div><div><b>DAILY PORTAL</b><span id="version">ACEVO.GG DAILY RACING</span></div></div>
+    <h1 id="title">Settings</h1>
+    <p class="lead" id="lead">The companion runs in the background. Its icon is next to the clock.</p>
+    <div id="page" aria-live="polite"></div>
+    <div class="foot">
+      <a class="btn primary" href="/" id="open">OPEN THE PORTAL</a>
+      <button class="ghost quit" id="quit" type="button">QUIT COMPANION</button>
+    </div>
+    <p class="note">In game, click DAILY PORTAL (top right) or press F7. You can open this page again from the tray icon.</p>
+  </main>
+  <script>
+    (function () {
+      "use strict";
+      const page = document.getElementById("page");
+      const errors = {};
+      let status = null;
+      let loader = null;
+      let busy = "";
+      let focusKey = "";
+      let lost = false;
+      let closed = false;
+      let timer = 0;
+
+      const el = function (tag, props, children) {
+        const node = document.createElement(tag);
+        Object.keys(props || {}).forEach(function (key) {
+          if (key === "text") node.textContent = props[key];
+          else if (key === "on") node.addEventListener("click", props[key]);
+          else if (props[key] === true) node.setAttribute(key, "");
+          else if (props[key] !== false && props[key] !== null) node.setAttribute(key, props[key]);
+        });
+        (children || []).forEach(function (child) { if (child) node.appendChild(child); });
+        return node;
+      };
+
+      const api = function (path, body) {
+        const init = body === undefined ? {} : {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        };
+        return fetch(path, init).then(function (r) { return r.json(); }).then(function (res) {
+          if (!res.success) throw new Error(res.error || "That did not work");
+          return res.data;
+        });
+      };
+
+      const run = function (key, path, body) {
+        if (busy) return;
+        busy = key;
+        errors[key] = "";
+        render();
+        api(path, body).catch(function (e) {
+          errors[key] = e instanceof TypeError ? "The companion is not answering. Is it still running?" : e.message;
+        }).then(function () {
+          busy = "";
+          return load();
+        });
+      };
+
+      const button = function (key, label, kind, path, body, busyLabel) {
+        return el("button", {
+          type: "button", class: kind, "data-key": key, disabled: Boolean(busy), text: busy === key ? busyLabel || "WORKING…" : label,
+          on: function () { run(key, path, body); }
+        });
+      };
+
+      const card = function (key, title, text, right, extra) {
+        return el("div", { class: "card" }, [
+          el("div", { class: "row" }, [
+            el("div", {}, [el("h3", { text: title }), text ? el("p", { text: text }) : null]),
+            right
+          ])
+        ].concat(extra || []).concat(errors[key] ? [el("p", { class: "msg", role: "alert", text: errors[key] })] : []));
+      };
+
+      const state = function (text, kind) { return el("span", { class: "state " + kind, text: text }); };
+
+      const toggle = function (key, title, text, on, path, body) {
+        return card(key, title, text, el("button", {
+          type: "button", class: "switch", "data-key": key, role: "switch", "aria-checked": on ? "true" : "false", "aria-label": title,
+          disabled: Boolean(busy), on: function () { run(key, path, body(!on)); }
+        }));
+      };
+
+      const steamCard = function (s) {
+        const title = "Start with AC EVO";
+        if (s.state === "unsupported") return null;
+        if (s.state === "none") return card("steam", title, "AC EVO was not found in a Steam account on this PC.", state("NOT FOUND", "warn"));
+        const account = s.account ? "Steam account: " + s.account + ". " : "";
+        const waiting = s.running ? el("p", { class: "msg", text: "Close Steam first (Steam > Exit). It would overwrite the change. This page notices by itself." }) : null;
+        const change = function (key, label, kind, action) {
+          const node = button(key, label, kind, "/api/setup/steam", { action: action }, "SAVING…");
+          if (s.running) node.disabled = true;
+          return node;
+        };
+        if (s.state === "done") {
+          return card("steam", title, account + "Steam starts the companion together with the game.", state("ON", "ok"), [
+            waiting && el("p", { text: "To take it out again, close Steam first (Steam > Exit)." }),
+            el("div", { class: "actions" }, [change("steam", "REMOVE FROM STEAM", "ghost", "remove")])
+          ]);
+        }
+        const lines = el("div", { class: "lines" }, [
+          el("span", { text: "Launch options now" }), el("code", { text: s.current || "(none)" }),
+          el("span", { text: s.state === "manual" ? "Add this in front of them yourself" : "Would become" }), el("code", { text: s.value })
+        ]);
+        if (s.state === "manual") return card("steam", title, account + "Your launch options were left alone: " + s.reason + ".", state("BY HAND", "warn"), [lines]);
+        return card("steam", title, account + (s.outdated
+          ? "Steam starts it with an older line, which opens a terminal window behind the game. The new one does not."
+          : "Steam starts the companion with the game.") + " Your own launch options stay as they are.", state(s.outdated ? "OUTDATED" : "OFF", s.outdated ? "warn" : ""), [
+          lines, waiting,
+          el("div", { class: "actions" }, [
+            change("steam", s.outdated ? "UPDATE IN STEAM" : "ADD TO STEAM", "primary", "add"),
+            s.declined ? null : button("steam-no", "NOT NOW", "ghost", "/api/setup/steam", { action: "decline" })
+          ])
+        ]);
+      };
+
+      const render = function () {
+        if (!status) return;
+        const nodes = [];
+        const settings = status.settings;
+        document.getElementById("version").textContent = "VERSION " + status.version;
+        document.getElementById("title").textContent = status.firstRun ? "Welcome" : "Settings";
+        document.getElementById("lead").textContent = status.firstRun
+          ? "The companion now runs in the background, with an icon next to the clock. Check these once and you are ready to drive."
+          : "The companion runs in the background. Its icon is next to the clock.";
+
+        nodes.push(el("h2", { text: "IN THE GAME" }));
+        if (!status.save.found) {
+          nodes.push(card("app", "Portal in AC EVO", "Start AC EVO once. It creates the folder the portal is installed into: " + status.save.path, state("WAITING", "warn")));
+        } else {
+          nodes.push(card("app", "Portal in AC EVO", status.app.installed ? "Installed." : "Not installed yet.",
+            status.app.installed ? state("INSTALLED", "ok") : button("app", "INSTALL", "primary", "/api/setup/app", {})));
+          const l = status.loader;
+          let text = "Installed" + (l.tag ? " (" + l.tag + ")." : ".");
+          let right = state("INSTALLED", "ok");
+          if (!l.installed) {
+            right = state("NEEDED", "warn");
+            if (!l.gameBuild) text = "The free community mod the portal runs in. Start AC EVO once so its version is known.";
+            else if (!loader) text = "The free community mod the portal runs in. Looking for the version that matches your game…";
+            else if (!loader.release) text = loader.error || "No release for game " + l.gameBuild + " yet. Check github.com/dreasgrech/ACEUIAppLoader/releases.";
+            else {
+              text = "The free community mod the portal runs in: " + loader.release.tag + " for game " + l.gameBuild + " (" + Math.round(loader.release.size / 1024) + " KB from github.com/dreasgrech/ACEUIAppLoader).";
+              right = button("loader", "INSTALL", "primary", "/api/setup/loader", {}, "INSTALLING…");
+            }
+          }
+          nodes.push(card("loader", "ACE UI App Loader", text, right));
+          if (status.otherMods.length) nodes.push(el("p", { class: "note", text: "Other mods found: " + status.otherMods.join(", ") + ". If one also changes the in-car HUD, only one can win." }));
+        }
+
+        nodes.push(el("h2", { text: "STARTING AND CLOSING" }));
+        nodes.push(steamCard(status.steam));
+        if (status.startup.supported) nodes.push(toggle("startup", "Start when I sign in to my PC", "Runs quietly in the tray.", status.startup.enabled, "/api/setup/startup", function (on) { return { enabled: on }; }));
+        nodes.push(toggle("quit", "Close with AC EVO", "When Steam started it with the game.", settings.quitWithGame, "/api/setup/settings", function (on) { return { quitWithGame: on }; }));
+
+        nodes.push(el("h2", { text: "UPDATES" }));
+        nodes.push(toggle("update", "Install updates automatically",
+          status.autoUpdateSupported ? "Downloads in the background and installs when the companion closes." : "This copy only tells you about new versions.",
+          settings.autoUpdate, "/api/setup/settings", function (on) { return { autoUpdate: on }; }));
+
+        // Rebuilding (and disabling while it works) drops keyboard focus: put it back on the
+        // same control, unless the player moved on.
+        const active = document.activeElement;
+        if (active && page.contains(active)) focusKey = active.getAttribute("data-key") || "";
+        else if (active && active !== document.body) focusKey = "";
+        page.replaceChildren.apply(page, nodes.filter(Boolean));
+        const again = focusKey && page.querySelector('[data-key="' + focusKey + '"]');
+        if (again && !again.disabled) again.focus({ preventScroll: true });
+      };
+
+      let lastKey = "";
+      const load = function () {
+        clearTimeout(timer);
+        if (closed) return Promise.resolve();
+        return api("/api/setup").then(function (data) {
+          status = data;
+          const needLoader = data.save.found && !data.loader.installed && data.loader.gameBuild && !loader;
+          if (needLoader) {
+            api("/api/setup/loader").then(function (found) { loader = found; }, function (e) { loader = { release: null, error: e.message }; }).then(render);
+          }
+          document.getElementById("quit").disabled = false;
+          const key = JSON.stringify([data, errors, busy]);
+          if (key !== lastKey || lost) { lastKey = key; lost = false; render(); }
+        }).catch(function () {
+          if (closed) return;
+          lost = true;
+          if (!status) page.replaceChildren(el("div", { class: "card" }, [el("p", { class: "msg", text: "The companion is not answering. Start ACE Daily Portal again." })]));
+          else document.getElementById("lead").textContent = "The companion is not answering. Start ACE Daily Portal again.";
+        }).then(function () {
+          // Notices Steam closing, the game's folder appearing and changes made in the tray.
+          timer = setTimeout(load, document.hidden ? 10000 : 3000);
+        });
+      };
+
+      const finish = function () { return api("/api/setup/settings", {}).catch(function () {}); };
+      document.getElementById("open").addEventListener("click", function (event) {
+        event.preventDefault();
+        finish().then(function () { location.href = "/"; });
+      });
+      document.getElementById("quit").addEventListener("click", function () {
+        this.disabled = true;
+        api("/api/setup/quit", {}).then(function () {
+          closed = true;
+          clearTimeout(timer);
+          document.getElementById("lead").textContent = "The companion has closed. You can close this tab.";
+          page.replaceChildren();
+        }, function () {});
+      });
+      document.addEventListener("visibilitychange", function () { if (!document.hidden) load(); });
+      load();
+    })();
+  </script>
+</body>
+</html>

@@ -23,7 +23,10 @@ jobs:
         shell: pwsh
         run: |
           bun run build:exe
-          ./dist/DailyPortal.exe --version
+          # A windowless exe: piping makes PowerShell wait for it and see its output.
+          $version = ./dist/DailyPortal.exe --version | Out-String
+          if ($version -notmatch 'ACE Daily Portal \d') { throw "unexpected output: $version" }
+          $version
 
   check:
     runs-on: ubuntu-latest

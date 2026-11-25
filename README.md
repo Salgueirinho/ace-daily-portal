@@ -4,7 +4,7 @@ The [acevo.gg](https://acevo.gg) daily races inside Assetto Corsa EVO: every upc
 
 ## For players: install in two steps
 
-1. **Download `DailyPortal.exe`** from the releases page and run it. It installs the in-game portal into `Saved Games\ACE`, offers to install the [ACE UI App Loader](https://github.com/dreasgrech/ACEUIAppLoader) release that matches your game version (the free community mod the portal runs in, checked against the release's published SHA-256), asks two first-run questions (automatic updates, close with the game), and then stays open as the portal's companion. No other downloads, no command line. Run it before you play; leave its window open.
+1. **Download `DailyPortal.exe`** from the releases page and run it. It installs the in-game portal into `Saved Games\ACE`, offers to install the [ACE UI App Loader](https://github.com/dreasgrech/ACEUIAppLoader) release that matches your game version (the free community mod the portal runs in, checked against the release's published SHA-256), and then runs in the background with an icon next to the clock: no terminal, no window. A settings page opens in your browser the first time (App Loader, start with AC EVO, updates). No other downloads, no command line.
 2. **Start AC EVO.** Click **DAILY PORTAL** (top right) or press **F7**. You can browse every race straight away. To register, press **SIGN IN WITH STEAM**: a sign-in window opens on your desktop (Alt+Tab), you sign in on Steam's own page, and it closes by itself. In the menus, a controller works too: the D-pad or left stick moves through the portal, **A** confirms and **B** goes back (over the HUD the same buttons drive the car, so the mouse stays in charge there).
 
 Windows may show a **SmartScreen** warning because the exe is not code-signed yet: choose **More info → Run anyway**. The release page publishes `SHA256SUMS.txt` if you want to verify the download (`Get-FileHash .\DailyPortal.exe -Algorithm SHA256`). The signing setup and the current state are in [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md).
@@ -21,7 +21,7 @@ macOS is **not shipped yet**. AC EVO has no native macOS build; a macOS companio
 
 Once you are booked, the portal warns you in game and on the desktop 10 minutes before the race and when your server opens. Registration openings are announced once per series. **MY RESULTS** keeps your finished races, shows the full classification of any of them, and opens the series standings for that class.
 
-On Windows the companion also puts a tray icon next to the clock: right-click for **Open portal**, **Check for updates**, **Update automatically** (on by default) or **Quit**. To have it start with your PC, run `DailyPortal.exe --startup` once (`--no-startup` undoes it, or simply delete the shortcut in your Startup folder). Newer releases download in the background and install when you close the companion; the footer shows **UPDATE x.y.z READY** while one is waiting. Both switches are also in the in-game settings panel.
+On Windows the companion also puts a tray icon next to the clock: right-click for **Open portal**, **Settings**, **Check for updates**, **Update automatically** (on by default) or **Quit**. To have it start with your PC, switch on **Start when I sign in to my PC** in the settings (or run `DailyPortal.exe --startup`; `--no-startup` undoes it). Newer releases download in the background and install when you close the companion; the footer shows **UPDATE x.y.z READY** while one is waiting. Both switches are also in the in-game settings panel.
 
 Needs Windows 10 or 11, or a Linux desktop (including Steam Deck in Desktop Mode) with Proton. The sign-in window needs one of Edge, Chrome, Brave, Vivaldi, Opera or Firefox. Your acevo.gg session is kept in `%LOCALAPPDATA%\ACE Daily Portal` on Windows and `~/.local/share/ACE Daily Portal` on Linux, and is only ever sent to acevo.gg. To uninstall, run `DailyPortal.exe --steam-launch --remove` if Steam starts it, then delete `%LOCALAPPDATA%\ACE Daily Portal`, `Saved Games\ACE\mods\ACEUIAppLoader.kspkg` and the `mods\uiresources\ACEUIAppLoader\dailyportal` folder.
 
@@ -29,16 +29,18 @@ Needs Windows 10 or 11, or a Linux desktop (including Steam Deck in Desktop Mode
 
 The companion has to be running before AC EVO loads its UI. You can either leave it to launch at login (above) or let Steam start it with the game:
 
-**Windows.** `DailyPortal.exe` offers this during setup: it shows your current launch options and what they would become, and changes nothing without a yes. Options you already have (another starter, game arguments) stay exactly as they are, behind the companion:
+**Windows.** The settings page offers this: it shows your current launch options and what they would become, and changes nothing until you press **ADD TO STEAM**. Options you already have (another starter, game arguments) stay exactly as they are, behind the companion:
 
 ```
-cmd /c start "" /min "C:\Users\you\AppData\Local\ACE Daily Portal\DailyPortal.exe" "--steam" & "C:\Other\Starter.exe" %command%
+"C:\Users\you\AppData\Local\ACE Daily Portal\DailyPortal.exe" --steam-run "C:\Other\Starter.exe" %command%
 ```
 
-- **Steam has to be closed** while it is saved, because a running Steam writes its own copy back. Setup never closes it for you: it waits, or prints the line to paste under Steam → AC EVO → **Properties** → **General** → **Launch Options**.
-- Saying yes copies the exe to `%LOCALAPPDATA%\ACE Daily Portal`, so the download can be deleted. Launch at login uses the same copy, and updates replace it.
+The exe starts the companion and then the rest of the line, unchanged and without a terminal window.
+
+- **Steam has to be closed** while it is saved, because a running Steam writes its own copy back. The page never closes it for you; it notices when you have.
+- Adding it copies the exe to `%LOCALAPPDATA%\ACE Daily Portal`, so the download can be deleted. Launch at login uses the same copy, and updates replace it.
 - `DailyPortal.exe --steam-launch` shows the line, `--steam-launch --write` adds it and `--steam-launch --remove` restores what you had. A backup of Steam's file is kept beside it (`localconfig.vdf.dailyportal.bak`).
-- Options that cmd would read differently (they already use `cmd`, or contain `&`, `>` or `%VAR%` outside quotes) are left alone.
+- **Before deleting that folder, remove the line** (**REMOVE FROM STEAM**): Steam cannot start the game through an exe that is gone.
 
 **Linux/Proton.** `./DailyPortal-linux-x64 --steam-launch --write` creates the wrapper and prints the line to paste:
 
@@ -46,7 +48,7 @@ cmd /c start "" /min "C:\Users\you\AppData\Local\ACE Daily Portal\DailyPortal.ex
 '/home/you/.local/share/ACE Daily Portal/steam-launch.sh' %command%
 ```
 
-Steam replaces `%command%` with the game's own launch command. The companion starts minimized, prints nothing to ask you anything (`--steam`), and closes again when AC EVO does — that last part is the **Close companion with the game** switch, on by default. Launch options live on this PC only: they are not synced and are lost if you reinstall the game. If you use launch-at-login instead, the Steam line is unnecessary; when both are set, the second copy simply hands over to the one already running.
+Steam replaces `%command%` with the game's own launch command. The companion starts quietly in the background, and closes again when AC EVO does — that last part is the **Close companion with the game** switch, on by default. Launch options live on this PC only: they are not synced and are lost if you reinstall the game. If you use launch-at-login instead, the Steam line is unnecessary; when both are set, the second copy simply hands over to the one already running.
 
 **How sign-in works.** acevo.gg keeps its session in an HttpOnly cookie that no web page can read, so the companion opens its own sign-in window: your browser, started with a fresh throwaway profile and a remote-control port on 127.0.0.1 only. When acevo.gg shows you signed in, the companion reads that window's acevo.gg cookies (DevTools protocol for Chromium browsers, WebDriver BiDi for Firefox), checks them with acevo.gg, closes the window and deletes its profile. Your everyday browser profile is never touched and your Steam password never passes through the portal. Pasting the session by hand (http://127.0.0.1:41920/login) remains as a fallback.
 

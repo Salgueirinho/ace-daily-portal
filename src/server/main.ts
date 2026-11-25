@@ -1,7 +1,8 @@
 /**
  * ACE Daily Portal -- the app players run (DailyPortal.exe, or `bun run start`).
  *
- * One window that does the whole setup and then stays open as the companion:
+ * Does the whole setup and then stays as the companion (on Windows a tray icon without a window,
+ * whose questions live on the /setup page; elsewhere and from source, the terminal):
  *   1. installs or updates the in-game app in Saved Games\ACE;
  *   2. offers to install the ACE UI App Loader release that matches the game build;
  *   3. asks the two first-run questions (automatic updates, close with the game);
@@ -13,6 +14,7 @@
  */
 import { appendFileSync, existsSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { ICON_FILE } from "./assets.ts";
 import { aceSavedGamesDir } from "./bridge.ts";
 import { PORT, SELF } from "./config.ts";
 import { desktopNotify } from "./desktop-notify.ts";
@@ -25,13 +27,16 @@ import {
   otherPackages,
 } from "./install.ts";
 import { ensureInstalledExe, refreshInstalledExe } from "./installed-exe.ts";
+import { openUrl } from "./open-url.ts";
 import { dataDir, IS_COMPILED } from "./paths.ts";
 import { hasSettingsFile, loadSettings, type Settings, saveSettings, updateSettings } from "./settings.ts";
+import { needsSetup } from "./setup.ts";
 import { disableStartup, enableStartup, startupStatus } from "./startup.ts";
-import { offerSteamLaunch, steamLaunchCommand } from "./steam-launch.ts";
+import { steamLaunchCommand } from "./steam-launch.ts";
 import { startTray } from "./tray.ts";
 import { applyOnStartup, autoUpdateSupported, cleanupOldExe, pendingUpdate, stageFromRelease } from "./update-apply.ts";
 import { cachedRelease, checkForUpdate, compareVersions, currentVersion } from "./update-check.ts";
+import { attachParentConsole, messageBox } from "./windows-native.ts";
 
 const bold = (s: string) => `\x1b[1m${s}\x1b[0m`;
 const green = (s: string) => `\x1b[32m${s}\x1b[0m`;
@@ -41,6 +46,15 @@ const dim = (s: string) => `\x1b[2m${s}\x1b[0m`;
 
 /** Started by Steam's launch option (`--steam`), the startup entry (`--login`) or `--quiet`. */
 const QUIET = process.argv.includes("--steam") || process.argv.includes("--login") || process.argv.includes("--quiet");
+
+/**
+ * The packaged Windows exe is a tray app without a console: it never asks questions (the /setup
+ * page does), logs to companion.log, and reports a fatal problem in a message box.
+ */
+const WINDOWLESS = IS_COMPILED && process.platform === "win32";
+
+const PRINTS = ["--version", "--help", "-h", "--steam-launch", "--no-startup"];
+if (WINDOWLESS && process.argv.some((arg) => PRINTS.includes(arg))) attachParentConsole();
 
 if (process.argv.includes("--version")) {
   console.log(`ACE Daily Portal ${currentVersion()}`);
@@ -97,17 +111,23 @@ function enableQuietLog(): void {
 
 function ask(question: string, yesByDefault: boolean): boolean {
   if (process.argv.includes("--yes")) return true;
-  if (QUIET || !process.stdin.isTTY) return yesByDefault;
+  if (WINDOWLESS || QUIET || !process.stdin.isTTY) return yesByDefault;
   const answer = prompt(`${question} ${yesByDefault ? "[Y/n]" : "[y/N]"}`);
   if (answer === null || answer.trim() === "") return yesByDefault;
   return /^y/i.test(answer.trim());
+}
+
+/** A player who double-clicked has to see why nothing happens; Steam and login starts stay quiet. */
+function fail(text: string): never {
+  if (WINDOWLESS && !QUIET) messageBox(text);
+  return holdWindow();
 }
 
 function holdWindow(): never {
   // Steam and the startup entry own a window nobody is looking at: fail fast instead.
   if (QUIET || process.argv.includes("--login")) process.exit(1);
   // Double-clicked exes close their window on exit; keep the message readable.
-  if (IS_COMPILED && process.stdin.isTTY) prompt("Press Enter to close.");
+  if (IS_COMPILED && !WINDOWLESS && process.stdin.isTTY) prompt("Press Enter to close.");
   process.exit(1);
 }
 
@@ -138,7 +158,7 @@ async function adoptRunningCompanion(): Promise<void> {
 function firstRunSettings(): Settings {
   // A quiet launch must not consume the first-run questions: defaults apply until the
   // player opens the companion interactively (or changes them from the tray/in-game panel).
-  if (QUIET || !process.stdin.isTTY) return loadSettings();
+  if (WINDOWLESS || QUIET || !process.stdin.isTTY) return loadSettings();
   console.log(dim("    Two choices, changeable later from the tray, the in-game settings or the CLI:"));
   const autoUpdate = ask("    Install updates automatically?", true);
   const quitWithGame = ask("    Close the companion when AC EVO closes?", true);
@@ -162,7 +182,8 @@ async function setup(firstRun: boolean): Promise<Settings> {
     console.log(red("  ✗ Assetto Corsa EVO's save folder was not found:"));
     console.log(`    ${ace}`);
     console.log("    Start the game once (it creates the folder), then run this again.");
-    holdWindow();
+    if (!WINDOWLESS) holdWindow();
+    return loadSettings(); // the setup page explains it and installs once the folder exists
   }
 
   // 1. The in-game app.
@@ -195,7 +216,9 @@ async function setup(firstRun: boolean): Promise<Settings> {
         console.log(
           `    ${release.asset} (${Math.round(release.size / 1024)} KB) from github.com/dreasgrech/ACEUIAppLoader`,
         );
-        if (ask("    Download and install it now?", true)) {
+        if (WINDOWLESS) {
+          console.log("    The setup page offers it.");
+        } else if (ask("    Download and install it now?", true)) {
           await installLoader(release, ace);
           console.log(green("  ✓ ") + `ACE UI App Loader ${release.tag} installed for game ${build}`);
         } else {
@@ -214,18 +237,8 @@ async function setup(firstRun: boolean): Promise<Settings> {
   // 3. First-run choices (before the update check says what happens to a new release).
   const settings = firstRun ? firstRunSettings() : loadSettings();
 
-  // Starting with the game: a packaged exe, a player at the keyboard, and only with their yes.
-  // "--yes" does not count as one, because this edits another program's settings.
-  if (IS_COMPILED && process.platform === "win32") {
-    refreshInstalledExe();
-    if (!QUIET && process.stdin.isTTY && !process.argv.includes("--yes")) {
-      const result = offerSteamLaunch({ ask, readLine: (message) => prompt(message) });
-      if (result === "added" || result === "done") console.log(green("  ✓ ") + "Steam starts it with AC EVO");
-      if (result === "postponed" || result === "failed") {
-        console.log(yellow("  ! ") + "Steam's launch options were not changed. The next start asks again.");
-      }
-    }
-  }
+  // Starting with the game is offered on the setup page; here the copy Steam starts stays current.
+  if (WINDOWLESS) refreshInstalledExe();
 
   // 4. A newer companion (best effort: silent when offline or GitHub has no release).
   const update = await checkForUpdate({ timeoutMs: 2500 });
@@ -326,12 +339,17 @@ async function checkNow(): Promise<void> {
   );
 }
 
-if (QUIET) enableQuietLog();
+if (QUIET || WINDOWLESS) enableQuietLog();
 
 if (await alreadyRunning()) {
   if (QUIET) {
     // Launch-at-login plus the Steam launch option: reuse the running companion.
     await adoptRunningCompanion();
+    process.exit(0);
+  }
+  if (WINDOWLESS) {
+    // A second double click: show what is already running.
+    openUrl(SELF);
     process.exit(0);
   }
   console.log(`ACE Daily Portal is already running (${SELF}). You can close this window.`);
@@ -354,18 +372,22 @@ try {
   settings = await setup(firstRun);
 } catch (err) {
   console.log(red(`  ✗ Setup failed: ${err instanceof Error ? err.message : err}`));
-  holdWindow();
+  if (!WINDOWLESS) holdWindow();
+  settings = loadSettings(); // the setup page shows what is missing and can try again
 }
 
 console.log("");
-const { shutdown, openInBrowser } = await import("./index.ts").catch((err: unknown) => {
+const { shutdown } = await import("./index.ts").catch((err: unknown) => {
   if ((err as { code?: string } | null)?.code === "EADDRINUSE") {
     console.log(red(`  ✗ Port ${PORT} is already used by another program.`));
     console.log("    Close that program, or set ACE_DAILY_PORTAL_PORT to a free port, then run this again.");
-  } else {
-    console.log(red(`  ✗ The companion server did not start: ${err instanceof Error ? err.message : err}`));
+    return fail(
+      `Port ${PORT} is already used by another program.\n\nClose that program and start ACE Daily Portal again.`,
+    );
   }
-  return holdWindow();
+  const reason = err instanceof Error ? err.message : String(err);
+  console.log(red(`  ✗ The companion server did not start: ${reason}`));
+  return fail(`ACE Daily Portal could not start:\n\n${reason}`);
 });
 
 // The tray is Windows-only and best effort; the companion works without it.
@@ -373,14 +395,20 @@ const tray = process.argv.includes("--no-tray")
   ? null
   : startTray({
       autoUpdate: settings.autoUpdate,
+      iconFile: IS_COMPILED ? process.execPath : ICON_FILE,
       log: (message) => {
-        if (message.startsWith("tray icon unavailable")) console.log(yellow(`  ! ${message}`));
+        if (!message.startsWith("tray icon unavailable")) return;
+        console.log(yellow(`  ! ${message}`));
+        // Without an icon or a window, this page is the only way to see and quit it.
+        if (WINDOWLESS && !QUIET) openUrl(`${SELF}/setup`);
       },
       onAction: (action) => {
         if (action === "open") {
-          openInBrowser(SELF);
+          openUrl(SELF);
+        } else if (action === "settings") {
+          openUrl(`${SELF}/setup`);
         } else if (action === "quit") {
-          shutdown();
+          shutdown({ relaunch: false }); // quit means quit, also when an update installs
         } else if (action === "update") {
           void checkNow();
         } else if (action === "auto-update on" || action === "auto-update off") {
@@ -404,10 +432,13 @@ function updateAutoUpdateSetting(autoUpdate: boolean): void {
 }
 
 console.log("");
-console.log(bold("  Ready.") + " Leave this window open while you play.");
+console.log(bold("  Ready.") + (WINDOWLESS ? " Running in the tray." : " Leave this window open while you play."));
 console.log("  In game: click DAILY PORTAL (top right) or press F7. Sign in with Steam from there.");
 console.log(`  In a browser: ${bold(SELF)}`);
 console.log("");
+
+// A double click has no window to show for itself: open the page that matters.
+if (WINDOWLESS && !QUIET) openUrl(needsSetup() ? `${SELF}/setup` : SELF);
 
 // Automatic updates: stage in the background so quitting stays instant.
 if (settings.autoUpdate) void stageUpdate(settings);

@@ -2,7 +2,8 @@
  * "Start the companion with AC EVO", through Steam's launch options.
  *
  * Steam replaces %command% with the game's own command. On Windows the companion goes in front
- * of whatever the player already has there, and setup can save that into Steam's settings (see
+ * of whatever the player already has there (steam-run.ts runs it), and setup can save that into
+ * Steam's settings (see
  * steam-config.ts for the file rules). On Linux the option points at a small wrapper script,
  * because the companion has to start before Proton and keep running after the game window closes.
  */
@@ -23,7 +24,7 @@ import { type SteamAccount, steamAccounts, steamDir, steamRunning, writeLaunchOp
 
 /** What the launch option should start: the installed exe, or Bun plus this checkout's main.ts. */
 export function launchContext(program = companionExe()): LaunchContext {
-  const command = IS_COMPILED ? [program, "--steam"] : [process.execPath, join(import.meta.dir, "main.ts"), "--steam"];
+  const command = IS_COMPILED ? [program, "--steam"] : [process.execPath, join(import.meta.dir, "entry.ts"), "--steam"];
   const port = Number(process.env.ACE_DAILY_PORTAL_PORT) || undefined;
   return { command, port, savedGamesDir: process.env.ACE_SAVED_GAMES_DIR || null };
 }
@@ -83,7 +84,7 @@ export interface SteamEnvironment {
   log: (line: string) => void;
 }
 
-function environment(): SteamEnvironment {
+export function environment(): SteamEnvironment {
   const dir = steamDir();
   return {
     dir,
@@ -104,6 +105,29 @@ function applyPlan(plan: Extract<SteamPlan, { kind: "change" }>, env: SteamEnvir
     { accounts: { ...state.accounts, [account.id]: { original: withoutUs(original), written: plan.value } } },
     env.dataDir,
   );
+}
+
+/** Add the companion now. Never with Steam running; the error is ready to show. */
+export function addSteamLaunch(
+  env: SteamEnvironment = environment(),
+  install: () => string = ensureInstalledExe,
+  makeContext: (program: string) => LaunchContext = launchContext,
+): { ok: boolean; error?: string } {
+  try {
+    if (env.running()) return { ok: false, error: "Close Steam first (Steam > Exit)." };
+    const plan = planSteamLaunch(makeContext(install()), env.dir);
+    if (plan.kind === "no-steam") return { ok: false, error: "AC EVO was not found in a Steam account on this PC." };
+    if (plan.kind === "manual") return { ok: false, error: `Your launch options were left alone: ${plan.reason}.` };
+    if (plan.kind === "change") applyPlan(plan, env);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** Remember that the player does not want it, so setup stops suggesting it. */
+export function declineSteamLaunch(dir = dataDir()): void {
+  saveState({ ...readState(dir), declined: true }, dir);
 }
 
 /** A remembered "original" must never contain the companion itself. */

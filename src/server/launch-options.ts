@@ -4,15 +4,16 @@
  * Steam replaces %command% with the game's own launch command. The companion has to start
  * first and outlive the game window:
  *
- *   Windows  cmd /c start "" /min "<DailyPortal.exe>" --steam & %command%
- *            (Steam runs launch options with CreateProcess, hence cmd /c; "&" rather than "&&"
- *            so the game still starts when the exe was moved or deleted)
+ *   Windows  "<DailyPortal.exe>" --steam-run %command%
+ *            (the exe starts the companion and then the rest of the line; it has no console,
+ *            so no cmd window sits behind the game. See steam-run.ts)
  *   Linux    "<steam-launch.sh>" %command%
  *            (the exe is Windows-only; the script runs the source companion, then execs)
  *
  * The builders are pure so the quoting (spaces, ampersands, quotes) can be unit-tested.
  */
 import { posix } from "node:path";
+import { STEAM_RUN } from "./steam-run.ts";
 
 export interface LaunchContext {
   /** What to start: the exe (compiled) or bun + main.ts (source). */
@@ -27,23 +28,12 @@ export function posixQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-/** Quote one argument for cmd.exe. A quote inside a Windows path is not representable. */
-export function cmdQuote(value: string): string {
+/** Quote one path or setting. A quote inside a Windows path is not representable. */
+export function windowsQuote(value: string): string {
   return `"${value.replace(/"/g, "")}"`;
 }
 
-function windowsEnv(context: LaunchContext): string {
-  const parts: string[] = [];
-  if (context.port) parts.push(`set "ACE_DAILY_PORTAL_PORT=${context.port}"`);
-  if (context.savedGamesDir)
-    parts.push(`set "ACE_SAVED_GAMES_DIR=${context.savedGamesDir.replace(/%/g, "%%").replace(/"/g, "")}"`);
-  return parts.length ? parts.join(" && ") + " && " : "";
-}
-
-/**
- * The Windows launch-option line. `start "" /min` keeps the console down in the taskbar
- * instead of flashing over the game.
- */
+/** The Windows launch-option line. */
 export function windowsLaunchOption(context: LaunchContext): string {
   return windowsPrefix(context) + COMMAND;
 }
@@ -51,28 +41,35 @@ export function windowsLaunchOption(context: LaunchContext): string {
 const COMMAND = "%command%";
 
 function windowsPrefix(context: LaunchContext): string {
-  const [program, ...args] = context.command;
-  if (!program) throw new Error("launch option needs a program");
-  const command = ["start", '""', "/min", cmdQuote(program), ...args.map(cmdQuote)].join(" ");
-  return `cmd /c ${windowsEnv(context)}${command} & `;
+  const program = context.command.filter((arg) => arg !== "--steam");
+  if (!program.length) throw new Error("launch option needs a program");
+  const env: string[] = [];
+  if (context.port) env.push(`--env=ACE_DAILY_PORTAL_PORT=${context.port}`);
+  // A trailing backslash would escape the closing quote.
+  if (context.savedGamesDir) env.push(`--env=ACE_SAVED_GAMES_DIR=${context.savedGamesDir.replace(/\\+$/, "")}`);
+  return `${[...program, ...env].map(windowsQuote).join(" ")} ${STEAM_RUN} `;
 }
 
-// Our own part of a line, in every form this project has printed ("&&", unquoted --steam, the
-// source checkout's bun + main.ts).
-const OUR_PREFIX =
-  /^cmd(?:\.exe)? \/c (?:set "ACE_[A-Z_]+=[^"]*" && )*start "" \/min "[^"]*"(?: "[^"]*")*? "?--steam"? &&? */i;
-const OUR_PROGRAM = /"[^"]*(?:DailyPortal[^"\\/]*\.exe|main\.ts)"/i;
+// Our own part of a line: today's, and every cmd form earlier versions printed or saved.
+const OUR_PREFIXES = [
+  /^"[^"]*"(?: "[^"]*")*? --steam-run */i,
+  /^cmd(?:\.exe)? \/c (?:set "ACE_[A-Z_]+=[^"]*" && )*start "" \/min "[^"]*"(?: "[^"]*")*? "?--steam"? &&? */i,
+];
+const OUR_PROGRAM = /"[^"]*(?:DailyPortal[^"\\/]*\.exe|(?:main|entry)\.ts)"/i;
 
 function ourPrefix(line: string): string | null {
-  const prefix = line.match(OUR_PREFIX)?.[0];
-  return prefix && OUR_PROGRAM.test(prefix) ? prefix : null;
+  for (const pattern of OUR_PREFIXES) {
+    const prefix = line.match(pattern)?.[0];
+    if (prefix && OUR_PROGRAM.test(prefix)) return prefix;
+  }
+  return null;
 }
 
 export type AddResult = { ok: true; value: string } | { ok: false; reason: string };
 
 /**
  * The player's launch options with the companion in front. What they had stays character for
- * character behind it; a line that would mean something else once cmd reads it is refused.
+ * character behind it, and runs the same way Steam ran it: no shell reads the line.
  */
 export function addToLaunchOptions(existing: string, context: LaunchContext): AddResult {
   const ours = ourPrefix(existing);
@@ -81,13 +78,9 @@ export function addToLaunchOptions(existing: string, context: LaunchContext): Ad
   if (!rest) return { ok: true, value: prefix + COMMAND };
 
   if (/[\r\n]/.test(rest)) return { ok: false, reason: "they span several lines" };
-  if (/^"?(?:[^"\s]*[\\/])?cmd(?:\.exe)?"?(?:\s|$)/i.test(rest)) return { ok: false, reason: "they already use cmd" };
-  const outside = rest.replace(/"[^"]*"/g, "");
-  if (outside.includes('"')) return { ok: false, reason: "a quote is not closed" };
-  if (/[&|<>^()]/.test(outside)) return { ok: false, reason: "they contain characters cmd would interpret" };
+  if (rest.replace(/"[^"]*"/g, "").includes('"')) return { ok: false, reason: "a quote is not closed" };
   const commands = rest.split(COMMAND).length - 1;
   if (commands > 1) return { ok: false, reason: "they contain %command% twice" };
-  if (rest.replace(COMMAND, "").includes("%")) return { ok: false, reason: "they contain a % cmd would expand" };
   // Without %command% Steam appends the text to the game's own command.
   return { ok: true, value: prefix + (commands ? rest : `${COMMAND} ${rest}`) };
 }

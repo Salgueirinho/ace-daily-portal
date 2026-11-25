@@ -56,7 +56,7 @@ export function launchTarget(): LaunchTarget {
   // for an invisible "press Enter" in a minimized window.
   return IS_COMPILED
     ? { program: companionExe(), args: ["--login"] }
-    : { program: process.execPath, args: [join(import.meta.dir, "main.ts"), "--login"] };
+    : { program: process.execPath, args: [join(import.meta.dir, "entry.ts"), "--login"] };
 }
 
 /** The entry file for a platform, or null when launch-at-login is not supported. */
