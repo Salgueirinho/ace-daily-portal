@@ -15,6 +15,10 @@ import {
 const FIXTURES = join(import.meta.dir, "fixtures", "acevo");
 const dailyRacesHtml = readFileSync(join(FIXTURES, "daily-races.html"), "utf-8");
 const eventHtml = readFileSync(join(FIXTURES, "event-27217.html"), "utf-8");
+const registerFormHtml = readFileSync(join(FIXTURES, "register-form.html"), "utf-8");
+const practiceServersHtml = readFileSync(join(FIXTURES, "practice-servers.html"), "utf-8");
+const raceServerCountdownHtml = readFileSync(join(FIXTURES, "race-server-countdown.html"), "utf-8");
+const raceServerLiveHtml = readFileSync(join(FIXTURES, "race-server-live.html"), "utf-8");
 
 // Fixed instant: the fixtures contain real, absolute session times. Without this the
 // statuses would drift as the capture ages.
@@ -169,22 +173,7 @@ describe("isSignedInHtml", () => {
 });
 
 describe("extractRegisterFormDetails", () => {
-  const html = `
-    <form action="/user_championships">
-      <input type="hidden" name="authenticity_token" value="token-123">
-      <input type="checkbox" name="user_championship[agree]" value="1" checked>
-      <input type="checkbox" name="user_championship[unchecked]" value="1">
-      <input type="text" name="user_championship[notes]" value="hello">
-      <input type="submit" value="Register">
-      <select name="user_championship[car_id]">
-        <option value="10">Porsche 911 GT3</option>
-        <option value="11" selected>BMW M4 GT4</option>
-      </select>
-      <select name="user_championship[split]">
-        <option value="a">Split A</option>
-        <option value="b" selected>Split B</option>
-      </select>
-    </form>`;
+  const html = registerFormHtml;
 
   test("collects fields, cars and the selected car", () => {
     expect(extractRegisterFormDetails(html)).toEqual({
@@ -194,6 +183,7 @@ describe("extractRegisterFormDetails", () => {
         "user_championship[notes]": "hello",
         "user_championship[car_id]": "11",
         "user_championship[split]": "b",
+        behavioral_disclaimer: "true",
       },
       cars: [
         { id: "10", name: "Porsche 911 GT3" },
@@ -204,7 +194,7 @@ describe("extractRegisterFormDetails", () => {
   });
 
   test("falls back to the first car when none is selected", () => {
-    const noSelection = html.replace(' selected>BMW', '>BMW');
+    const noSelection = html.replace(" selected>BMW", ">BMW");
     expect(extractRegisterFormDetails(noSelection)?.selectedCarId).toBe("10");
   });
 
@@ -215,17 +205,7 @@ describe("extractRegisterFormDetails", () => {
 
 describe("parsePracticeServers", () => {
   test("reads names, passwords and de-duplicates the repeated sidebar", () => {
-    const button = (join: string, extraClass = "") =>
-      `<button class="copy-to-clipboard ${extraClass}" data-value="${join}"></button>`;
-
-    const html = `
-      <div><dl><dd class="ff-code">GT4 Practice</dd></dl>${button("join:1.2.3.4:9000|alpha")}</div>
-      <div><dl><dd class="ff-code">GT4 Practice</dd></dl>${button("join:1.2.3.4:9000|alpha")}</div>
-      <li><span>Second lobby</span>${button("join:5.6.7.8:9001|beta")}</li>
-      <div>${button("join:9.9.9.9:9002|race", "seasons-split-1-server-details")}</div>
-      <div>${button("https://not-a-join-string")}</div>`;
-
-    expect(parsePracticeServers(html)).toEqual([
+    expect(parsePracticeServers(practiceServersHtml)).toEqual([
       { name: "GT4 Practice", password: "alpha", join: "join:1.2.3.4:9000|alpha" },
       { name: "Second lobby", password: "beta", join: "join:5.6.7.8:9001|beta" },
     ]);
@@ -238,26 +218,14 @@ describe("parsePracticeServers", () => {
 
 describe("parseRaceServer", () => {
   test("a countdown yields opensAt instead of a server", () => {
-    const html = `
-      <div class="seasons-split-1-server-details" data-value=""></div>
-      <span class="seasons-split-1-server-name"><span data-countdown-target="120" data-unit="minutes">2:00</span></span>
-      <span class="seasons-split-1-server-password"><span data-countdown-target="120" data-unit="minutes">2:00</span></span>
-      <div data-countdown-target="120"></div>`;
-
-    expect(parseRaceServer(html, NOW)).toEqual({
+    expect(parseRaceServer(raceServerCountdownHtml, NOW)).toEqual({
       server: null,
       opensAt: new Date(NOW + 120_000).toISOString(),
     });
   });
 
   test("a revealed server yields its join string and password", () => {
-    const html = `
-      <button class="seasons-split-1-server-details copy-to-clipboard"
-        data-value="join:31.44.44.14:9623|901757"></button>
-      <span class="seasons-split-1-server-name">GT4 Race Server</span>
-      <span class="seasons-split-1-server-password">901757</span>`;
-
-    expect(parseRaceServer(html, NOW)).toEqual({
+    expect(parseRaceServer(raceServerLiveHtml, NOW)).toEqual({
       server: {
         name: "GT4 Race Server",
         password: "901757",

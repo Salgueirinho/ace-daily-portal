@@ -6,8 +6,8 @@ import {
   releaseAsset,
   releaseFromJson,
   resetUpdateCache,
-  updateFromRelease,
   updateCheckEnabled,
+  updateFromRelease,
 } from "../src/server/update-check.ts";
 
 const saved = process.env.ACE_DAILY_PORTAL_UPDATE_CHECK;
@@ -90,7 +90,12 @@ describe("release mapping", () => {
   test("drops malformed assets", () => {
     const release = releaseFromJson({
       tag_name: "v1.0.0",
-      assets: [null, { name: "DailyPortal.exe" }, { name: "", browser_download_url: "https://x" }, { name: "a", browser_download_url: "https://x", size: "big" }],
+      assets: [
+        null,
+        { name: "DailyPortal.exe" },
+        { name: "", browser_download_url: "https://x" },
+        { name: "a", browser_download_url: "https://x", size: "big" },
+      ],
     })!;
     expect(release.assets).toEqual([{ name: "a", url: "https://x", size: 0 }]);
   });

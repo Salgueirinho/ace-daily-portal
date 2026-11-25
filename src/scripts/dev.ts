@@ -52,7 +52,9 @@ function printVerificationSteps() {
   console.log("");
   console.log("Embedded Chromium console logs will appear in:");
   console.log("  Windows: %USERPROFILE%\\Saved Games\\ACE\\Logs");
-  console.log("  Linux/Proton: ~/.steam/steam/steamapps/compatdata/3058630/pfx/drive_c/users/steamuser/Saved Games/ACE/Logs");
+  console.log(
+    "  Linux/Proton: ~/.steam/steam/steamapps/compatdata/3058630/pfx/drive_c/users/steamuser/Saved Games/ACE/Logs",
+  );
   console.log("");
 }
 

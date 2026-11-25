@@ -109,7 +109,7 @@ export class NotificationCenter {
             race,
             now,
             "Your server is open",
-            `${race.series} · ${race.track} — open the portal to join.`
+            `${race.series} · ${race.track} — open the portal to join.`,
           );
           if (event) events.push(event);
         }
@@ -122,7 +122,7 @@ export class NotificationCenter {
             race,
             now,
             "Race starts soon",
-            `${race.series} · ${race.track} in ${minutes} min.`
+            `${race.series} · ${race.track} in ${minutes} min.`,
           );
           if (event) events.push(event);
         }
@@ -140,7 +140,7 @@ export class NotificationCenter {
         race,
         now,
         "Registration open",
-        `${race.series} · ${race.track} at ${clock(race.startTime)}.`
+        `${race.series} · ${race.track} at ${clock(race.startTime)}.`,
       );
       if (event) events.push(event);
     }
@@ -183,7 +183,7 @@ export class NotificationCenter {
     race: DailyRace,
     now: number,
     title: string,
-    body: string
+    body: string,
   ): NotificationEvent | null {
     const id = `${kind}:${race.id}`;
     if (this.seen.has(id)) return null;

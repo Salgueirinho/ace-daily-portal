@@ -1,35 +1,35 @@
+import { extname, join } from "node:path";
 import { serve } from "bun";
-import { join, extname } from "node:path";
-import { WEB_FILES } from "./assets.ts";
-import { HOST, PORT, SELF } from "./config.ts";
-import { getAuthStatus, initiateLogin, setCookies, clearSession, parseCookieInput, onSessionChange } from "./auth.ts";
-import {
-  listDailyRaces,
-  getDailyRace,
-  getRegistrationForm,
-  registerForRace,
-  withdrawFromRace,
-  invalidateRaceCache,
-  warmRaceCache,
-  copyJoinString,
-  listMyResults,
-  getRaceClassification,
-  getSeriesStandings,
-  copyText,
-} from "./api.ts";
 import { checkSession } from "./acevo.ts";
-import { startSteamLogin, steamLoginState, onSteamLoginChange, cancelSteamLogin } from "./steam-login.ts";
+import {
+  copyJoinString,
+  copyText,
+  getDailyRace,
+  getRaceClassification,
+  getRegistrationForm,
+  getSeriesStandings,
+  invalidateRaceCache,
+  listDailyRaces,
+  listMyResults,
+  registerForRace,
+  warmRaceCache,
+  withdrawFromRace,
+} from "./api.ts";
+import { WEB_FILES } from "./assets.ts";
+import { clearSession, getAuthStatus, initiateLogin, onSessionChange, parseCookieInput, setCookies } from "./auth.ts";
 import { startBridge } from "./bridge.ts";
-import { handleMcpRequest } from "./mcp.ts";
-import { NotificationCenter, loadSeen, saveSeen, notificationsEnabled } from "./notifications.ts";
+import { HOST, PORT, SELF } from "./config.ts";
 import { desktopNotify } from "./desktop-notify.ts";
-import { checkForUpdate, currentVersion, RELEASES_URL } from "./update-check.ts";
-import { installOnQuit, readStaged, autoUpdateSupported } from "./update-apply.ts";
-import { loadSettings, parseSettingsPatch, updateSettings } from "./settings.ts";
 import { buildDiagnostics } from "./diagnostics.ts";
 import { aceGameDir } from "./discovery.ts";
-import { gameProbe, startPresence, type PresenceHandle } from "./presence.ts";
+import { handleMcpRequest } from "./mcp.ts";
+import { loadSeen, NotificationCenter, notificationsEnabled, saveSeen } from "./notifications.ts";
+import { gameProbe, type PresenceHandle, startPresence } from "./presence.ts";
+import { loadSettings, parseSettingsPatch, updateSettings } from "./settings.ts";
+import { cancelSteamLogin, onSteamLoginChange, startSteamLogin, steamLoginState } from "./steam-login.ts";
 import type { ApiResponse } from "./types.ts";
+import { autoUpdateSupported, installOnQuit, readStaged } from "./update-apply.ts";
+import { checkForUpdate, currentVersion, RELEASES_URL } from "./update-check.ts";
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -79,7 +79,12 @@ function notFound(request: Request): Response {
 }
 
 async function serveStaticFile(path: string, request: Request): Promise<Response | null> {
-  const aliases: Record<string, string> = { "/": "/index.html", "/login": "/login.html", "/ingame": "/ingame/preview.html", "/ingame/": "/ingame/preview.html" };
+  const aliases: Record<string, string> = {
+    "/": "/index.html",
+    "/login": "/login.html",
+    "/ingame": "/ingame/preview.html",
+    "/ingame/": "/ingame/preview.html",
+  };
   const filePath = WEB_FILES[aliases[path] || path];
   if (!filePath) return null; // only the files listed in assets.ts are ever served
 
@@ -102,8 +107,8 @@ export function openInBrowser(url: string): boolean {
       process.platform === "win32"
         ? ["cmd", "/c", "start", "", url]
         : process.platform === "darwin"
-        ? ["open", url]
-        : ["xdg-open", url];
+          ? ["open", url]
+          : ["xdg-open", url];
     Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore" });
     return true;
   } catch {
@@ -187,7 +192,7 @@ async function route(path: string, method: string, request: Request): Promise<Re
     return json(
       started.ok ? { success: true, data: authStatus() } : { success: false, error: started.error },
       200,
-      request
+      request,
     );
   }
 
@@ -203,7 +208,7 @@ async function route(path: string, method: string, request: Request): Promise<Re
         ? { success: true, data: { opened: true, url: `${SELF}/login` } }
         : { success: false, error: `Could not open a browser. Visit ${SELF}/login yourself.` },
       200,
-      request
+      request,
     );
   }
 
@@ -211,7 +216,9 @@ async function route(path: string, method: string, request: Request): Promise<Re
   // them once acevo.gg confirms they are signed in.
   if (path === "/auth/cookies" && method === "POST") {
     const type = request.headers.get("content-type") || "";
-    const raw = type.includes("application/json") ? String((await readJson(request)).cookies || "") : await request.text();
+    const raw = type.includes("application/json")
+      ? String((await readJson(request)).cookies || "")
+      : await request.text();
     const cookies = parseCookieInput(raw);
     if (!cookies) return json({ success: false, error: "Paste your acevo.gg cookies first." }, 400, request);
 
@@ -248,7 +255,7 @@ async function route(path: string, method: string, request: Request): Promise<Re
         classId: query.get("class") || "",
       }),
       200,
-      request
+      request,
     );
   }
 
@@ -260,7 +267,7 @@ async function route(path: string, method: string, request: Request): Promise<Re
         page: Number(query.get("page") || "1"),
       }),
       200,
-      request
+      request,
     );
   }
 
@@ -304,7 +311,7 @@ async function route(path: string, method: string, request: Request): Promise<Re
     return json(
       { success: true, data: { file: bundle.file, copied: copied.success, error: copied.error } },
       200,
-      request
+      request,
     );
   }
 
@@ -412,7 +419,14 @@ async function updateStatus() {
   const staged = stagedVersionOrNull();
   if (!info) {
     return staged
-      ? { current: currentVersion(), latest: staged, available: true, staged: true, url: RELEASES_URL, checkedAt: Date.now() }
+      ? {
+          current: currentVersion(),
+          latest: staged,
+          available: true,
+          staged: true,
+          url: RELEASES_URL,
+          checkedAt: Date.now(),
+        }
       : null;
   }
   return { ...info, staged: staged !== null && staged === info.latest };
@@ -464,15 +478,20 @@ if (watchRequested) ensureGameWatch();
 console.log(`ACE Daily Portal companion server running at ${SELF}`);
 console.log(`  Portal:   ${SELF}/            Sign in: ${SELF}/login`);
 console.log(`  Preview:  ${SELF}/ingame/     MCP:     ${SELF}/mcp`);
-console.log(`  API:      /health  /auth/*  /api/daily-races[/:id[/register-form|/register|/withdraw]]  /api/results[/race|/standings]  /api/update  /api/settings  /api/watch  /api/clipboard  /api/diagnostics`);
+console.log(
+  `  API:      /health  /auth/*  /api/daily-races[/:id[/register-form|/register|/withdraw]]  /api/results[/race|/standings]  /api/update  /api/settings  /api/watch  /api/clipboard  /api/diagnostics`,
+);
 console.log(`  In game:  ${bridge ? "file bridge on" : "file bridge off (app not installed)"}`);
-console.log(`  Notify:   ${notificationsEnabled() ? "desktop notifications on" : "off (ACE_DAILY_PORTAL_NOTIFICATIONS=off)"}`);
+console.log(
+  `  Notify:   ${notificationsEnabled() ? "desktop notifications on" : "off (ACE_DAILY_PORTAL_NOTIFICATIONS=off)"}`,
+);
 const settings = loadSettings();
 console.log(
   `  Updates:  ${settings.autoUpdate && autoUpdateSupported() ? "automatic" : "manual"}` +
-    (stagedVersionOrNull() ? ` (${stagedVersionOrNull()} ready)` : "")
+    (stagedVersionOrNull() ? ` (${stagedVersionOrNull()} ready)` : ""),
 );
-if (watchRequested) console.log(`  Lifetime: closes when AC EVO closes (${gameWatch ? "watching" : "no process probe"})`);
+if (watchRequested)
+  console.log(`  Lifetime: closes when AC EVO closes (${gameWatch ? "watching" : "no process probe"})`);
 
 let stopping = false;
 

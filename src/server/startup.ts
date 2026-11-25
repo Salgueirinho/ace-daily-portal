@@ -62,7 +62,7 @@ export function launchTarget(): LaunchTarget {
 export function startupEntry(
   platform: NodeJS.Platform = process.platform,
   env: Record<string, string | undefined> = process.env,
-  home = homedir()
+  home = homedir(),
 ): StartupEntry | null {
   const kind = startupPlatform(platform);
   if (kind === "windows") {
@@ -171,7 +171,7 @@ export function desktopEntry(target: LaunchTarget): string {
 export function startupStatus(
   platform: NodeJS.Platform = process.platform,
   env: Record<string, string | undefined> = process.env,
-  home = homedir()
+  home = homedir(),
 ): StartupStatus {
   const entry = startupEntry(platform, env, home);
   const kind = startupPlatform(platform);
@@ -189,7 +189,7 @@ export function enableStartup(
   platform: NodeJS.Platform = process.platform,
   env: Record<string, string | undefined> = process.env,
   home = homedir(),
-  target: LaunchTarget = launchTarget()
+  target: LaunchTarget = launchTarget(),
 ): StartupResult {
   const entry = startupEntry(platform, env, home);
   if (!entry) return { ok: false, path: null, error: "Launch at login is not supported on this platform." };
@@ -197,15 +197,10 @@ export function enableStartup(
     mkdirSync(dirname(entry.path), { recursive: true });
     if (entry.platform === "windows") {
       const encoded = Buffer.from(windowsShortcutScript(entry.path, target), "utf16le").toString("base64");
-      const result = Bun.spawnSync([
-        "powershell.exe",
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-EncodedCommand",
-        encoded,
-      ], { stdout: "pipe", stderr: "pipe" });
+      const result = Bun.spawnSync(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
+        { stdout: "pipe", stderr: "pipe" },
+      );
       if (result.exitCode !== 0) {
         const detail = result.stderr.toString().trim().split(/\r?\n/)[0] || "PowerShell failed";
         return { ok: false, path: entry.path, error: detail };
@@ -225,7 +220,7 @@ export function enableStartup(
 export function disableStartup(
   platform: NodeJS.Platform = process.platform,
   env: Record<string, string | undefined> = process.env,
-  home = homedir()
+  home = homedir(),
 ): StartupResult {
   const entry = startupEntry(platform, env, home);
   if (!entry) return { ok: false, path: null, error: "Launch at login is not supported on this platform." };

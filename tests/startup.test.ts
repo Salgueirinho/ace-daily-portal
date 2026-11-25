@@ -27,10 +27,14 @@ describe("launch-at-login entries", () => {
     expect(startupPlatform("freebsd" as NodeJS.Platform)).toBe("unsupported");
 
     expect(startupEntry("win32", ENV, HOME)!.path).toBe(
-      join(ENV.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "ACE Daily Portal.lnk")
+      join(ENV.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "ACE Daily Portal.lnk"),
     );
-    expect(startupEntry("darwin", ENV, HOME)!.path).toBe(join(HOME, "Library", "LaunchAgents", "gg.acevo.dailyportal.plist"));
-    expect(startupEntry("linux", ENV, HOME)!.path).toBe(join(ENV.XDG_CONFIG_HOME, "autostart", "ace-daily-portal.desktop"));
+    expect(startupEntry("darwin", ENV, HOME)!.path).toBe(
+      join(HOME, "Library", "LaunchAgents", "gg.acevo.dailyportal.plist"),
+    );
+    expect(startupEntry("linux", ENV, HOME)!.path).toBe(
+      join(ENV.XDG_CONFIG_HOME, "autostart", "ace-daily-portal.desktop"),
+    );
     expect(startupEntry("freebsd" as NodeJS.Platform, ENV, HOME)).toBeNull();
   });
 
@@ -55,14 +59,17 @@ describe("launch-at-login entries", () => {
   });
 
   test("builds a minimized Windows shortcut, with arguments only when needed", () => {
-    const script = windowsShortcutScript("C:\\Startup\\ACE Daily Portal.lnk", { program: "C:\\Apps\\DailyPortal.exe", args: [] });
+    const script = windowsShortcutScript("C:\\Startup\\ACE Daily Portal.lnk", {
+      program: "C:\\Apps\\DailyPortal.exe",
+      args: [],
+    });
     expect(script).toContain("C:\\Startup\\ACE Daily Portal.lnk");
     expect(script).toContain("$shortcut.TargetPath = 'C:\\Apps\\DailyPortal.exe'");
     expect(script).toContain("$shortcut.WindowStyle = 7");
     expect(script).not.toContain("$shortcut.Arguments");
 
     const source = windowsShortcutScript("link", { program: "bun.exe", args: ["C:\\My Repo\\src\\server\\main.ts"] });
-    expect(source).toContain('$shortcut.Arguments = \'"C:\\My Repo\\src\\server\\main.ts"\'');
+    expect(source).toContain("$shortcut.Arguments = '\"C:\\My Repo\\src\\server\\main.ts\"'");
 
     expect(quoteWindowsArgument("simple")).toBe("simple");
     expect(quoteWindowsArgument("two words")).toBe('"two words"');

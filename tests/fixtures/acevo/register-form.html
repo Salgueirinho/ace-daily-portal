@@ -1,0 +1,18 @@
+<!-- Synthetic fixture: the shape of an acevo.gg register form. No account data; the
+     token, car ids and names are fake. -->
+<form action="/user_championships">
+  <input type="hidden" name="authenticity_token" value="token-123">
+  <input type="checkbox" name="user_championship[agree]" value="1" checked>
+  <input type="checkbox" name="user_championship[unchecked]" value="1">
+  <input type="text" name="user_championship[notes]" value="hello">
+  <input type="submit" value="Register">
+  <input type="checkbox" id="behavioral_disclaimer">
+  <select name="user_championship[car_id]">
+    <option value="10">Porsche 911 GT3</option>
+    <option value="11" selected>BMW M4 GT4</option>
+  </select>
+  <select name="user_championship[split]">
+    <option value="a">Split A</option>
+    <option value="b" selected>Split B</option>
+  </select>
+</form>

@@ -63,7 +63,11 @@ interface BrowserInfo {
 function familyOf(path: string): Family | null {
   const exe = basename(path).toLowerCase();
   if (exe.startsWith("firefox")) return "firefox";
-  if (/^(msedge|chrome|chromium|brave|vivaldi|opera|launcher)\.exe$|chrome$|chromium$|microsoft edge$|brave browser$/i.test(exe)) {
+  if (
+    /^(msedge|chrome|chromium|brave|vivaldi|opera|launcher)\.exe$|chrome$|chromium$|microsoft edge$|brave browser$/i.test(
+      exe,
+    )
+  ) {
     return "chromium";
   }
   return null;
@@ -74,7 +78,9 @@ function registeredBrowsers(): string[] {
   if (process.platform !== "win32") return [];
   const paths: string[] = [];
   for (const hive of ["HKLM", "HKCU", "HKLM\\SOFTWARE\\WOW6432Node"]) {
-    const key = hive.includes("SOFTWARE") ? `${hive}\\Clients\\StartMenuInternet` : `${hive}\\SOFTWARE\\Clients\\StartMenuInternet`;
+    const key = hive.includes("SOFTWARE")
+      ? `${hive}\\Clients\\StartMenuInternet`
+      : `${hive}\\SOFTWARE\\Clients\\StartMenuInternet`;
     try {
       const out = Bun.spawnSync(["reg", "query", key, "/s"], { stdout: "pipe", stderr: "ignore" }).stdout.toString();
       let inCommand = false;
@@ -156,7 +162,9 @@ const PAGE_PROBE =
 const CLICK_LOGIN = "document.querySelector('a[href=\"/users/auth/steam\"]').click()";
 
 /** JSON-RPC over a WebSocket: the shape both protocols share. */
-function rpc(url: string): Promise<{ send: (method: string, params?: object) => Promise<any>; close: () => void; closed: () => boolean }> {
+function rpc(
+  url: string,
+): Promise<{ send: (method: string, params?: object) => Promise<any>; close: () => void; closed: () => boolean }> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url);
     let nextId = 1;
@@ -179,7 +187,8 @@ function rpc(url: string): Promise<{ send: (method: string, params?: object) => 
       const p = typeof msg.id === "number" ? pending.get(msg.id) : undefined;
       if (!p) return;
       pending.delete(msg.id);
-      if (msg.error) p.reject(new Error(typeof msg.error === "string" ? `${msg.error}: ${msg.message || ""}` : msg.error.message));
+      if (msg.error)
+        p.reject(new Error(typeof msg.error === "string" ? `${msg.error}: ${msg.message || ""}` : msg.error.message));
       else p.resolve(msg.result);
     };
     ws.onerror = () => reject(new Error("could not talk to the sign-in window"));
@@ -195,7 +204,11 @@ async function chromiumDriver(port: number): Promise<Driver> {
   let target: { webSocketDebuggerUrl: string } | undefined;
   for (let i = 0; i < 75 && !target; i++) {
     try {
-      const list = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as Array<{ type: string; url: string; webSocketDebuggerUrl: string }>;
+      const list = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as Array<{
+        type: string;
+        url: string;
+        webSocketDebuggerUrl: string;
+      }>;
       target = list.find((t) => t.type === "page" && t.url.includes("acevo.gg"));
     } catch {
       // not listening yet
@@ -281,7 +294,16 @@ const FIREFOX_PREFS = [
 function launchArgs(browser: BrowserInfo, profile: string, port: number): string[] {
   if (browser.family === "firefox") {
     writeFileSync(join(profile, "user.js"), FIREFOX_PREFS);
-    return [browser.path, "--profile", profile, "--no-remote", "--new-instance", "--remote-debugging-port", String(port), START_URL];
+    return [
+      browser.path,
+      "--profile",
+      profile,
+      "--no-remote",
+      "--new-instance",
+      "--remote-debugging-port",
+      String(port),
+      START_URL,
+    ];
   }
   return [
     browser.path,
@@ -312,7 +334,8 @@ export async function startSteamLogin(): Promise<{ ok: boolean; error?: string }
   if (!browser) {
     setState({
       state: "failed",
-      message: "No supported browser found (Edge, Chrome, Brave, Vivaldi, Opera or Firefox). Use the other way to sign in.",
+      message:
+        "No supported browser found (Edge, Chrome, Brave, Vivaldi, Opera or Firefox). Use the other way to sign in.",
     });
     return { ok: false, error: current.message };
   }
@@ -351,7 +374,12 @@ export async function startSteamLogin(): Promise<{ ok: boolean; error?: string }
     let failure = "";
     try {
       driver = browser.family === "firefox" ? await firefoxDriver(port) : await chromiumDriver(port);
-      setState({ state: "waiting", browser: browser.name, startedAt: current.startedAt, message: "Sign in with Steam in the window that opened." });
+      setState({
+        state: "waiting",
+        browser: browser.name,
+        startedAt: current.startedAt,
+        message: "Sign in with Steam in the window that opened.",
+      });
 
       const deadline = Date.now() + LOGIN_TIMEOUT_MS;
       let clickedLogin = false;

@@ -1,23 +1,23 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadSession, markSessionExpired } from "./auth.ts";
 import {
-  fetchDailyRaces,
   registerForRace as acevoRegister,
   withdrawFromRace as acevoWithdraw,
   discoverRaceEndpoints,
+  fetchDailyRaces,
   fetchMyResults,
   fetchRaceClassification,
   fetchSeriesStandings,
   invalidateEventPages,
 } from "./acevo.ts";
+import { loadSession, markSessionExpired } from "./auth.ts";
 import { dataDir } from "./paths.ts";
 import type {
-  DailyRace,
   ApiResponse,
   AuthSession,
-  RaceResultPage,
+  DailyRace,
   RaceClassification,
+  RaceResultPage,
   SeriesStandings,
 } from "./types.ts";
 
@@ -82,7 +82,11 @@ interface RaceCache {
 let raceCache: RaceCache | null = null;
 /** The last "the page markup changed" message; cleared by the next successful fetch. */
 let parserStale: string | null = null;
-let inFlight: { who: string; generation: number; promise: Promise<{ races?: DailyRace[]; error?: string; stale?: boolean }> } | null = null;
+let inFlight: {
+  who: string;
+  generation: number;
+  promise: Promise<{ races?: DailyRace[]; error?: string; stale?: boolean }>;
+} | null = null;
 /**
  * Bumped by every register/withdraw. A fetch that started before a change read acevo.gg
  * before it happened: its result must not overwrite the cache, or a race the player just
@@ -105,7 +109,7 @@ export function parseCachedRaces(text: string | null, who: string, now = Date.no
         candidate &&
           typeof candidate.id === "string" &&
           typeof candidate.series === "string" &&
-          typeof candidate.startTime === "string"
+          typeof candidate.startTime === "string",
       );
     });
     if (doc.races.length > 0 && races.length === 0) return null;
@@ -126,11 +130,7 @@ function readDiskCache(who: string): CachedRaceList | null {
 function writeDiskCache(who: string, races: DailyRace[]): void {
   const temporary = `${RACE_CACHE_PATH}.tmp`;
   try {
-    writeFileSync(
-      temporary,
-      JSON.stringify({ v: 1, who: cacheIdentity(who), at: Date.now(), races }),
-      { mode: 0o600 }
-    );
+    writeFileSync(temporary, JSON.stringify({ v: 1, who: cacheIdentity(who), at: Date.now(), races }), { mode: 0o600 });
     renameSync(temporary, RACE_CACHE_PATH);
   } catch {
     // A full disk or a locked file must not break the race list.
@@ -202,7 +202,7 @@ function raceServerDue(races: DailyRace[], now = Date.now()): boolean {
       !r.raceServer &&
       r.raceServerOpensAt !== undefined &&
       Date.parse(r.raceServerOpensAt) <= now &&
-      Date.parse(r.startTime) + Math.max(r.durationMinutes, 30) * 60_000 > now
+      Date.parse(r.startTime) + Math.max(r.durationMinutes, 30) * 60_000 > now,
   );
 }
 
@@ -277,7 +277,12 @@ export async function getRaceClassification(ids: {
   const session = signedInSession() || { authenticated: false };
   const result = await fetchRaceClassification(session, ids);
   if (!result.data) {
-    if (hit) return { success: true, data: hit.data, warning: "acevo.gg is unreachable. Showing the last classification loaded." };
+    if (hit)
+      return {
+        success: true,
+        data: hit.data,
+        warning: "acevo.gg is unreachable. Showing the last classification loaded.",
+      };
     return { success: false, error: result.error || "Could not load the race classification" };
   }
 
@@ -303,7 +308,8 @@ export async function getSeriesStandings(ids: {
   const session = signedInSession() || { authenticated: false };
   const result = await fetchSeriesStandings(session, ids, wanted);
   if (!result.data) {
-    if (hit) return { success: true, data: hit.data, warning: "acevo.gg is unreachable. Showing the last standings loaded." };
+    if (hit)
+      return { success: true, data: hit.data, warning: "acevo.gg is unreachable. Showing the last standings loaded." };
     return { success: false, error: result.error || "Could not load the standings" };
   }
 
@@ -317,11 +323,7 @@ const JOIN_RE = /^join:[\w.-]+:\d+\|[^\s"'<>]*$/;
 export function clipboardCommands(platform: NodeJS.Platform = process.platform): string[][] {
   if (platform === "win32") return [["clip.exe"]];
   if (platform === "darwin") return [["pbcopy"]];
-  return [
-    ["wl-copy"],
-    ["xclip", "-selection", "clipboard"],
-    ["xsel", "--clipboard", "--input"],
-  ];
+  return [["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]];
 }
 
 /**

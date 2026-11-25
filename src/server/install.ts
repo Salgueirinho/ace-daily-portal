@@ -3,7 +3,17 @@
  * it runs in. Everything goes into the player's own `Saved Games\ACE` folder; the game's
  * install folder is never touched.
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { APP_FILES } from "./assets.ts";
@@ -24,7 +34,9 @@ export function appMarkerPath(aceDir = aceSavedGamesDir()): string {
 }
 
 /** Write (or update) the in-game app and its empty marker. Keeps the bridge's own file. */
-export async function installApp(aceDir = aceSavedGamesDir()): Promise<{ dir: string; version: string; updated: boolean }> {
+export async function installApp(
+  aceDir = aceSavedGamesDir(),
+): Promise<{ dir: string; version: string; updated: boolean }> {
   const dir = appDir(aceDir);
   mkdirSync(dir, { recursive: true });
   let updated = false;
@@ -82,7 +94,9 @@ export function detectGameBuild(aceDir = aceSavedGamesDir()): string | null {
     .sort((a, b) => b.t - a.t);
   for (const { f } of newest.slice(0, 5)) {
     // The version line is near the top; no need to read a 400 MB log in full.
-    const head = readFileSync(join(logs, f)).subarray(0, 64 * 1024).toString("utf-8");
+    const head = readFileSync(join(logs, f))
+      .subarray(0, 64 * 1024)
+      .toString("utf-8");
     const match = head.match(/version (\d+\.\d+\.\d+\+release\.\d+)/);
     if (match) return match[1];
   }
@@ -221,7 +235,7 @@ export async function installLoader(release: LoaderRelease, aceDir = aceSavedGam
     const res = await fetchWithRetry(
       release.url,
       { headers: { "User-Agent": "ace-daily-portal" } },
-      { attempts: 3, timeoutMs: 60_000 }
+      { attempts: 3, timeoutMs: 60_000 },
     );
     if (!res.ok) throw new Error(`download failed (${res.status})`);
     const bytes = new Uint8Array(await res.arrayBuffer());

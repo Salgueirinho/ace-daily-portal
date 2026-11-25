@@ -1,5 +1,5 @@
-import { discoverGame, discoverSave } from "../server/discovery.ts";
 import type { DiscoveryResult } from "../server/discovery.ts";
+import { discoverGame, discoverSave } from "../server/discovery.ts";
 
 function printSection(title: string, results: DiscoveryResult[]) {
   console.log(`\n${title}`);

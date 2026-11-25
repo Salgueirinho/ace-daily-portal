@@ -103,7 +103,7 @@ export function observePresence(
   state: PresenceState,
   running: boolean | null,
   now: number,
-  options: ObserveOptions
+  options: ObserveOptions,
 ): PresenceDecision {
   if (running === null) return { state, quit: false };
   if (running) return { state: { ...state, seen: true, misses: 0 }, quit: false };

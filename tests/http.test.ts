@@ -40,11 +40,15 @@ describe("fetchWithRetry", () => {
     const sleeps: number[] = [];
     let calls = 0;
 
-    const result = await fetchWithRetry("https://example.test/", {}, {
-      fetchImpl: (async () => response(statuses[calls++])) as unknown as typeof fetch,
-      sleep: async (ms) => void sleeps.push(ms),
-      random: () => 0,
-    });
+    const result = await fetchWithRetry(
+      "https://example.test/",
+      {},
+      {
+        fetchImpl: (async () => response(statuses[calls++])) as unknown as typeof fetch,
+        sleep: async (ms) => void sleeps.push(ms),
+        random: () => 0,
+      },
+    );
 
     expect(result.status).toBe(200);
     expect(calls).toBe(3);
@@ -55,13 +59,17 @@ describe("fetchWithRetry", () => {
     const sleeps: number[] = [];
     let calls = 0;
 
-    await fetchWithRetry("https://example.test/", {}, {
-      fetchImpl: (async () => {
-        calls++;
-        return calls === 1 ? response(429, { "retry-after": "2" }) : response(200);
-      }) as unknown as typeof fetch,
-      sleep: async (ms) => void sleeps.push(ms),
-    });
+    await fetchWithRetry(
+      "https://example.test/",
+      {},
+      {
+        fetchImpl: (async () => {
+          calls++;
+          return calls === 1 ? response(429, { "retry-after": "2" }) : response(200);
+        }) as unknown as typeof fetch,
+        sleep: async (ms) => void sleeps.push(ms),
+      },
+    );
 
     expect(sleeps).toEqual([2000]);
   });
@@ -70,14 +78,18 @@ describe("fetchWithRetry", () => {
     const sleeps: number[] = [];
     let calls = 0;
 
-    await fetchWithRetry("https://example.test/", {}, {
-      maxRetryAfterMs: 5000,
-      fetchImpl: (async () => {
-        calls++;
-        return calls === 1 ? response(429, { "retry-after": "3600" }) : response(200);
-      }) as unknown as typeof fetch,
-      sleep: async (ms) => void sleeps.push(ms),
-    });
+    await fetchWithRetry(
+      "https://example.test/",
+      {},
+      {
+        maxRetryAfterMs: 5000,
+        fetchImpl: (async () => {
+          calls++;
+          return calls === 1 ? response(429, { "retry-after": "3600" }) : response(200);
+        }) as unknown as typeof fetch,
+        sleep: async (ms) => void sleeps.push(ms),
+      },
+    );
 
     expect(sleeps).toEqual([5000]);
   });
@@ -85,13 +97,17 @@ describe("fetchWithRetry", () => {
   test("retries network errors", async () => {
     let calls = 0;
 
-    const result = await fetchWithRetry("https://example.test/", {}, {
-      fetchImpl: (async () => {
-        if (++calls === 1) throw new Error("offline");
-        return response(200);
-      }) as unknown as typeof fetch,
-      sleep: async () => undefined,
-    });
+    const result = await fetchWithRetry(
+      "https://example.test/",
+      {},
+      {
+        fetchImpl: (async () => {
+          if (++calls === 1) throw new Error("offline");
+          return response(200);
+        }) as unknown as typeof fetch,
+        sleep: async () => undefined,
+      },
+    );
 
     expect(result.status).toBe(200);
     expect(calls).toBe(2);
@@ -100,13 +116,17 @@ describe("fetchWithRetry", () => {
   test("does not retry a POST: a second register would be a second registration", async () => {
     let calls = 0;
 
-    const result = await fetchWithRetry("https://example.test/", { method: "POST" }, {
-      fetchImpl: (async () => {
-        calls++;
-        return response(503, undefined);
-      }) as unknown as typeof fetch,
-      sleep: async () => undefined,
-    });
+    const result = await fetchWithRetry(
+      "https://example.test/",
+      { method: "POST" },
+      {
+        fetchImpl: (async () => {
+          calls++;
+          return response(503, undefined);
+        }) as unknown as typeof fetch,
+        sleep: async () => undefined,
+      },
+    );
 
     expect(result.status).toBe(503);
     expect(calls).toBe(1);
@@ -115,13 +135,17 @@ describe("fetchWithRetry", () => {
   test("does not retry a non-retryable status", async () => {
     let calls = 0;
 
-    const result = await fetchWithRetry("https://example.test/", {}, {
-      fetchImpl: (async () => {
-        calls++;
-        return response(404);
-      }) as unknown as typeof fetch,
-      sleep: async () => undefined,
-    });
+    const result = await fetchWithRetry(
+      "https://example.test/",
+      {},
+      {
+        fetchImpl: (async () => {
+          calls++;
+          return response(404);
+        }) as unknown as typeof fetch,
+        sleep: async () => undefined,
+      },
+    );
 
     expect(result.status).toBe(404);
     expect(calls).toBe(1);
@@ -130,14 +154,18 @@ describe("fetchWithRetry", () => {
   test("returns the last response after exhausting attempts", async () => {
     let calls = 0;
 
-    const result = await fetchWithRetry("https://example.test/", {}, {
-      attempts: 2,
-      fetchImpl: (async () => {
-        calls++;
-        return response(503);
-      }) as unknown as typeof fetch,
-      sleep: async () => undefined,
-    });
+    const result = await fetchWithRetry(
+      "https://example.test/",
+      {},
+      {
+        attempts: 2,
+        fetchImpl: (async () => {
+          calls++;
+          return response(503);
+        }) as unknown as typeof fetch,
+        sleep: async () => undefined,
+      },
+    );
 
     expect(result.status).toBe(503);
     expect(calls).toBe(2);

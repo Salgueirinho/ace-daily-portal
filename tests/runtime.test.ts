@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { clipboardCommands, cacheIdentity, parseCachedRaces } from "../src/server/api.ts";
+import { cacheIdentity, clipboardCommands, parseCachedRaces } from "../src/server/api.ts";
 
 const NOW = Date.parse("2026-11-23T19:00:00Z");
 
@@ -46,14 +46,10 @@ describe("parseCachedRaces", () => {
   test("drops unusable races and treats an all-invalid file as corrupt", () => {
     const mixed = parseCachedRaces(
       doc({
-        races: [
-          { id: "ok", series: "GT4", startTime: "2026-11-23T19:20:00.000Z" },
-          { id: 42 },
-          null,
-        ],
+        races: [{ id: "ok", series: "GT4", startTime: "2026-11-23T19:20:00.000Z" }, { id: 42 }, null],
       }),
       "anonymous",
-      NOW
+      NOW,
     );
     expect(mixed?.races.map((race) => race.id)).toEqual(["ok"]);
 

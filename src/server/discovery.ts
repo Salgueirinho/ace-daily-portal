@@ -66,7 +66,7 @@ export function steamLibraries(platform: NodeJS.Platform = process.platform, env
 export function aceSavedGamesCandidates(
   platform: NodeJS.Platform = process.platform,
   env: Env = process.env,
-  libraries: string[] = steamLibraries(platform, env)
+  libraries: string[] = steamLibraries(platform, env),
 ): string[] {
   if (env.ACE_SAVED_GAMES_DIR) return [env.ACE_SAVED_GAMES_DIR];
 
@@ -79,7 +79,18 @@ export function aceSavedGamesCandidates(
 
   for (const library of libraries) {
     candidates.push(
-      join(library, "steamapps", "compatdata", ACE_APP_ID, "pfx", "drive_c", "users", "steamuser", "Saved Games", "ACE")
+      join(
+        library,
+        "steamapps",
+        "compatdata",
+        ACE_APP_ID,
+        "pfx",
+        "drive_c",
+        "users",
+        "steamuser",
+        "Saved Games",
+        "ACE",
+      ),
     );
   }
 

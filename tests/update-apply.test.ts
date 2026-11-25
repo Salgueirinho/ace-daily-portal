@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ReleaseInfo } from "../src/server/update-check.ts";
 import {
   applyOnStartup,
   autoUpdateSupported,
@@ -12,11 +11,12 @@ import {
   parseChecksums,
   readStaged,
   sha256Hex,
-  stageFromRelease,
   stagedFile,
   stagedVersion,
+  stageFromRelease,
   updateDir,
 } from "../src/server/update-apply.ts";
+import type { ReleaseInfo } from "../src/server/update-check.ts";
 
 const dirs: string[] = [];
 
@@ -103,7 +103,7 @@ describe("stageFromRelease", () => {
     const dir = tempDir();
     const wrong = `${"c".repeat(64)}  DailyPortal.exe\n`;
     await expect(stageFromRelease(release(), { dir, fetchImpl: updaterFetch({ sums: wrong }) })).rejects.toThrow(
-      "checksum mismatch"
+      "checksum mismatch",
     );
     expect(readStaged(dir)).toBeNull();
     expect(existsSync(updateDir(dir))).toBe(false);
@@ -112,10 +112,16 @@ describe("stageFromRelease", () => {
   test("refuses a release without the exe or the checksum list", async () => {
     const dir = tempDir();
     await expect(
-      stageFromRelease(release({ assets: [{ name: "SHA256SUMS.txt", url: SUMS_URL, size: 80 }] }), { dir, fetchImpl: updaterFetch() })
+      stageFromRelease(release({ assets: [{ name: "SHA256SUMS.txt", url: SUMS_URL, size: 80 }] }), {
+        dir,
+        fetchImpl: updaterFetch(),
+      }),
     ).rejects.toThrow("no DailyPortal.exe");
     await expect(
-      stageFromRelease(release({ assets: [{ name: "DailyPortal.exe", url: EXE_URL, size: 8 }] }), { dir, fetchImpl: updaterFetch() })
+      stageFromRelease(release({ assets: [{ name: "DailyPortal.exe", url: EXE_URL, size: 8 }] }), {
+        dir,
+        fetchImpl: updaterFetch(),
+      }),
     ).rejects.toThrow("no SHA256SUMS.txt");
   });
 
@@ -133,17 +139,14 @@ describe("stageFromRelease", () => {
   test("caps the download size", async () => {
     const dir = tempDir();
     await expect(stageFromRelease(release(), { dir, fetchImpl: updaterFetch(), maxBytes: 4 })).rejects.toThrow(
-      "larger than 4 bytes"
+      "larger than 4 bytes",
     );
   });
 
   test("a state without its file is not an update", async () => {
     const dir = tempDir();
     mkdirSync(updateDir(dir), { recursive: true });
-    writeFileSync(
-      join(updateDir(dir), "update.json"),
-      JSON.stringify({ version: "9.9.9", sha256: HASH, stagedAt: 1 })
-    );
+    writeFileSync(join(updateDir(dir), "update.json"), JSON.stringify({ version: "9.9.9", sha256: HASH, stagedAt: 1 }));
     expect(readStaged(dir)).toBeNull();
 
     writeFileSync(stagedFile("9.9.9", dir), "fake");
@@ -175,7 +178,7 @@ describe("installing", () => {
     expect(script).toContain('move /y "%EXE%" "%BAK%"');
     expect(script).toContain('move /y "%NEW%" "%EXE%"');
     expect(script).toContain('start "" /min "%EXE%" --login');
-    expect(script).toContain('\r\n');
+    expect(script).toContain("\r\n");
   });
 
   test("a game-triggered quit installs without starting the companion again", () => {
@@ -208,7 +211,7 @@ describe("installing", () => {
 
     const ok = installOnQuit(
       { version: "9.9.9", sha256: HASH, file: staged, stagedAt: 1 },
-      { dir, exePath, platform: "win32", compiled: true, start: false, pid: 99, relaunch: false }
+      { dir, exePath, platform: "win32", compiled: true, start: false, pid: 99, relaunch: false },
     );
     expect(ok).toBe(true);
     const script = readFileSync(join(updateDir(dir), "install.cmd"), "utf-8");
@@ -223,8 +226,8 @@ describe("installing", () => {
     expect(
       installOnQuit(
         { version: "9.9.9", sha256: HASH, file: fake, stagedAt: 1 },
-        { dir, exePath: fake, platform: "linux", compiled: false, start: false }
-      )
+        { dir, exePath: fake, platform: "linux", compiled: false, start: false },
+      ),
     ).toBe(false);
   });
 
@@ -238,7 +241,7 @@ describe("installing", () => {
 
     const ok = applyOnStartup(
       { version: "9.9.9", sha256: HASH, file: staged, stagedAt: 1 },
-      { dir, exePath, platform: "win32", compiled: true, relaunch: false }
+      { dir, exePath, platform: "win32", compiled: true, relaunch: false },
     );
 
     expect(ok).toBe(true);
@@ -256,8 +259,8 @@ describe("installing", () => {
     expect(
       applyOnStartup(
         { version: "9.9.9", sha256: HASH, file: join(dir, "missing.exe"), stagedAt: 1 },
-        { dir, exePath, platform: "win32", compiled: true, relaunch: false }
-      )
+        { dir, exePath, platform: "win32", compiled: true, relaunch: false },
+      ),
     ).toBe(false);
     expect(readFileSync(exePath, "utf-8")).toBe("old");
   });

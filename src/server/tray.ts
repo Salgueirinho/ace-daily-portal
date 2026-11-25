@@ -13,7 +13,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { IS_COMPILED, dataDir } from "./paths.ts";
+import { dataDir, IS_COMPILED } from "./paths.ts";
 
 export type TrayAction = "open" | "update" | "quit" | "auto-update on" | "auto-update off";
 
@@ -24,7 +24,7 @@ export interface TrayHandle {
 export function trayEnabled(
   platform: NodeJS.Platform = process.platform,
   env: Record<string, string | undefined> = process.env,
-  compiled = IS_COMPILED
+  compiled = IS_COMPILED,
 ): boolean {
   if (platform !== "win32") return false;
   if (env.ACE_DAILY_PORTAL_TRAY === "off") return false;
@@ -64,7 +64,7 @@ export function trayScript(parentId?: number, autoUpdate = true): string {
       "$watch = New-Object System.Windows.Forms.Timer",
       "$watch.Interval = 5000",
       `$watch.add_Tick({ try { $null = [System.Diagnostics.Process]::GetProcessById(${parentId}) } catch { [System.Windows.Forms.Application]::ExitThread() } })`,
-      "$watch.Start()"
+      "$watch.Start()",
     );
   }
   lines.push(
@@ -75,7 +75,7 @@ export function trayScript(parentId?: number, autoUpdate = true): string {
     "[System.Windows.Forms.Application]::Run($context)",
     "$notify.Visible = $false",
     "$notify.Dispose()",
-    ""
+    "",
   );
   return lines.join("\n");
 }
@@ -110,7 +110,7 @@ export function startTray(options: StartTrayOptions): TrayHandle | null {
         "-File",
         scriptPath,
       ],
-      { stdin: "ignore", stdout: "pipe", stderr: "pipe" }
+      { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
     );
   } catch (err) {
     log(`tray icon unavailable: ${err instanceof Error ? err.message : err}`);

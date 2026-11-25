@@ -34,7 +34,8 @@ export function cmdQuote(value: string): string {
 function windowsEnv(context: LaunchContext): string {
   const parts: string[] = [];
   if (context.port) parts.push(`set "ACE_DAILY_PORTAL_PORT=${context.port}"`);
-  if (context.savedGamesDir) parts.push(`set "ACE_SAVED_GAMES_DIR=${context.savedGamesDir.replace(/%/g, "%%").replace(/"/g, "")}"`);
+  if (context.savedGamesDir)
+    parts.push(`set "ACE_SAVED_GAMES_DIR=${context.savedGamesDir.replace(/%/g, "%%").replace(/"/g, "")}"`);
   return parts.length ? parts.join(" && ") + " && " : "";
 }
 

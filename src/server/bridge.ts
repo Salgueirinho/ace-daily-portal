@@ -243,7 +243,8 @@ export function startBridge(options: BridgeOptions): Bridge | null {
   // Requests already in the outbox when we start are from before: mark them seen.
   try {
     storageMtime = statSync(storagePath).mtimeMs;
-    for (const req of parseOutbox(readStorageValue(readFileSync(storagePath), OUTBOX_KEY))) seen.set(req.id, Date.now());
+    for (const req of parseOutbox(readStorageValue(readFileSync(storagePath), OUTBOX_KEY)))
+      seen.set(req.id, Date.now());
   } catch {
     // no storage yet
   }

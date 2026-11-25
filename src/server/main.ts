@@ -14,15 +14,22 @@
 import { appendFileSync, existsSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { aceSavedGamesDir } from "./bridge.ts";
-import { detectGameBuild, findLoaderRelease, installApp, installLoader, loaderInstalled, otherPackages } from "./install.ts";
-import { IS_COMPILED, dataDir } from "./paths.ts";
 import { SELF } from "./config.ts";
+import { desktopNotify } from "./desktop-notify.ts";
+import {
+  detectGameBuild,
+  findLoaderRelease,
+  installApp,
+  installLoader,
+  loaderInstalled,
+  otherPackages,
+} from "./install.ts";
+import { dataDir, IS_COMPILED } from "./paths.ts";
+import { hasSettingsFile, loadSettings, type Settings, saveSettings, updateSettings } from "./settings.ts";
 import { enableStartup, startupStatus } from "./startup.ts";
 import { startTray } from "./tray.ts";
+import { applyOnStartup, autoUpdateSupported, cleanupOldExe, readStaged, stageFromRelease } from "./update-apply.ts";
 import { cachedRelease, checkForUpdate, compareVersions } from "./update-check.ts";
-import { autoUpdateSupported, applyOnStartup, cleanupOldExe, readStaged, stageFromRelease } from "./update-apply.ts";
-import { hasSettingsFile, loadSettings, saveSettings, updateSettings, type Settings } from "./settings.ts";
-import { desktopNotify } from "./desktop-notify.ts";
 
 const bold = (s: string) => `\x1b[1m${s}\x1b[0m`;
 const green = (s: string) => `\x1b[32m${s}\x1b[0m`;
@@ -103,8 +110,8 @@ function firstRunSettings(): Settings {
   console.log(
     dim(
       `    Settings: updates ${saved.autoUpdate ? "automatic" : "manual"}, ` +
-        `companion ${saved.quitWithGame ? "closes with the game" : "stays running"}`
-    )
+        `companion ${saved.quitWithGame ? "closes with the game" : "stays running"}`,
+    ),
   );
   return saved;
 }
@@ -139,14 +146,19 @@ async function setup(firstRun: boolean): Promise<Settings> {
       try {
         release = await findLoaderRelease(build);
       } catch (err) {
-        console.log(yellow("  ! ") + `Could not check GitHub for the ACE UI App Loader: ${err instanceof Error ? err.message : err}`);
+        console.log(
+          yellow("  ! ") +
+            `Could not check GitHub for the ACE UI App Loader: ${err instanceof Error ? err.message : err}`,
+        );
       }
       if (!release) {
         console.log(yellow("  ! ") + `No ACE UI App Loader release for game ${build} yet.`);
         console.log("    Check https://github.com/dreasgrech/ACEUIAppLoader/releases and install it by hand.");
       } else {
         console.log(yellow("  ! ") + "The in-game portal needs the ACE UI App Loader (a free community mod).");
-        console.log(`    ${release.asset} (${Math.round(release.size / 1024)} KB) from github.com/dreasgrech/ACEUIAppLoader`);
+        console.log(
+          `    ${release.asset} (${Math.round(release.size / 1024)} KB) from github.com/dreasgrech/ACEUIAppLoader`,
+        );
         if (ask("    Download and install it now?", true)) {
           await installLoader(release, ace);
           console.log(green("  ✓ ") + `ACE UI App Loader ${release.tag} installed for game ${build}`);
@@ -180,11 +192,19 @@ async function setup(firstRun: boolean): Promise<Settings> {
   // 5. Optional launch-at-login.
   if (process.argv.includes("--startup")) {
     const result = enableStartup();
-    console.log(result.ok ? green("  ✓ ") + "Starts when you log in" : red("  ✗ ") + `Could not add the startup entry: ${result.error}`);
+    console.log(
+      result.ok
+        ? green("  ✓ ") + "Starts when you log in"
+        : red("  ✗ ") + `Could not add the startup entry: ${result.error}`,
+    );
   } else if (!process.argv.includes("--no-startup")) {
     const startup = startupStatus();
     if (startup.supported && !startup.enabled) {
-      console.log(dim(`    Optional: start it with your PC -> ${IS_COMPILED ? "DailyPortal.exe --startup" : "bun run cli startup on"}`));
+      console.log(
+        dim(
+          `    Optional: start it with your PC -> ${IS_COMPILED ? "DailyPortal.exe --startup" : "bun run cli startup on"}`,
+        ),
+      );
     }
   }
 
@@ -228,7 +248,11 @@ async function checkNow(): Promise<void> {
     await stageUpdate(settings);
     return;
   }
-  desktopNotify("ACE Daily Portal update", `${update.latest} is available (you have ${update.current}). ${update.url}`, true);
+  desktopNotify(
+    "ACE Daily Portal update",
+    `${update.latest} is available (you have ${update.current}). ${update.url}`,
+    true,
+  );
 }
 
 if (QUIET) enableQuietLog();
@@ -266,27 +290,26 @@ console.log("");
 const { shutdown, openInBrowser } = await import("./index.ts");
 
 // The tray is Windows-only and best effort; the companion works without it.
-const tray =
-  process.argv.includes("--no-tray")
-    ? null
-    : startTray({
-        autoUpdate: settings.autoUpdate,
-        log: (message) => {
-          if (message.startsWith("tray icon unavailable")) console.log(yellow(`  ! ${message}`));
-        },
-        onAction: (action) => {
-          if (action === "open") {
-            openInBrowser(SELF);
-          } else if (action === "quit") {
-            shutdown();
-          } else if (action === "update") {
-            void checkNow();
-          } else if (action === "auto-update on" || action === "auto-update off") {
-            const autoUpdate = action === "auto-update on";
-            updateAutoUpdateSetting(autoUpdate);
-          }
-        },
-      });
+const tray = process.argv.includes("--no-tray")
+  ? null
+  : startTray({
+      autoUpdate: settings.autoUpdate,
+      log: (message) => {
+        if (message.startsWith("tray icon unavailable")) console.log(yellow(`  ! ${message}`));
+      },
+      onAction: (action) => {
+        if (action === "open") {
+          openInBrowser(SELF);
+        } else if (action === "quit") {
+          shutdown();
+        } else if (action === "update") {
+          void checkNow();
+        } else if (action === "auto-update on" || action === "auto-update off") {
+          const autoUpdate = action === "auto-update on";
+          updateAutoUpdateSetting(autoUpdate);
+        }
+      },
+    });
 if (tray) {
   console.log(dim("  Tray:     right-click the icon to open the portal, check or auto-install updates, or quit."));
 }
@@ -296,7 +319,7 @@ function updateAutoUpdateSetting(autoUpdate: boolean): void {
   desktopNotify(
     "ACE Daily Portal",
     saved.autoUpdate ? "Updates install automatically when the companion closes." : "Automatic updates are off.",
-    false
+    false,
   );
   if (saved.autoUpdate) void stageUpdate(saved);
 }

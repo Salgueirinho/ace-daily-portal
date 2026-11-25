@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  gameProbe,
-  observePresence,
-  startPresence,
-  type PresenceState,
-} from "../src/server/presence.ts";
+import { gameProbe, observePresence, type PresenceState, startPresence } from "../src/server/presence.ts";
 
 const fresh = (startedAt = 0): PresenceState => ({ startedAt, seen: false, misses: 0 });
 const options = { graceMs: 1000, missesBeforeQuit: 2 };
@@ -107,9 +102,7 @@ describe("startPresence", () => {
 
   test("returns null without a probe instead of guessing", () => {
     const logs: string[] = [];
-    expect(
-      startPresence({ probe: null, onQuit: () => undefined, log: (m) => logs.push(m) })
-    ).toBeNull();
+    expect(startPresence({ probe: null, onQuit: () => undefined, log: (m) => logs.push(m) })).toBeNull();
     expect(logs[0]).toContain("cannot tell");
   });
 });

@@ -43,6 +43,22 @@ const flush = async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
 };
 
+/** A race for the behavioural tests, with the fields the UI reads. */
+function makeRace(overrides: Record<string, unknown> = {}) {
+  return { ...race, ...overrides };
+}
+
+function mountPortal(win: Window, options: { transport?: any; env?: string } = {}) {
+  const DP = (win as unknown as { DailyPortal: any }).DailyPortal;
+  const root = win.document.createElement("div");
+  win.document.body.appendChild(root);
+  const portal = DP.mount(root, {
+    transport: options.transport ?? DP.httpTransport("http://portal.test"),
+    env: options.env ?? "browser",
+  });
+  return { root, portal };
+}
+
 function makeWindow() {
   return new Window({ url: "http://127.0.0.1:41920/" });
 }
@@ -50,12 +66,17 @@ function makeWindow() {
 interface FetchCall {
   url: string;
   method: string;
+  body?: unknown;
 }
 
 function evaluatePortal(win: Window, routes: Record<string, unknown>, calls: FetchCall[] = []) {
-  const fetchStub = (url: string, init?: { method?: string }) => {
+  const fetchStub = (url: string, init?: { method?: string; body?: string }) => {
     const path = String(url).replace("http://portal.test", "");
-    calls.push({ url: path, method: (init && init.method) || "GET" });
+    calls.push({
+      url: path,
+      method: (init && init.method) || "GET",
+      body: init && init.body ? JSON.parse(init.body) : undefined,
+    });
     const body = routes[path] ?? { success: false, error: "not found" };
     return Promise.resolve({ json: () => Promise.resolve(body) });
   };
@@ -68,7 +89,7 @@ function evaluatePortal(win: Window, routes: Record<string, unknown>, calls: Fet
     "clearTimeout",
     "setInterval",
     "clearInterval",
-    PORTAL_JS
+    PORTAL_JS,
   );
   fn(win, win.document, win.localStorage, fetchStub, setTimeout, clearTimeout, setInterval, clearInterval);
   return win;
@@ -86,7 +107,7 @@ describe("portal.js in a DOM", () => {
         "/api/update": { success: true, data: null },
         "/api/diagnostics/copy": { success: true, data: { copied: true, file: "/tmp/diagnostics.txt" } },
       },
-      calls
+      calls,
     );
 
     const root = win.document.createElement("div");
@@ -117,7 +138,8 @@ describe("portal.js in a DOM", () => {
       "/api/daily-races": {
         success: false,
         stale: true,
-        error: "acevo.gg's daily races page no longer looks the way the portal expects (event links but no event cards).",
+        error:
+          "acevo.gg's daily races page no longer looks the way the portal expects (event links but no event cards).",
       },
       "/auth/status": { success: true, data: { authenticated: false } },
       "/api/update": { success: true, data: null },
@@ -186,7 +208,7 @@ function evaluateAdapter(win: Window, bridge: unknown, settingsValues: Record<st
   (win as any).DailyPortal = {
     mount: (root: any, options: any) => {
       mountOptions = options;
-      root.innerHTML = "<div class=\"fake-portal\"></div>";
+      root.innerHTML = '<div class="fake-portal"></div>';
       return {
         visible: (on: boolean) => {
           visible = on;
@@ -218,7 +240,15 @@ function evaluateAdapter(win: Window, bridge: unknown, settingsValues: Record<st
     }
   }
 
-  const fn = new Function("window", "document", "localStorage", "XMLHttpRequest", "ACEUIAppLoader", "DailyPortal", ADAPTER_JS);
+  const fn = new Function(
+    "window",
+    "document",
+    "localStorage",
+    "XMLHttpRequest",
+    "ACEUIAppLoader",
+    "DailyPortal",
+    ADAPTER_JS,
+  );
   fn(win, win.document, win.localStorage, FakeXHR, (win as any).ACEUIAppLoader, (win as any).DailyPortal);
 
   return {
@@ -231,6 +261,439 @@ function evaluateAdapter(win: Window, bridge: unknown, settingsValues: Record<st
     destroyed: () => destroyed,
   };
 }
+
+describe("portal.js flows", () => {
+  const click = (root: any, selector: string) => {
+    const el = root.querySelector(selector) as unknown as HTMLElement | null;
+    expect(el).not.toBeNull();
+    el!.click();
+    return el!;
+  };
+
+  test("filters narrow the list by phase and car class, and survive a reload", async () => {
+    const win = makeWindow();
+    const gt4 = makeRace({ id: "r-gt4", series: "GT4 Super Sprint", carClass: "GT4" });
+    const gt3 = makeRace({
+      id: "r-gt3",
+      series: "GT3 Sprint",
+      carClass: "GT3",
+      startTime: new Date(Date.now() + 3 * 3_600_000).toISOString(),
+    });
+    const later = makeRace({
+      id: "r-later",
+      series: "GT4 Night Race",
+      carClass: "GT4",
+      status: "scheduled",
+      registrationOpens: new Date(Date.now() + 4 * 3_600_000).toISOString(),
+      startTime: new Date(Date.now() + 5 * 3_600_000).toISOString(),
+    });
+    evaluatePortal(win, {
+      "/api/daily-races": { success: true, data: [gt4, gt3, later], at: Date.now() },
+      "/auth/status": { success: true, data: { authenticated: false } },
+      "/api/update": { success: true, data: null },
+    });
+    const { root } = mountPortal(win);
+    await flush();
+
+    const list = () => root.querySelector(".dp-list") as unknown as HTMLElement;
+    expect(list().innerHTML).toContain("GT4 Super Sprint");
+    expect(list().innerHTML).toContain("GT3 Sprint");
+    expect(list().innerHTML).toContain("GT4 Night Race");
+
+    // Counts come from the clock, not the server's status: two races are open right now.
+    const filters = root.querySelector(".dp-filters") as unknown as HTMLElement;
+    expect(filters.innerHTML).toContain('ALL<span class="dp-seg-count">3</span>');
+    expect(filters.innerHTML).toContain('OPEN<span class="dp-seg-count">2</span>');
+
+    click(root, '[data-action="filter"][data-value="open"]');
+    expect(list().innerHTML).toContain("GT4 Super Sprint");
+    expect(list().innerHTML).not.toContain("GT4 Night Race");
+    expect(JSON.parse(win.localStorage.getItem("dailyportal.prefs")!).filter).toBe("open");
+
+    click(root, '[data-action="class"][data-value="GT3"]');
+    expect(list().innerHTML).toContain("GT3 Sprint");
+    expect(list().innerHTML).not.toContain("GT4 Super Sprint");
+    expect(JSON.parse(win.localStorage.getItem("dailyportal.prefs")!).classFilter).toBe("GT3");
+
+    // Nothing is booked: the empty state explains it and offers a way back.
+    click(root, '[data-action="filter"][data-value="mine"]');
+    expect(list().innerHTML).toContain("NOTHING BOOKED YET");
+    click(root, '[data-action="clear-filters"]');
+    expect(list().innerHTML).toContain("GT4 Night Race");
+    expect(JSON.parse(win.localStorage.getItem("dailyportal.prefs")!).classFilter).toBe("");
+  });
+
+  test("selecting a race fills the detail panel and the selection highlight", async () => {
+    const win = makeWindow();
+    evaluatePortal(win, {
+      "/api/daily-races": { success: true, data: [makeRace({ series: "GT4 Super Sprint" })], at: Date.now() },
+      "/auth/status": { success: true, data: { authenticated: false } },
+      "/api/update": { success: true, data: null },
+    });
+    const { root } = mountPortal(win);
+    await flush();
+
+    click(root, '.dp-row[data-action="select"]');
+    const row = root.querySelector('.dp-row[data-action="select"]') as unknown as HTMLElement;
+    const side = root.querySelector(".dp-side") as unknown as HTMLElement;
+
+    expect(row.className).toContain("is-selected");
+    expect(side.querySelector(".dp-detail-title")!.textContent).toBe("GT4 Super Sprint");
+    expect(side.innerHTML).toContain("STARTS IN");
+    expect(side.innerHTML).toContain("8");
+  });
+
+  test("register asks for a car and only posts after confirmation", async () => {
+    const win = makeWindow();
+    const calls: FetchCall[] = [];
+    const registerPath = `/api/daily-races/${race.id}/register`;
+    evaluatePortal(
+      win,
+      {
+        "/api/daily-races": { success: true, data: [makeRace()], at: Date.now() },
+        "/auth/status": { success: true, data: { authenticated: true, username: "speedy" } },
+        "/api/update": { success: true, data: null },
+        [`/api/daily-races/${race.id}/register-form`]: {
+          success: true,
+          data: {
+            cars: [
+              { id: "car-1", name: "Porsche 718 Cayman GT4" },
+              { id: "car-2", name: "BMW M4 GT4" },
+            ],
+            selectedCarId: "car-1",
+          },
+        },
+        [registerPath]: { success: true, data: { registered: true } },
+      },
+      calls,
+    );
+    const { root } = mountPortal(win);
+    await flush();
+
+    click(root, '.dp-row [data-action="register"]');
+    await flush();
+
+    const modal = root.querySelector(".dp-modal") as unknown as HTMLElement;
+    expect(modal.className).toContain("is-open");
+    expect(modal.innerHTML).toContain("CHOOSE YOUR CAR");
+    expect(modal.innerHTML).toContain("BMW M4 GT4");
+    // Opening the form is a read. Registering is never a side effect of that read.
+    expect(calls.some((call) => call.url === registerPath && call.method === "POST")).toBe(false);
+
+    click(root, '[data-action="pick-car"][data-id="car-2"]');
+    expect(
+      (root.querySelector('[data-action="pick-car"][data-id="car-2"]') as unknown as HTMLElement).className,
+    ).toContain("is-selected");
+    click(root, '[data-action="confirm-register"]');
+    await flush();
+
+    const posted = calls.find((call) => call.url === registerPath && call.method === "POST");
+    expect(posted).toBeDefined();
+    expect(posted!.body).toEqual({ carId: "car-2" });
+    expect(modal.className).not.toContain("is-open");
+    expect((root.querySelector(".dp-toasts") as unknown as HTMLElement).innerHTML).toContain("on the grid");
+  });
+
+  test("a failed registration is reported and leaves the race actionable", async () => {
+    const win = makeWindow();
+    const registerPath = `/api/daily-races/${race.id}/register`;
+    evaluatePortal(win, {
+      "/api/daily-races": { success: true, data: [makeRace()], at: Date.now() },
+      "/auth/status": { success: true, data: { authenticated: true, username: "speedy" } },
+      "/api/update": { success: true, data: null },
+      [`/api/daily-races/${race.id}/register-form`]: {
+        success: true,
+        data: { cars: [{ id: "car-1", name: "Porsche 718 Cayman GT4" }], selectedCarId: "car-1" },
+      },
+      [registerPath]: { success: false, error: "Registration closed" },
+    });
+    const { root } = mountPortal(win);
+    await flush();
+
+    click(root, '.dp-row [data-action="register"]');
+    await flush();
+    click(root, '[data-action="confirm-register"]');
+    await flush();
+
+    expect((root.querySelector(".dp-toasts") as unknown as HTMLElement).innerHTML).toContain("Registration closed");
+    // The busy flag is cleared, so the row offers REGISTER again instead of WORKING.
+    expect(root.querySelector('.dp-row [data-action="register"]')).not.toBeNull();
+    expect((root.querySelector(".dp-list") as unknown as HTMLElement).innerHTML).not.toContain("WORKING");
+  });
+
+  test("registering while signed out opens sign-in instead of the car list", async () => {
+    const win = makeWindow();
+    const calls: FetchCall[] = [];
+    evaluatePortal(
+      win,
+      {
+        "/api/daily-races": { success: true, data: [makeRace()], at: Date.now() },
+        "/auth/status": { success: true, data: { authenticated: false } },
+        "/api/update": { success: true, data: null },
+      },
+      calls,
+    );
+    const { root } = mountPortal(win);
+    await flush();
+
+    click(root, '.dp-row [data-action="register"]');
+    await flush();
+
+    const modal = root.querySelector(".dp-modal") as unknown as HTMLElement;
+    expect(modal.className).toContain("dp-modal--login");
+    expect(modal.innerHTML).toContain("SIGN IN WITH STEAM");
+    expect(calls.some((call) => call.url.endsWith("/register-form"))).toBe(false);
+  });
+
+  test("withdraw asks first, then posts and confirms", async () => {
+    const win = makeWindow();
+    const calls: FetchCall[] = [];
+    const withdrawPath = `/api/daily-races/${race.id}/withdraw`;
+    evaluatePortal(
+      win,
+      {
+        "/api/daily-races": { success: true, data: [makeRace({ status: "registered" })], at: Date.now() },
+        "/auth/status": { success: true, data: { authenticated: true, username: "speedy" } },
+        "/api/update": { success: true, data: null },
+        [withdrawPath]: { success: true, data: { registered: false } },
+      },
+      calls,
+    );
+    const { root } = mountPortal(win);
+    await flush();
+
+    expect((root.querySelector(".dp-hero") as unknown as HTMLElement).innerHTML).toContain("YOU'RE ON THE GRID");
+    click(root, '.dp-row [data-action="withdraw"]');
+    const modal = root.querySelector(".dp-modal") as unknown as HTMLElement;
+    expect(modal.className).toContain("dp-modal--withdraw");
+    expect(modal.innerHTML).toContain("WITHDRAW?");
+    expect(calls.some((call) => call.url === withdrawPath)).toBe(false);
+
+    click(root, '[data-action="confirm-withdraw"]');
+    await flush();
+
+    expect(calls.some((call) => call.url === withdrawPath && call.method === "POST")).toBe(true);
+    expect((root.querySelector(".dp-toasts") as unknown as HTMLElement).innerHTML).toContain("Withdrew from");
+  });
+
+  test("results: history, classification, standings and the next page", async () => {
+    const win = makeWindow();
+    const calls: FetchCall[] = [];
+    const first = {
+      id: "27217:301166:42",
+      position: 1,
+      positionText: "1st",
+      date: "2026-11-20T12:00:00.000Z",
+      round: "Week 52 · Race 15",
+      series: "GT4 Super Sprint",
+      eventId: "27217",
+      raceId: "301166",
+      classId: "42",
+      resultsPath: "/events/27217/results?filter_class_id=42",
+    };
+    const second = { ...first, id: "27218:301200:43", position: 2, positionText: "2nd", series: "GT3 Sprint" };
+    const classificationPath = "/api/results/race?event=27217&race=301166&class=42";
+    const standingsPath = "/api/results/standings?event=27217&class=42";
+    evaluatePortal(
+      win,
+      {
+        "/api/daily-races": { success: true, data: [], at: Date.now() },
+        "/auth/status": { success: true, data: { authenticated: true, username: "speedy" } },
+        "/api/update": { success: true, data: null },
+        "/api/results?page=1": { success: true, data: { results: [first], page: 1, nextPage: 2 } },
+        "/api/results?page=2": { success: true, data: { results: [second], page: 2, nextPage: null } },
+        [classificationPath]: {
+          success: true,
+          data: {
+            eventId: "27217",
+            raceId: "301166",
+            classId: "42",
+            series: "GT4 Super Sprint",
+            track: "Imola",
+            carClass: "GT4",
+            rows: [
+              {
+                position: 1,
+                positionText: "1st",
+                driver: "Speedy",
+                vehicle: "Porsche 718 Cayman GT4",
+                laps: 14,
+                bestLap: "1:44.210",
+                raceTime: "24:31.002",
+                points: 25,
+              },
+              {
+                position: 2,
+                positionText: "2nd",
+                driver: "Rival",
+                vehicle: "BMW M4 GT4",
+                laps: 14,
+                bestLap: "1:44.900",
+                raceTime: "24:33.100",
+                points: 18,
+              },
+            ],
+          },
+        },
+        [standingsPath]: {
+          success: true,
+          data: {
+            eventId: "27217",
+            classId: "42",
+            series: "GT4 Super Sprint",
+            rounds: ["R1", "R2"],
+            rows: [
+              { position: 1, driver: "Speedy", rounds: [], points: 120 },
+              { position: 2, driver: "Rival", rounds: [], points: 98 },
+            ],
+            page: 1,
+            nextPage: null,
+          },
+        },
+      },
+      calls,
+    );
+    const { root } = mountPortal(win);
+    await flush();
+
+    click(root, '[data-action="view"][data-value="results"]');
+    await flush();
+
+    expect(calls.some((call) => call.url === "/api/results?page=1")).toBe(true);
+    const list = root.querySelector(".dp-list") as unknown as HTMLElement;
+    expect(list.innerHTML).toContain("GT4 Super Sprint");
+    expect(list.innerHTML).toContain("NOVEMBER 2026");
+    expect((root.querySelector(".dp-hero") as unknown as HTMLElement).innerHTML).toContain("MY RESULTS");
+
+    click(root, `[data-action="result"][data-id="${first.id}"]`);
+    await flush();
+
+    expect(calls.some((call) => call.url === classificationPath)).toBe(true);
+    const side = root.querySelector(".dp-side") as unknown as HTMLElement;
+    expect(side.innerHTML).toContain("CLASSIFICATION");
+    expect(side.innerHTML).toContain("Speedy");
+    expect(side.innerHTML).toContain("1:44.210");
+    expect(side.querySelector(".dp-class-row.is-you")!.textContent).toContain("Speedy");
+
+    click(root, '[data-action="result-standings"]');
+    await flush();
+
+    expect(calls.some((call) => call.url === standingsPath)).toBe(true);
+    expect(side.innerHTML).toContain("SERIES STANDINGS");
+    expect(side.innerHTML).toContain("120");
+    expect(side.querySelector(".dp-class-row.is-you")!.textContent).toContain("Speedy");
+
+    click(root, '[data-action="results-more"]');
+    await flush();
+
+    expect(calls.some((call) => call.url === "/api/results?page=2")).toBe(true);
+    expect(list.innerHTML).toContain("GT3 Sprint");
+    expect(list.innerHTML).not.toContain("LOAD MORE RESULTS");
+  });
+
+  test("results: signed out asks for sign-in and never fetches history", async () => {
+    const win = makeWindow();
+    const calls: FetchCall[] = [];
+    evaluatePortal(
+      win,
+      {
+        "/api/daily-races": { success: true, data: [], at: Date.now() },
+        "/auth/status": { success: true, data: { authenticated: false } },
+        "/api/update": { success: true, data: null },
+      },
+      calls,
+    );
+    const { root } = mountPortal(win);
+    await flush();
+
+    click(root, '[data-action="view"][data-value="results"]');
+    await flush();
+
+    expect((root.querySelector(".dp-list") as unknown as HTMLElement).innerHTML).toContain(
+      "SIGN IN TO SEE YOUR RESULTS",
+    );
+    expect(calls.some((call) => call.url.startsWith("/api/results"))).toBe(false);
+  });
+
+  test("results: a failed classification offers a retry", async () => {
+    const win = makeWindow();
+    const calls: FetchCall[] = [];
+    const result = {
+      id: "27217:301166:42",
+      position: 1,
+      positionText: "1st",
+      date: "2026-11-20T12:00:00.000Z",
+      round: "Week 52 · Race 15",
+      series: "GT4 Super Sprint",
+      eventId: "27217",
+      raceId: "301166",
+      classId: "42",
+    };
+    const classificationPath = "/api/results/race?event=27217&race=301166&class=42";
+    evaluatePortal(
+      win,
+      {
+        "/api/daily-races": { success: true, data: [], at: Date.now() },
+        "/auth/status": { success: true, data: { authenticated: true, username: "speedy" } },
+        "/api/update": { success: true, data: null },
+        "/api/results?page=1": { success: true, data: { results: [result], page: 1, nextPage: null } },
+        [classificationPath]: { success: false, error: "acevo.gg did not answer" },
+      },
+      calls,
+    );
+    const { root } = mountPortal(win);
+    await flush();
+
+    click(root, '[data-action="view"][data-value="results"]');
+    await flush();
+    click(root, `[data-action="result"][data-id="${result.id}"]`);
+    await flush();
+
+    const side = root.querySelector(".dp-side") as unknown as HTMLElement;
+    expect(side.innerHTML).toContain("acevo.gg did not answer");
+    click(root, `[data-action="result-retry"][data-id="${result.id}"]`);
+    await flush();
+
+    expect(calls.filter((call) => call.url === classificationPath).length).toBe(2);
+  });
+
+  test("offline shows the companion hint and reconnecting replaces it with data", async () => {
+    const win = makeWindow();
+    let online = false;
+    let status: ((state: string) => void) | null = null;
+    const transport = {
+      name: "http",
+      request: () =>
+        online
+          ? Promise.resolve({ success: true, data: [makeRace()], at: Date.now() })
+          : Promise.reject(new Error("Companion server is offline")),
+      onStatus: (fn: (state: string) => void) => {
+        status = fn;
+        return () => {};
+      },
+    };
+    evaluatePortal(win, {});
+    const { root } = mountPortal(win, { transport });
+
+    status!("offline");
+    await flush();
+
+    const banner = root.querySelector(".dp-banner") as unknown as HTMLElement;
+    expect(banner.innerHTML).toContain("CAN'T REACH THE COMPANION");
+    expect(banner.innerHTML).toContain("Start <b>ACE Daily Portal</b>");
+    expect((root.querySelector("[data-ref=connText]") as unknown as HTMLElement).textContent).toBe("SERVER OFFLINE");
+
+    online = true;
+    status!("online");
+    await flush();
+
+    expect((root.querySelector(".dp-banner") as unknown as HTMLElement).innerHTML).not.toContain(
+      "CAN'T REACH THE COMPANION",
+    );
+    expect((root.querySelector(".dp-list") as unknown as HTMLElement).innerHTML).toContain("GT4 Super Sprint");
+    expect((root.querySelector("[data-ref=connText]") as unknown as HTMLElement).textContent).toBe("ONLINE");
+  });
+});
 
 describe("dailyportal.js with the loader API", () => {
   test("mounts the launcher, reads the bridge snapshot and toggles on the key", async () => {

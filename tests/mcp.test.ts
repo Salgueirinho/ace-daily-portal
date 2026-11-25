@@ -10,8 +10,7 @@ describe("MCP sessions", () => {
     const http = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: handleMcpRequest });
     const url = new URL(`http://127.0.0.1:${http.port}/mcp`);
 
-    const makeClient = () =>
-      new Client({ name: "mcp-test", version: "0.0.0" }, { capabilities: {} });
+    const makeClient = () => new Client({ name: "mcp-test", version: "0.0.0" }, { capabilities: {} });
 
     const first = makeClient();
     const second = makeClient();

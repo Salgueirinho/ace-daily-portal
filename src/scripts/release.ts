@@ -59,7 +59,10 @@ export function changelogSection(text: string, version: string): string | null {
     if (capturing) body.push(line);
   }
   if (!capturing) return null;
-  const section = body.join("\n").trim().replace(/\n{3,}/g, "\n\n");
+  const section = body
+    .join("\n")
+    .trim()
+    .replace(/\n{3,}/g, "\n\n");
   return section || null;
 }
 

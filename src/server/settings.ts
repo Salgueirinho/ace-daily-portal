@@ -97,7 +97,7 @@ export function updateSettings(patch: SettingsPatch, dir?: string): Settings {
       autoUpdate: patch.autoUpdate ?? stored.autoUpdate,
       quitWithGame: patch.quitWithGame ?? stored.quitWithGame,
     },
-    dir
+    dir,
   );
 }
 

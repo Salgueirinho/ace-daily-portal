@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import pkg from "../package.json";
-import manifest from "../src/ui/ingame/app.json";
-import { APP_FILES } from "../src/server/assets.ts";
 import { SOURCES } from "../src/scripts/build-app-loader.ts";
+import { APP_FILES } from "../src/server/assets.ts";
+import manifest from "../src/ui/ingame/app.json";
 
 // The in-game app is registered in three places: app.json, assets.ts and the build
 // script's SOURCES map. Missing one makes the installed copy or the exe silently

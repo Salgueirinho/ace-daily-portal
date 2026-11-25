@@ -23,7 +23,7 @@ describe("redactDiagnostics", () => {
   test("removes join strings, server addresses and passwords", () => {
     const raw = [
       "[DailyPortal] joining 31.44.44.14:9623|901757",
-      'server = join:example.host:9623|PASSWORDSECRET',
+      "server = join:example.host:9623|PASSWORDSECRET",
       'password: "HUNTER2"',
       '{"server":{"password":"LOBBYSECRET"}}',
     ].join("\n");

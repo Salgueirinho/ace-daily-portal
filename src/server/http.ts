@@ -48,7 +48,7 @@ export function backoffMs(attempt: number, baseDelayMs = 500, maxDelayMs = 8000,
 export async function fetchWithRetry(
   input: string | URL | Request,
   init: RequestInit = {},
-  options: FetchRetryOptions = {}
+  options: FetchRetryOptions = {},
 ): Promise<Response> {
   const attempts = Math.max(1, options.attempts ?? 3);
   const baseDelayMs = options.baseDelayMs ?? 500;
@@ -68,9 +68,7 @@ export async function fetchWithRetry(
     try {
       const timeout = AbortSignal.timeout(timeoutMs);
       const signal =
-        init.signal && typeof AbortSignal.any === "function"
-          ? AbortSignal.any([init.signal, timeout])
-          : timeout;
+        init.signal && typeof AbortSignal.any === "function" ? AbortSignal.any([init.signal, timeout]) : timeout;
 
       const response = await fetchImpl(input, { ...init, signal });
       if (!retryable || !isRetryableStatus(response.status) || attempt === attempts - 1) return response;

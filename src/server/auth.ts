@@ -1,7 +1,7 @@
-import { chmodSync, readFileSync, renameSync, writeFileSync, existsSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AuthSession } from "./types.ts";
 import { dataDir } from "./paths.ts";
+import type { AuthSession } from "./types.ts";
 
 const SESSION_PATH = join(dataDir(), "session.json");
 

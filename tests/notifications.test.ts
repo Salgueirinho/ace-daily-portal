@@ -2,9 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NotificationCenter, loadSeen, notificationsEnabled, saveSeen } from "../src/server/notifications.ts";
-import type { NotificationCenterOptions } from "../src/server/notifications.ts";
 import { notificationCommand } from "../src/server/desktop-notify.ts";
+import type { NotificationCenterOptions } from "../src/server/notifications.ts";
+import { loadSeen, NotificationCenter, notificationsEnabled, saveSeen } from "../src/server/notifications.ts";
 import type { DailyRace } from "../src/server/types.ts";
 
 const NOW = Date.parse("2026-11-23T12:00:00Z");
@@ -114,7 +114,10 @@ describe("NotificationCenter", () => {
     instance.update([second, first]);
 
     const opened = { registrationOpens: new Date(NOW - 60_000).toISOString(), status: "open" as const };
-    instance.update([{ ...second, ...opened }, { ...first, ...opened }]);
+    instance.update([
+      { ...second, ...opened },
+      { ...first, ...opened },
+    ]);
 
     expect(events).toEqual(["registration-open"]);
     expect(instance.recentEvents().map((event) => event.raceId)).toEqual(["first"]);

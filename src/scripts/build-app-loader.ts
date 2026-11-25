@@ -13,7 +13,7 @@
  * The loader finds apps through the game's video-preset list, so the marker has to be a
  * 0-byte `.settingspreset` in `Video` (a non-empty one breaks the whole preset list).
  */
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { aceSavedGamesDir } from "../server/discovery.ts";
 

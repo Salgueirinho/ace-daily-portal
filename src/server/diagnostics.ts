@@ -11,12 +11,22 @@
  * addresses or passwords. Logs can contain all of those, so redactDiagnostics() runs over
  * the final text as a last line of defence.
  */
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
+import { runDoctor } from "../scripts/doctor.ts";
 import { aceSavedGamesDir } from "./discovery.ts";
 import { dataDir, IS_COMPILED } from "./paths.ts";
 import { currentVersion } from "./update-check.ts";
-import { runDoctor } from "../scripts/doctor.ts";
 
 export const ISSUES_URL = "https://github.com/Salgueirinho/ace-daily-portal/issues";
 
@@ -39,7 +49,7 @@ export function redactDiagnostics(input: string, env: Record<string, string | un
   // Session, CSRF and bearer values (`key=value`, `key: value`, JSON).
   text = text.replace(
     /\b(_dino_session|remember_user_token|authenticity_token|csrf[-_]?token|access_token|refresh_token|x-csrf-token)\b(\s*["']?\s*[:=]\s*)(["'][^"'\r\n]*["']|[^\s;&,"'}\]]+)/gi,
-    "$1$2<redacted>"
+    "$1$2<redacted>",
   );
   text = text.replace(/\b(bearer)\s+[A-Za-z0-9._~+/=-]+/gi, "$1 <redacted>");
 
@@ -52,7 +62,7 @@ export function redactDiagnostics(input: string, env: Record<string, string | un
   // Passwords in prose, JSON or query strings.
   text = text.replace(
     /\b(password|passwd|pwd)\b(\s*["']?\s*[:=]\s*)(["'][^"'\r\n]*["']|[^\s,;&"'}\]]+)/gi,
-    "$1$2<redacted>"
+    "$1$2<redacted>",
   );
 
   // E-mail addresses (account names) and user names in paths.

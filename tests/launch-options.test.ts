@@ -25,9 +25,7 @@ describe("Windows launch option", () => {
     const line = windowsLaunchOption({
       command: ["C:\\Users\\me\\Downloads\\DailyPortal.exe", "--steam"],
     });
-    expect(line).toBe(
-      'cmd /c start "" /min "C:\\Users\\me\\Downloads\\DailyPortal.exe" "--steam" && %command%'
-    );
+    expect(line).toBe('cmd /c start "" /min "C:\\Users\\me\\Downloads\\DailyPortal.exe" "--steam" && %command%');
   });
 
   test("carries a non-default port and save folder", () => {
@@ -51,7 +49,7 @@ describe("Linux wrapper", () => {
     const script = linuxWrapper(context);
     expect(script.startsWith("#!/bin/sh\n")).toBe(true);
     expect(script).toContain(
-      "ACE_SAVED_GAMES_DIR='/home/me/Saved Games/ACE' nohup '/usr/bin/bun' '/home/me/ace/src/server/main.ts' '--steam' >/dev/null 2>&1 &"
+      "ACE_SAVED_GAMES_DIR='/home/me/Saved Games/ACE' nohup '/usr/bin/bun' '/home/me/ace/src/server/main.ts' '--steam' >/dev/null 2>&1 &",
     );
     expect(script).toContain('exec "$@"');
   });

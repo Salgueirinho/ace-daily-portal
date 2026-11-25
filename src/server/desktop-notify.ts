@@ -31,29 +31,13 @@ function appleScript(value: string): string {
 }
 
 /** The command to run, or null on an unsupported platform. Exported for tests. */
-export function notificationCommand(
-  platform: NodeJS.Platform,
-  title: string,
-  body: string
-): string[] | null {
+export function notificationCommand(platform: NodeJS.Platform, title: string, body: string): string[] | null {
   if (platform === "win32") {
     const encoded = Buffer.from(windowsToastScript(title, body), "utf16le").toString("base64");
-    return [
-      "powershell.exe",
-      "-NoProfile",
-      "-NonInteractive",
-      "-WindowStyle",
-      "Hidden",
-      "-EncodedCommand",
-      encoded,
-    ];
+    return ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded];
   }
   if (platform === "darwin") {
-    return [
-      "osascript",
-      "-e",
-      `display notification "${appleScript(body)}" with title "${appleScript(title)}"`,
-    ];
+    return ["osascript", "-e", `display notification "${appleScript(body)}" with title "${appleScript(title)}"`];
   }
   if (platform === "linux") {
     return ["notify-send", "-a", "ACE Daily Portal", title, body];

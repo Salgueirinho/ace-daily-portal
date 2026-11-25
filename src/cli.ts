@@ -1,34 +1,40 @@
-import { existsSync, chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadSession } from "./server/auth.ts";
-import { getAuthStatus, setCookies, clearSession, initiateLogin, parseCookieInput } from "./server/auth.ts";
+import { buildAppLoaderPackage } from "./scripts/build-app-loader.ts";
+import { checkSession, discoverRaceEndpoints } from "./server/acevo.ts";
 import {
-  listDailyRaces,
   getDailyRace,
-  registerForRace,
-  withdrawFromRace,
-  listMyResults,
   getRaceClassification,
   getSeriesStandings,
+  listDailyRaces,
+  listMyResults,
+  registerForRace,
+  withdrawFromRace,
 } from "./server/api.ts";
-import { discoverRaceEndpoints, checkSession } from "./server/acevo.ts";
-import { aceSavedGamesDir, discoverAll } from "./server/discovery.ts";
-import { appDir, appMarkerPath, installApp, loaderInstalled, uninstallApp } from "./server/install.ts";
-import { disableStartup, enableStartup, startupStatus } from "./server/startup.ts";
-import { checkForUpdate, RELEASES_URL } from "./server/update-check.ts";
-import { loadSettings, settingsFile, updateSettings } from "./server/settings.ts";
-import { readStaged } from "./server/update-apply.ts";
-import { IS_COMPILED, dataDir } from "./server/paths.ts";
+import {
+  clearSession,
+  getAuthStatus,
+  initiateLogin,
+  loadSession,
+  parseCookieInput,
+  setCookies,
+} from "./server/auth.ts";
 import { SELF } from "./server/config.ts";
 import { buildDiagnostics, ISSUES_URL } from "./server/diagnostics.ts";
+import { aceSavedGamesDir, discoverAll } from "./server/discovery.ts";
+import { appDir, appMarkerPath, installApp, loaderInstalled, uninstallApp } from "./server/install.ts";
 import {
+  type LaunchContext,
   linuxLaunchOption,
   linuxWrapper,
   windowsLaunchOption,
   wrapperPath,
-  type LaunchContext,
 } from "./server/launch-options.ts";
-import { buildAppLoaderPackage } from "./scripts/build-app-loader.ts";
+import { dataDir, IS_COMPILED } from "./server/paths.ts";
+import { loadSettings, settingsFile, updateSettings } from "./server/settings.ts";
+import { disableStartup, enableStartup, startupStatus } from "./server/startup.ts";
+import { readStaged } from "./server/update-apply.ts";
+import { checkForUpdate, RELEASES_URL } from "./server/update-check.ts";
 
 const args = process.argv.slice(2);
 const command = args[0];
@@ -165,7 +171,9 @@ async function main() {
           console.error(result.error || "Could not change the startup entry.");
           process.exit(1);
         }
-        console.log(`${subcommand === "on" ? "Launch at login enabled" : "Launch at login removed"}:\n  ${result.path}`);
+        console.log(
+          `${subcommand === "on" ? "Launch at login enabled" : "Launch at login removed"}:\n  ${result.path}`,
+        );
         break;
       }
       const status = startupStatus();
@@ -268,22 +276,20 @@ async function main() {
         console.log(JSON.stringify(await listMyResults(Number(args[2] || "1")), null, 2));
       } else if (subcommand === "race" && args[2] && args[3] && args[4]) {
         console.log(
-          JSON.stringify(
-            await getRaceClassification({ eventId: args[2], raceId: args[3], classId: args[4] }),
-            null,
-            2
-          )
+          JSON.stringify(await getRaceClassification({ eventId: args[2], raceId: args[3], classId: args[4] }), null, 2),
         );
       } else if (subcommand === "standings" && args[2] && args[3]) {
         console.log(
           JSON.stringify(
             await getSeriesStandings({ eventId: args[2], classId: args[3], page: Number(args[4] || "1") }),
             null,
-            2
-          )
+            2,
+          ),
         );
       } else {
-        console.error("Unknown results command. Use list [page], race <event> <race> <class>, or standings <event> <class> [page].");
+        console.error(
+          "Unknown results command. Use list [page], race <event> <race> <class>, or standings <event> <class> [page].",
+        );
         process.exit(1);
       }
       break;
@@ -302,7 +308,13 @@ async function main() {
           process.exit(1);
         }
         const session = setCookies(cookies);
-        console.log(JSON.stringify({ success: true, authenticated: session.authenticated, eventCount: check.eventCount }, null, 2));
+        console.log(
+          JSON.stringify(
+            { success: true, authenticated: session.authenticated, eventCount: check.eventCount },
+            null,
+            2,
+          ),
+        );
       } else if (subcommand === "logout") {
         clearSession();
         console.log(JSON.stringify({ success: true, authenticated: false }, null, 2));

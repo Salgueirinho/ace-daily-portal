@@ -47,7 +47,9 @@ export function currentVersion(): string {
 
 /** "v0.7.0", "0.7" or "release-0.7.0" -> [0, 7, 0]. */
 export function parseVersion(value: string): [number, number, number] | null {
-  const match = String(value).trim().match(/(\d+)\.(\d+)(?:\.(\d+))?/);
+  const match = String(value)
+    .trim()
+    .match(/(\d+)\.(\d+)(?:\.(\d+))?/);
   if (!match) return null;
   return [Number(match[1]), Number(match[2]), Number(match[3] || "0")];
 }
@@ -99,7 +101,11 @@ export function releaseFromJson(json: unknown): ReleaseInfo | null {
   };
 }
 
-export function updateFromRelease(release: ReleaseInfo, current = currentVersion(), checkedAt = Date.now()): UpdateInfo {
+export function updateFromRelease(
+  release: ReleaseInfo,
+  current = currentVersion(),
+  checkedAt = Date.now(),
+): UpdateInfo {
   return {
     current,
     latest: release.version,

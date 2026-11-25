@@ -4,6 +4,7 @@ node_modules/
 # Build outputs
 dist/
 *.kspkg
+coverage/
 
 # Runtime data (session, cached races, diagnostics)
 src/server/data/

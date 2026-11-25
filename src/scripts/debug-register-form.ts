@@ -7,7 +7,8 @@ async function main() {
     process.exit(1);
   }
 
-  const url = "https://acevo.gg/user_championships/new?championship_id=29218&offcanvas=true&registerable_id=298488&registerable_type=Race";
+  const url =
+    "https://acevo.gg/user_championships/new?championship_id=29218&offcanvas=true&registerable_id=298488&registerable_type=Race";
   const res = await fetch(url, {
     headers: {
       Accept: "text/html",

@@ -40,7 +40,7 @@ describe("readStorageValue", () => {
         { key: "other.settings", value: '{"a":1}' },
         { key: OUTBOX_KEY, value: '{"requests":[]}' },
       ],
-      extra
+      extra,
     );
 
     expect(readStorageValue(bytes, OUTBOX_KEY)).toBe('{"requests":[]}');

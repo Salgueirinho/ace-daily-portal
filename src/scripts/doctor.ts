@@ -3,12 +3,13 @@
  * Read-only: it never writes or signs in, and cookies are never printed. Without `--live` it
  * never calls acevo.gg either; `--live` makes two anonymous GETs to check the parser.
  */
-import { closeSync, existsSync, openSync, readdirSync, readSync, readFileSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import pkg from "../../package.json";
-import manifest from "../ui/ingame/app.json";
+import { checkParserLive } from "../server/acevo.ts";
 import { getAuthStatus } from "../server/auth.ts";
-import { aceSavedGamesCandidates, aceSavedGamesDir } from "../server/discovery.ts";
+import { SELF } from "../server/config.ts";
+import { aceGameDir, aceSavedGamesCandidates, aceSavedGamesDir } from "../server/discovery.ts";
 import {
   appDir,
   appMarkerPath,
@@ -18,13 +19,11 @@ import {
   readLoaderMeta,
 } from "../server/install.ts";
 import { IS_COMPILED } from "../server/paths.ts";
-import { startupStatus } from "../server/startup.ts";
-import { SELF } from "../server/config.ts";
-import { loadSettings, settingsFile } from "../server/settings.ts";
-import { autoUpdateSupported, readStaged } from "../server/update-apply.ts";
-import { aceGameDir } from "../server/discovery.ts";
 import { gameProbe } from "../server/presence.ts";
-import { checkParserLive } from "../server/acevo.ts";
+import { loadSettings, settingsFile } from "../server/settings.ts";
+import { startupStatus } from "../server/startup.ts";
+import { autoUpdateSupported, readStaged } from "../server/update-apply.ts";
+import manifest from "../ui/ingame/app.json";
 
 const ok = (label: string, detail = "") => console.log(`  ✓ ${label}${detail ? `  ${detail}` : ""}`);
 const warn = (label: string, detail = "") => console.log(`  ! ${label}${detail ? `  ${detail}` : ""}`);
@@ -55,7 +54,9 @@ function newestLog(aceDir: string): string | null {
 
 export async function runDoctor(options: { live?: boolean } = {}): Promise<void> {
   console.log("");
-  console.log(`ACE Daily Portal doctor (${IS_COMPILED ? "packaged" : "source"}${options.live ? ", live parser check" : ""})`);
+  console.log(
+    `ACE Daily Portal doctor (${IS_COMPILED ? "packaged" : "source"}${options.live ? ", live parser check" : ""})`,
+  );
   console.log("");
 
   console.log("Runtime");
@@ -96,7 +97,7 @@ export async function runDoctor(options: { live?: boolean } = {}): Promise<void>
       if (meta) {
         ok(
           "ACE UI App Loader",
-          `${meta.tag} for ${meta.gameBuild} (${meta.verified === "sha256" ? "checksum verified" : "size checked"}, installed ${meta.installedAt.slice(0, 10)})`
+          `${meta.tag} for ${meta.gameBuild} (${meta.verified === "sha256" ? "checksum verified" : "size checked"}, installed ${meta.installedAt.slice(0, 10)})`,
         );
       } else {
         ok("ACE UI App Loader", "installed (version unknown; run the companion installer to record it)");
@@ -188,8 +189,7 @@ export async function runDoctor(options: { live?: boolean } = {}): Promise<void>
     } else {
       ok(
         "Daily races",
-        `${health.events} events` +
-          (health.races ? `, ${health.races} upcoming rows in event ${health.eventId}` : "")
+        `${health.events} events` + (health.races ? `, ${health.races} upcoming rows in event ${health.eventId}` : ""),
       );
       if (health.warning) warn("Event page", health.warning);
     }
@@ -207,7 +207,10 @@ export async function runDoctor(options: { live?: boolean } = {}): Promise<void>
 
   console.log("Companion settings");
   const settings = loadSettings();
-  ok("Automatic updates", settings.autoUpdate ? (autoUpdateSupported() ? "on" : "on (only the packaged exe can install)") : "off");
+  ok(
+    "Automatic updates",
+    settings.autoUpdate ? (autoUpdateSupported() ? "on" : "on (only the packaged exe can install)") : "off",
+  );
   ok("Close with AC EVO", settings.quitWithGame ? "yes" : "no");
   console.log(`      File: ${settingsFile()}`);
   const staged = readStaged();

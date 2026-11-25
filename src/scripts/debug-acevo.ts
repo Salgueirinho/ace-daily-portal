@@ -9,8 +9,7 @@ async function main() {
 
   const res = await fetch("https://acevo.gg/daily-races", {
     headers: {
-      Accept:
-        "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
       "Accept-Language": "en-US,en;q=0.9",
       Cookie: session.cookies,
       "User-Agent":

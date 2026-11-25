@@ -30,8 +30,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { IS_COMPILED, dataDir } from "./paths.ts";
-import { releaseAsset, type ReleaseInfo } from "./update-check.ts";
+import { dataDir, IS_COMPILED } from "./paths.ts";
+import { type ReleaseInfo, releaseAsset } from "./update-check.ts";
 
 export const EXE_ASSET = "DailyPortal.exe";
 export const SUMS_ASSET = "SHA256SUMS.txt";
@@ -76,10 +76,7 @@ function statePath(dir?: string): string {
 }
 
 /** "Auto-update can run here": the packaged exe on Windows. */
-export function autoUpdateSupported(
-  platform: NodeJS.Platform = process.platform,
-  compiled = IS_COMPILED
-): boolean {
+export function autoUpdateSupported(platform: NodeJS.Platform = process.platform, compiled = IS_COMPILED): boolean {
   return platform === "win32" && compiled;
 }
 
@@ -291,7 +288,7 @@ export function installOnQuit(staged: StagedUpdate, options: InstallOnQuitOption
         pid: options.pid ?? process.pid,
         relaunch: options.relaunch !== false,
       }),
-      { mode: 0o600 }
+      { mode: 0o600 },
     );
     if (options.start !== false) {
       spawn("cmd.exe", ["/c", scriptPath], { detached: true, stdio: "ignore", windowsHide: true }).unref();

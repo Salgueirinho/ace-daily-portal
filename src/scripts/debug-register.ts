@@ -1,5 +1,5 @@
-import { loadSession } from "../server/auth.ts";
 import { discoverRaceEndpoints } from "../server/acevo.ts";
+import { loadSession } from "../server/auth.ts";
 
 async function main() {
   const session = loadSession();
@@ -15,8 +15,7 @@ async function main() {
   }
 
   const headers: Record<string, string> = {
-    Accept:
-      "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
     "Accept-Language": "en-US,en;q=0.9",
     "Content-Type": "application/x-www-form-urlencoded",
     Cookie: session.cookies ?? "",

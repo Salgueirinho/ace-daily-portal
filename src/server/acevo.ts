@@ -1,16 +1,16 @@
 import { parse } from "node-html-parser";
+import { fetchWithRetry } from "./http.ts";
 import type {
-  DailyRace,
   AuthSession,
+  DailyRace,
   GameServer,
-  RaceResult,
-  RaceResultPage,
   RaceClassification,
   RaceClassificationRow,
+  RaceResult,
+  RaceResultPage,
   SeriesStandings,
   StandingsRow,
 } from "./types.ts";
-import { fetchWithRetry } from "./http.ts";
 
 const ACEVO_BASE = "https://acevo.gg";
 
@@ -19,8 +19,7 @@ export const ANONYMOUS: AuthSession = { authenticated: false };
 
 function getHeaders(session: AuthSession): Record<string, string> {
   const headers: Record<string, string> = {
-    Accept:
-      "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
     "Accept-Language": "en-US,en;q=0.9",
     "User-Agent":
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -34,7 +33,7 @@ function getHeaders(session: AuthSession): Record<string, string> {
 async function fetchHtml(
   path: string,
   session: AuthSession,
-  extraHeaders?: Record<string, string>
+  extraHeaders?: Record<string, string>,
 ): Promise<{ ok: boolean; html: string; url: string; headers: Headers }> {
   const url = `${ACEVO_BASE}${path}`;
   const headers = { ...getHeaders(session), ...extraHeaders };
@@ -68,7 +67,7 @@ export class ParserStaleError extends Error {
   constructor(page: string, detail: string) {
     super(
       `acevo.gg's ${page} page no longer looks the way the portal expects (${detail}). ` +
-        "The portal probably needs an update: copy diagnostics from the footer and open an issue."
+        "The portal probably needs an update: copy diagnostics from the footer and open an issue.",
     );
     this.name = "ParserStaleError";
   }
@@ -105,7 +104,7 @@ export function invalidateEventPages(eventId?: string): void {
 
 /** Check cookies against acevo.gg before keeping them. */
 export async function checkSession(
-  cookies: string
+  cookies: string,
 ): Promise<{ signedIn: boolean; eventCount?: number; error?: string }> {
   try {
     const { ok, html } = await fetchHtml("/daily-races", { authenticated: true, cookies });
@@ -123,6 +122,113 @@ function extractCsrfToken(html: string): string | null {
   const formMatch = html.match(/<input[^>]*name="authenticity_token"[^>]*value="([^"]+)"/);
   return formMatch?.[1] ?? null;
 }
+
+// --------------------------------------------------------------- selectors
+//
+// The markup contract with acevo.gg. Every selector the parsers below use lives here, and
+// `tests/selectors.test.ts` asserts that each one still matches its committed fixture. When
+// acevo.gg redesigns a page, the parser and its fixture change together; otherwise the test
+// fails instead of the race list quietly going empty.
+
+const RESULTS_HISTORY_TABLE = "table.admin-results-table";
+const RESULTS_TABLE = "table.table-results";
+
+const DAILY_SELECTORS = {
+  card: ".event-card",
+  cardLink: "h3.display-200 a",
+  eventLink: "a[href^='/events/']",
+  label: "dt",
+  picture: ".card-image-expanded",
+  logo: ".championship-logo img",
+  notes: ".event-notes",
+  hidden: ".sr-only, .visually-hidden",
+} as const;
+
+const EVENT_SELECTORS = {
+  row: "tr[id^='race']",
+  rowMarker: "[id^='race']",
+  raceLink: "a[href*='race_id=']",
+  start: "time",
+  status: ".race-status",
+  badge: ".registrations-badge",
+  track: ".track-name",
+  registration: "a[href^='/user_championships/']",
+  schedule: ".event-schedule-table",
+  practiceButton: ".copy-to-clipboard[data-value]",
+  lobbyName: "dl .ff-code",
+  lobbyFallback: "span",
+  serverDetails: "[class*='-server-details']",
+  serverField: (suffix: string) => `span[class*='-server-${suffix}']`,
+  countdownUnit: "[data-unit]",
+  countdown: "[data-countdown-target]",
+} as const;
+
+const HISTORY_SELECTORS = {
+  table: RESULTS_HISTORY_TABLE,
+  next: "a.page-link[rel='next']",
+  date: "time[datetime]",
+  round: ".round-name a",
+  series: ".event-name a",
+  position: ".badge-overlay",
+  external: "a[href*='thesimgrid.com']",
+} as const;
+
+const CLASSIFICATION_SELECTORS = {
+  table: RESULTS_TABLE,
+  title: "h1",
+  bodyRow: "tbody tr",
+  cell: "td",
+  driver: "a.entrant-name",
+  vehicle: "small span[title]",
+  info: "dl.info-block dt",
+  metric: "i[title]",
+  rating: "span.fw-bold",
+  safety: "span[title='Safety Rating']",
+  cleanVotes: ".vote-counts .clean",
+  crashyVotes: ".vote-counts .crashy",
+  lapCode: "code",
+} as const;
+
+const STANDINGS_SELECTORS = {
+  table: RESULTS_TABLE,
+  title: "h1",
+  header: "thead th, thead td",
+  bodyRow: "tbody tr",
+  cell: "td",
+  driver: "a.entrant-name",
+  roundCell: ".show_positions",
+  roundPoints: ".show_points",
+  gridRating: "span[title^='Grid Rating']",
+  safety: "span[title='Safety Rating']",
+} as const;
+
+const FORM_SELECTORS = {
+  form: "form[action='/user_championships']",
+  input: "input",
+  select: "select",
+  option: "option",
+  selectedOption: "option[selected]",
+  disclaimer: "input#behavioral_disclaimer",
+} as const;
+
+const REGISTRATION_SELECTORS = {
+  raceRow: (raceId: string) => `#race${raceId}`,
+  status: ".race-status",
+  info: "a.btn[href*='/user_championships/']",
+  register: "a[data-remote-offcanvas-url*='/user_championships/new']",
+  withdraw: "a[data-method='delete']",
+} as const;
+
+/** Exported for `tests/selectors.test.ts`: the fixture is part of the contract too. */
+export const ACEVO_SELECTORS = {
+  daily: DAILY_SELECTORS,
+  event: EVENT_SELECTORS,
+  history: HISTORY_SELECTORS,
+  classification: CLASSIFICATION_SELECTORS,
+  standings: STANDINGS_SELECTORS,
+  form: FORM_SELECTORS,
+  registration: REGISTRATION_SELECTORS,
+} as const;
 
 // --------------------------------------------------------------- daily races
 //
@@ -150,7 +256,7 @@ function splitTrack(text: string): [string, string] {
 }
 
 function cardField(card: ReturnType<typeof parse>, label: string): string {
-  for (const dt of card.querySelectorAll("dt")) {
+  for (const dt of card.querySelectorAll(DAILY_SELECTORS.label)) {
     if (dt.text.trim().toLowerCase() === label.toLowerCase()) {
       return (dt.nextElementSibling?.text ?? "").replace(/\s+/g, " ").trim();
     }
@@ -160,18 +266,19 @@ function cardField(card: ReturnType<typeof parse>, label: string): string {
 
 export function parseEventCards(html: string): EventMeta[] {
   const root = parse(html);
-  const cards = root.querySelectorAll(".event-card");
+  const cards = root.querySelectorAll(DAILY_SELECTORS.card);
   const events: EventMeta[] = [];
   for (const card of cards) {
-    const link = card.querySelector("h3.display-200 a") || card.querySelector("a[href^='/events/']");
+    const link = card.querySelector(DAILY_SELECTORS.cardLink) || card.querySelector(DAILY_SELECTORS.eventLink);
     const eventId = link?.getAttribute("href")?.match(/\/events\/(\d+)/)?.[1] ?? "";
     if (!eventId || events.some((e) => e.eventId === eventId)) continue;
 
     const [track, trackLayout] = splitTrack(cardField(card, "Track"));
-    const style = card.querySelector(".card-image-expanded")?.getAttribute("style") ?? "";
-    const picture = style.match(/url\('([^']+)'\)/)?.[1] ?? card.querySelector(".championship-logo img")?.getAttribute("src") ?? "";
-    const notes = card.querySelector(".event-notes");
-    notes?.querySelectorAll(".sr-only, .visually-hidden").forEach((el) => el.remove());
+    const style = card.querySelector(DAILY_SELECTORS.picture)?.getAttribute("style") ?? "";
+    const picture =
+      style.match(/url\('([^']+)'\)/)?.[1] ?? card.querySelector(DAILY_SELECTORS.logo)?.getAttribute("src") ?? "";
+    const notes = card.querySelector(DAILY_SELECTORS.notes);
+    notes?.querySelectorAll(DAILY_SELECTORS.hidden).forEach((el) => el.remove());
 
     events.push({
       eventId,
@@ -187,7 +294,7 @@ export function parseEventCards(html: string): EventMeta[] {
 
   // No cards is fine on a quiet day, but event links without cards means the card markup
   // changed and an empty list would hide the races.
-  if (!events.length && root.querySelectorAll("a[href^='/events/']").length > 0) {
+  if (!events.length && root.querySelectorAll(DAILY_SELECTORS.eventLink).length > 0) {
     throw new ParserStaleError("daily races", "event links but no event cards");
   }
   return events;
@@ -228,7 +335,7 @@ function passwordOf(join: string): string {
 export function parsePracticeServers(html: string): GameServer[] {
   const root = parse(html);
   const servers: GameServer[] = [];
-  for (const button of root.querySelectorAll(".copy-to-clipboard[data-value]")) {
+  for (const button of root.querySelectorAll(EVENT_SELECTORS.practiceButton)) {
     const join = button.getAttribute("data-value")?.trim() ?? "";
     if (!JOIN_RE.test(join) || servers.some((s) => s.join === join)) continue;
     if (/seasons-split-\d+-server-details/.test(button.getAttribute("class") ?? "")) continue; // a race server
@@ -236,8 +343,8 @@ export function parsePracticeServers(html: string): GameServer[] {
     // Registration page: <li><span>name</span><button/></li>.
     const box = button.parentNode;
     const name =
-      cleanText(box?.querySelector("dl .ff-code")?.text) ||
-      cleanText(box?.querySelector("span")?.text) ||
+      cleanText(box?.querySelector(EVENT_SELECTORS.lobbyName)?.text) ||
+      cleanText(box?.querySelector(EVENT_SELECTORS.lobbyFallback)?.text) ||
       "Practice server";
     servers.push({ name, password: passwordOf(join), join });
   }
@@ -252,11 +359,11 @@ export interface RaceServerInfo {
 
 export function parseRaceServer(html: string, now = Date.now()): RaceServerInfo {
   const root = parse(html);
-  const details = root.querySelector("[class*='-server-details']");
+  const details = root.querySelector(EVENT_SELECTORS.serverDetails);
   const join = details?.getAttribute("data-value")?.trim() ?? "";
   const field = (suffix: string) => {
-    const el = root.querySelector(`span[class*='-server-${suffix}']`);
-    return el && !el.querySelector("[data-unit]") ? cleanText(el.text) : "";
+    const el = root.querySelector(EVENT_SELECTORS.serverField(suffix));
+    return el && !el.querySelector(EVENT_SELECTORS.countdownUnit) ? cleanText(el.text) : "";
   };
   const name = field("name");
   const password = field("password");
@@ -271,7 +378,7 @@ export function parseRaceServer(html: string, now = Date.now()): RaceServerInfo 
       opensAt: null,
     };
   }
-  const seconds = Number(root.querySelector("[data-countdown-target]")?.getAttribute("data-countdown-target"));
+  const seconds = Number(root.querySelector(EVENT_SELECTORS.countdown)?.getAttribute("data-countdown-target"));
   return { server: null, opensAt: Number.isFinite(seconds) ? new Date(now + seconds * 1000).toISOString() : null };
 }
 
@@ -304,19 +411,19 @@ export function parseEventRaces(html: string, meta: EventMeta, now = Date.now())
   const closesBeforeMs = window ? Number(window[2]) * (window[3].toLowerCase() === "minute" ? 60_000 : 1_000) : 0;
 
   const races: DailyRace[] = [];
-  const rows = root.querySelectorAll("tr[id^='race']");
+  const rows = root.querySelectorAll(EVENT_SELECTORS.row);
   for (const row of rows) {
     const raceId = row.getAttribute("id")?.match(/race(\d+)/)?.[1];
-    const startTime = row.querySelector("time")?.getAttribute("datetime");
+    const startTime = row.querySelector(EVENT_SELECTORS.start)?.getAttribute("datetime");
     if (!raceId || !startTime) continue;
     const startMs = Date.parse(startTime);
 
-    const statusClass = row.querySelector(".race-status")?.getAttribute("class") ?? "";
+    const statusClass = row.querySelector(EVENT_SELECTORS.status)?.getAttribute("class") ?? "";
     const status = mapStatus(statusClass, startMs, now);
     if (status === "drop") continue;
 
-    const badge = row.querySelector(".registrations-badge")?.text.replace(/[^\d]/g, "");
-    const [rowTrack, rowLayout] = splitTrack(row.querySelector(".track-name")?.text ?? "");
+    const badge = row.querySelector(EVENT_SELECTORS.badge)?.text.replace(/[^\d]/g, "");
+    const [rowTrack, rowLayout] = splitTrack(row.querySelector(EVENT_SELECTORS.track)?.text ?? "");
 
     races.push({
       id: `acevo-${meta.eventId}-${raceId}`,
@@ -345,7 +452,7 @@ export function parseEventRaces(html: string, meta: EventMeta, now = Date.now())
       acevoRaceId: raceId,
       acevoRegistrationPath:
         status === "registered" || /user_registered/.test(statusClass)
-          ? row.querySelector("a[href^='/user_championships/']")?.getAttribute("href") ?? undefined
+          ? (row.querySelector(EVENT_SELECTORS.registration)?.getAttribute("href") ?? undefined)
           : undefined,
     });
   }
@@ -354,9 +461,9 @@ export function parseEventRaces(html: string, meta: EventMeta, now = Date.now())
   // matched at all means the row markup changed (rows that were matched but filtered out
   // as finished are not stale).
   const hasRaceMarkers =
-    root.querySelectorAll("[id^='race']").length > 0 ||
-    root.querySelectorAll("a[href*='race_id=']").length > 0;
-  if (!rows.length && hasRaceMarkers && root.querySelector(".event-schedule-table")) {
+    root.querySelectorAll(EVENT_SELECTORS.rowMarker).length > 0 ||
+    root.querySelectorAll(EVENT_SELECTORS.raceLink).length > 0;
+  if (!rows.length && hasRaceMarkers && root.querySelector(EVENT_SELECTORS.schedule)) {
     throw new ParserStaleError("event schedule", "a schedule table with no readable race rows");
   }
   return races;
@@ -367,7 +474,7 @@ export function parseEventRaces(html: string, meta: EventMeta, now = Date.now())
  * races the player is registered for say so.
  */
 export async function fetchDailyRaces(
-  session: AuthSession | null
+  session: AuthSession | null,
 ): Promise<{ success: boolean; races?: DailyRace[]; error?: string; expired?: boolean; stale?: boolean }> {
   const who = session?.authenticated && session.cookies ? session : ANONYMOUS;
   try {
@@ -390,8 +497,8 @@ export async function fetchDailyRaces(
             // (network hiccup) only costs that event this refresh.
             if (err instanceof ParserStaleError) stale.message = stale.message ?? err.message;
             return [] as DailyRace[];
-          })
-      )
+          }),
+      ),
     );
     if (stale.message) return { success: false, error: stale.message, stale: true };
 
@@ -475,7 +582,7 @@ async function attachRaceServers(session: AuthSession, races: DailyRace[], now =
     (r) =>
       r.acevoRegistrationPath &&
       Date.parse(r.startTime) - now < 6 * 3_600_000 &&
-      Date.parse(r.startTime) + Math.max(r.durationMinutes, 30) * 60_000 > now
+      Date.parse(r.startTime) + Math.max(r.durationMinutes, 30) * 60_000 > now,
   );
   await Promise.all(
     mine.map(async (race) => {
@@ -486,7 +593,7 @@ async function attachRaceServers(session: AuthSession, races: DailyRace[], now =
       } catch {
         // keep the race; its server shows on the next refresh
       }
-    })
+    }),
   );
 }
 
@@ -496,9 +603,6 @@ async function attachRaceServers(session: AuthSession, races: DailyRace[], now =
 // and class, 20 rows a page, with "next" pagination. Each row links to the race's public
 // classification (/events/:event/results?filter_class_id=:class&race_id=:race), and the
 // event's /standings page has the season table. All three are read-only.
-
-const RESULTS_TABLE = "table.admin-results-table";
-const CLASSIFICATION_TABLE = "table.table-results";
 
 function digits(text: string | undefined): number | null {
   const clean = cleanText(text).replace(/,/g, "");
@@ -510,7 +614,7 @@ function positionNumber(text: string | undefined): number {
 }
 
 function nextPageOf(root: ReturnType<typeof parse>): number | null {
-  const link = root.querySelector("a.page-link[rel='next']");
+  const link = root.querySelector(HISTORY_SELECTORS.next);
   if (!link) return null;
   try {
     const page = new URL(link.getAttribute("href") ?? "", ACEVO_BASE).searchParams.get("page");
@@ -526,16 +630,16 @@ export function parseDriverResults(html: string): Omit<RaceResultPage, "page"> {
   const root = parse(html);
   const results: RaceResult[] = [];
 
-  for (const row of root.querySelectorAll(`${RESULTS_TABLE} tbody tr`)) {
-    const date = row.querySelector("time[datetime]")?.getAttribute("datetime") ?? "";
-    const roundLink = row.querySelector(".round-name a");
-    const seriesLink = row.querySelector(".event-name a");
+  for (const row of root.querySelectorAll(`${HISTORY_SELECTORS.table} tbody tr`)) {
+    const date = row.querySelector(HISTORY_SELECTORS.date)?.getAttribute("datetime") ?? "";
+    const roundLink = row.querySelector(HISTORY_SELECTORS.round);
+    const seriesLink = row.querySelector(HISTORY_SELECTORS.series);
     const resultsPath = roundLink?.getAttribute("href") ?? "";
     const round = cleanText(roundLink?.text);
     const series = cleanText(seriesLink?.text);
     if (!round && !series) continue;
 
-    const positionText = cleanText(row.querySelector(".badge-overlay")?.text);
+    const positionText = cleanText(row.querySelector(HISTORY_SELECTORS.position)?.text);
     const position = positionNumber(positionText);
     let eventId: string | undefined;
     let raceId: string | undefined;
@@ -568,7 +672,7 @@ export function parseDriverResults(html: string): Omit<RaceResultPage, "page"> {
       raceId,
       classId,
       resultsPath: resultsPath || undefined,
-      externalUrl: row.querySelector("a[href*='thesimgrid.com']")?.getAttribute("href") ?? undefined,
+      externalUrl: row.querySelector(HISTORY_SELECTORS.external)?.getAttribute("href") ?? undefined,
     });
   }
 
@@ -577,8 +681,8 @@ export function parseDriverResults(html: string): Omit<RaceResultPage, "page"> {
 
 /** One field from the race page's "Session Details" sidebar (Track, Class, ...). */
 function sidebarValue(root: ReturnType<typeof parse>, label: string): string {
-  for (const dt of root.querySelectorAll("dl.info-block dt")) {
-    if (dt.querySelector("i[title]")?.getAttribute("title") === label) {
+  for (const dt of root.querySelectorAll(CLASSIFICATION_SELECTORS.info)) {
+    if (dt.querySelector(CLASSIFICATION_SELECTORS.metric)?.getAttribute("title") === label) {
       return cleanText(dt.nextElementSibling?.text);
     }
   }
@@ -586,7 +690,7 @@ function sidebarValue(root: ReturnType<typeof parse>, label: string): string {
 }
 
 function firstNumericSpan(root: ReturnType<typeof parse>): number | null {
-  for (const span of root.querySelectorAll("span.fw-bold")) {
+  for (const span of root.querySelectorAll(CLASSIFICATION_SELECTORS.rating)) {
     const value = digits(span.text);
     if (value !== null) return value;
   }
@@ -596,25 +700,24 @@ function firstNumericSpan(root: ReturnType<typeof parse>): number | null {
 /** The full classification of one finished race. */
 export function parseRaceClassification(
   html: string,
-  ids: { eventId?: string; raceId?: string; classId?: string } = {}
+  ids: { eventId?: string; raceId?: string; classId?: string } = {},
 ): RaceClassification {
   const root = parse(html);
-  const table = root.querySelector(CLASSIFICATION_TABLE);
+  const table = root.querySelector(CLASSIFICATION_SELECTORS.table);
   const rows: RaceClassificationRow[] = [];
   if (!table) throw new ParserStaleError("race classification", "results table not found");
 
   if (table) {
-    for (const row of table.querySelectorAll("tbody tr")) {
-      const cells = row.querySelectorAll("td");
-      const driverLink = row.querySelector("a.entrant-name");
+    for (const row of table.querySelectorAll(CLASSIFICATION_SELECTORS.bodyRow)) {
+      const cells = row.querySelectorAll(CLASSIFICATION_SELECTORS.cell);
+      const driverLink = row.querySelector(CLASSIFICATION_SELECTORS.driver);
       const driver = cleanText(driverLink?.text);
       if (!driver || cells.length < 4) continue;
 
       const positionText = cleanText(cells[0].text);
       const driverId = driverLink?.getAttribute("href")?.match(/\/daily-stats\/drivers\/(\d+)/)?.[1];
       const vehicle =
-        row.querySelector("small span[title]")?.getAttribute("title") ??
-        (cleanText(cells[3]?.text) || "");
+        row.querySelector(CLASSIFICATION_SELECTORS.vehicle)?.getAttribute("title") ?? (cleanText(cells[3]?.text) || "");
 
       // Points sit before a trailing empty cell; the columns before them hold deltas
       // (+22, +1.26) that must not be mistaken for points.
@@ -634,12 +737,13 @@ export function parseRaceClassification(
         driverId,
         vehicle,
         laps: digits(cells[4]?.text) ?? 0,
-        bestLap: cleanText(cells[5]?.querySelector("code")?.text),
-        raceTime: cleanText(cells[6]?.querySelector("code")?.text),
+        bestLap: cleanText(cells[5]?.querySelector(CLASSIFICATION_SELECTORS.lapCode)?.text),
+        raceTime: cleanText(cells[6]?.querySelector(CLASSIFICATION_SELECTORS.lapCode)?.text),
         gridRating: firstNumericSpan(row) ?? undefined,
-        safetyRating: cleanText(row.querySelector("span[title='Safety Rating']")?.text).replace(/^SR\s*/i, "") || undefined,
-        cleanVotes: digits(cleanText(row.querySelector(".vote-counts .clean")?.text)) ?? undefined,
-        crashyVotes: digits(cleanText(row.querySelector(".vote-counts .crashy")?.text)) ?? undefined,
+        safetyRating:
+          cleanText(row.querySelector(CLASSIFICATION_SELECTORS.safety)?.text).replace(/^SR\s*/i, "") || undefined,
+        cleanVotes: digits(cleanText(row.querySelector(CLASSIFICATION_SELECTORS.cleanVotes)?.text)) ?? undefined,
+        crashyVotes: digits(cleanText(row.querySelector(CLASSIFICATION_SELECTORS.crashyVotes)?.text)) ?? undefined,
         points,
       });
     }
@@ -649,7 +753,7 @@ export function parseRaceClassification(
     eventId: ids.eventId ?? "",
     raceId: ids.raceId ?? "",
     classId: ids.classId ?? "",
-    series: cleanText(root.querySelector("h1")?.text),
+    series: cleanText(root.querySelector(CLASSIFICATION_SELECTORS.title)?.text),
     track: sidebarValue(root, "Track"),
     carClass: sidebarValue(root, "Class"),
     rows,
@@ -659,39 +763,43 @@ export function parseRaceClassification(
 /** The season standings for one event and class. */
 export function parseSeriesStandings(
   html: string,
-  ids: { eventId?: string; classId?: string; page?: number } = {}
+  ids: { eventId?: string; classId?: string; page?: number } = {},
 ): SeriesStandings {
   const root = parse(html);
-  const table = root.querySelector(CLASSIFICATION_TABLE);
+  const table = root.querySelector(STANDINGS_SELECTORS.table);
   if (!table) throw new ParserStaleError("series standings", "standings table not found");
   const rounds = table
     ? table
-        .querySelectorAll("thead th, thead td")
+        .querySelectorAll(STANDINGS_SELECTORS.header)
         .map((cell) => cleanText(cell.text))
         .filter((label) => /^R\d+$/i.test(label))
     : [];
   const rows: StandingsRow[] = [];
 
   if (table) {
-    for (const row of table.querySelectorAll("tbody tr")) {
-      const cells = row.querySelectorAll("td");
-      const driverLink = row.querySelector("a.entrant-name");
+    for (const row of table.querySelectorAll(STANDINGS_SELECTORS.bodyRow)) {
+      const cells = row.querySelectorAll(STANDINGS_SELECTORS.cell);
+      const driverLink = row.querySelector(STANDINGS_SELECTORS.driver);
       const driver = cleanText(driverLink?.text);
       if (!driver || cells.length < 3) continue;
 
-      const roundCells = cells.filter((cell) => cell.querySelector(".show_positions"));
+      const roundCells = cells.filter((cell) => cell.querySelector(STANDINGS_SELECTORS.roundCell));
       const roundCount = Math.min(rounds.length || roundCells.length, roundCells.length);
       const roundsOfRow = roundCells.slice(0, roundCount).map((cell) => ({
-        position: digits(cleanText(cell.querySelector(".show_positions")?.text)),
-        points: digits(cleanText(cell.querySelector(".show_points")?.text)),
+        position: digits(cleanText(cell.querySelector(STANDINGS_SELECTORS.roundCell)?.text)),
+        points: digits(cleanText(cell.querySelector(STANDINGS_SELECTORS.roundPoints)?.text)),
       }));
 
       rows.push({
         position: positionNumber(cells[0].text),
         driver,
         driverId: driverLink?.getAttribute("href")?.match(/\/daily-stats\/drivers\/(\d+)/)?.[1],
-        gridRating: digits(cleanText(row.querySelector("span[title^='Grid Rating']")?.text)) ?? firstNumericSpan(row) ?? undefined,
-        safetyRating: cleanText(row.querySelector("span[title='Safety Rating']")?.text).replace(/^SR\s*/i, "") || undefined,
+        gridRating:
+          digits(cleanText(row.querySelector(STANDINGS_SELECTORS.gridRating)?.text)) ??
+          firstNumericSpan(row) ??
+          undefined,
+        safetyRating:
+          cleanText(row.querySelector(STANDINGS_SELECTORS.safety)?.text).replace(/^SR\s*/i, "") || undefined,
         rounds: roundsOfRow,
         points: digits(cleanText(cells[cells.length - 1]?.text)) ?? 0,
       });
@@ -701,7 +809,7 @@ export function parseSeriesStandings(
   return {
     eventId: ids.eventId ?? "",
     classId: ids.classId ?? "",
-    series: cleanText(root.querySelector("h1")?.text),
+    series: cleanText(root.querySelector(STANDINGS_SELECTORS.title)?.text),
     rounds,
     rows,
     page: ids.page ?? 1,
@@ -712,7 +820,7 @@ export function parseSeriesStandings(
 /** Fetch one page of the signed-in player's history. */
 export async function fetchMyResults(
   session: AuthSession,
-  page = 1
+  page = 1,
 ): Promise<{ data?: Omit<RaceResultPage, "page">; error?: string; expired?: boolean }> {
   try {
     const path = page > 1 ? `/drivers/me/results?page=${page}` : "/drivers/me/results";
@@ -730,7 +838,7 @@ export async function fetchMyResults(
 /** Fetch a finished race's classification (public). */
 export async function fetchRaceClassification(
   session: AuthSession,
-  ids: { eventId: string; raceId: string; classId: string }
+  ids: { eventId: string; raceId: string; classId: string },
 ): Promise<{ data?: RaceClassification; error?: string }> {
   try {
     const query = `filter_class_id=${encodeURIComponent(ids.classId)}&race_id=${encodeURIComponent(ids.raceId)}`;
@@ -746,7 +854,7 @@ export async function fetchRaceClassification(
 export async function fetchSeriesStandings(
   session: AuthSession,
   ids: { eventId: string; classId: string },
-  page = 1
+  page = 1,
 ): Promise<{ data?: SeriesStandings; error?: string }> {
   try {
     const query = `filter_class_id=${encodeURIComponent(ids.classId)}${page > 1 ? `&page=${page}` : ""}`;
@@ -771,14 +879,14 @@ export interface RegistrationFormDetails {
 
 export function extractRegisterFormDetails(html: string): RegistrationFormDetails | null {
   const root = parse(html);
-  const form = root.querySelector("form[action='/user_championships']");
+  const form = root.querySelector(FORM_SELECTORS.form);
   if (!form) return null;
 
   const fields: Record<string, string> = {};
   const cars: CarOption[] = [];
   let selectedCarId = "";
 
-  const inputs = form.querySelectorAll("input");
+  const inputs = form.querySelectorAll(FORM_SELECTORS.input);
   for (const input of inputs) {
     const name = input.getAttribute("name");
     if (!name) continue;
@@ -793,13 +901,13 @@ export function extractRegisterFormDetails(html: string): RegistrationFormDetail
     fields[name] = input.getAttribute("value") ?? "";
   }
 
-  const selects = form.querySelectorAll("select");
+  const selects = form.querySelectorAll(FORM_SELECTORS.select);
   for (const select of selects) {
     const name = select.getAttribute("name");
     if (!name) continue;
 
     if (name === "user_championship[car_id]") {
-      for (const option of select.querySelectorAll("option")) {
+      for (const option of select.querySelectorAll(FORM_SELECTORS.option)) {
         const value = option.getAttribute("value");
         if (!value) continue;
         cars.push({ id: value, name: option.text.trim() });
@@ -812,11 +920,12 @@ export function extractRegisterFormDetails(html: string): RegistrationFormDetail
       }
     }
 
-    const selected = select.querySelector("option[selected]");
-    fields[name] = selected?.getAttribute("value") ?? select.querySelector("option")?.getAttribute("value") ?? "";
+    const selected = select.querySelector(FORM_SELECTORS.selectedOption);
+    fields[name] =
+      selected?.getAttribute("value") ?? select.querySelector(FORM_SELECTORS.option)?.getAttribute("value") ?? "";
   }
 
-  if (root.querySelector("input#behavioral_disclaimer")) {
+  if (root.querySelector(FORM_SELECTORS.disclaimer)) {
     fields.behavioral_disclaimer = "true";
   }
 
@@ -826,7 +935,7 @@ export function extractRegisterFormDetails(html: string): RegistrationFormDetail
 export async function discoverRaceEndpoints(
   session: AuthSession,
   eventId: string,
-  raceId: string
+  raceId: string,
 ): Promise<{
   registerFormUrl?: string;
   registerUrl?: string;
@@ -844,10 +953,10 @@ export async function discoverRaceEndpoints(
     const html = await fetchEventPage(session, eventId);
     const root = parse(html);
 
-    const row = root.querySelector(`#race${raceId}`);
+    const row = root.querySelector(REGISTRATION_SELECTORS.raceRow(raceId));
     if (!row) return { error: "Race row not found" };
 
-    const statusEl = row.querySelector(".race-status");
+    const statusEl = row.querySelector(REGISTRATION_SELECTORS.status);
     const statusClass = statusEl?.getAttribute("class") ?? "";
     const registered = statusClass.includes("user_registered");
 
@@ -855,10 +964,10 @@ export async function discoverRaceEndpoints(
     let userChampionshipUrl: string | undefined;
 
     if (registered) {
-      const infoLink = row.querySelector("a.btn[href*='/user_championships/']");
+      const infoLink = row.querySelector(REGISTRATION_SELECTORS.info);
       userChampionshipUrl = infoLink?.getAttribute("href") ?? undefined;
     } else {
-      const registerLink = row.querySelector("a[data-remote-offcanvas-url*='/user_championships/new']");
+      const registerLink = row.querySelector(REGISTRATION_SELECTORS.register);
       registerFormUrl = registerLink?.getAttribute("data-remote-offcanvas-url") ?? undefined;
     }
 
@@ -868,7 +977,7 @@ export async function discoverRaceEndpoints(
         "X-Requested-With": "XMLHttpRequest",
       });
       const modalRoot = parse(modalHtml.html);
-      const withdrawLink = modalRoot.querySelector("a[data-method='delete']");
+      const withdrawLink = modalRoot.querySelector(REGISTRATION_SELECTORS.withdraw);
       withdrawUrl = withdrawLink?.getAttribute("href") ?? undefined;
     }
 
@@ -897,7 +1006,7 @@ async function postForm(
   session: AuthSession,
   path: string,
   fields: Record<string, string>,
-  referer?: string
+  referer?: string,
 ): Promise<{ success: boolean; error?: string; status?: number; location?: string | null }> {
   const headers = getHeaders(session);
   headers["Content-Type"] = "application/x-www-form-urlencoded";
@@ -925,7 +1034,7 @@ async function postForm(
 async function deleteResource(
   session: AuthSession,
   path: string,
-  referer?: string
+  referer?: string,
 ): Promise<{ success: boolean; error?: string; status?: number }> {
   const getRes = await fetchHtml(path, session);
   const token = extractCsrfToken(getRes.html);
@@ -952,7 +1061,7 @@ export async function registerForRace(
   session: AuthSession,
   eventId: string,
   raceId: string,
-  carId?: string
+  carId?: string,
 ): Promise<{ success: boolean; error?: string }> {
   const discovery = await discoverRaceEndpoints(session, eventId, raceId);
   if (discovery.error) return { success: false, error: discovery.error };
@@ -980,18 +1089,14 @@ export async function registerForRace(
 export async function withdrawFromRace(
   session: AuthSession,
   eventId: string,
-  raceId: string
+  raceId: string,
 ): Promise<{ success: boolean; error?: string }> {
   const discovery = await discoverRaceEndpoints(session, eventId, raceId);
   if (discovery.error) return { success: false, error: discovery.error };
   if (!discovery.registered) return { success: false, error: "Not registered" };
   if (!discovery.withdrawUrl) return { success: false, error: "No withdrawal endpoint found" };
 
-  const result = await deleteResource(
-    session,
-    discovery.withdrawUrl,
-    `${ACEVO_BASE}${discovery.userChampionshipUrl}`
-  );
+  const result = await deleteResource(session, discovery.withdrawUrl, `${ACEVO_BASE}${discovery.userChampionshipUrl}`);
   invalidateEventPages(eventId);
 
   return { success: result.success, error: result.error };

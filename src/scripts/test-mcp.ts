@@ -6,10 +6,7 @@ const MCP_URL = `${SELF}/mcp`;
 
 async function main() {
   const transport = new StreamableHTTPClientTransport(new URL(MCP_URL));
-  const client = new Client(
-    { name: "ace-daily-portal-test-client", version: "0.1.0" },
-    { capabilities: {} }
-  );
+  const client = new Client({ name: "ace-daily-portal-test-client", version: "0.1.0" }, { capabilities: {} });
 
   await client.connect(transport);
   console.log("✓ Connected to MCP server");
@@ -33,7 +30,8 @@ async function main() {
 
   // Take a real race id from the list.
   const listed = contentText ? JSON.parse(contentText) : {};
-  const races: Array<{ id: string; status: string }> = listed.data || listed.races || (Array.isArray(listed) ? listed : []);
+  const races: Array<{ id: string; status: string }> =
+    listed.data || listed.races || (Array.isArray(listed) ? listed : []);
   const raceId = (races.find((r) => r.status === "open") || races[0])?.id || "unknown";
 
   // Register should be blocked by default (agent safety).

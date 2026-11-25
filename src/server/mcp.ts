@@ -2,17 +2,17 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
 import pkg from "../../package.json";
-import { getAuthStatus } from "./auth.ts";
 import {
-  listDailyRaces,
   getDailyRace,
+  getRaceClassification,
   getRegistrationForm,
+  getSeriesStandings,
+  listDailyRaces,
+  listMyResults,
   registerForRace,
   withdrawFromRace,
-  listMyResults,
-  getRaceClassification,
-  getSeriesStandings,
 } from "./api.ts";
+import { getAuthStatus } from "./auth.ts";
 import * as aceDiscovery from "./discovery.ts";
 
 // Safety switch: agents cannot mutate race registration unless explicitly enabled.
@@ -31,7 +31,7 @@ export function createMcpServer(): McpServer {
         "the player's results and classifications, season standings, auth status, and AC EVO " +
         "path discovery. Write operations (register/withdraw) require " +
         "ACE_DAILY_PORTAL_ALLOW_AGENT_MUTATIONS=true to be set in the environment.",
-    }
+    },
   );
 
   // --- Resources ---
@@ -54,7 +54,7 @@ export function createMcpServer(): McpServer {
           },
         ],
       };
-    }
+    },
   );
 
   server.registerResource(
@@ -75,7 +75,7 @@ export function createMcpServer(): McpServer {
           },
         ],
       };
-    }
+    },
   );
 
   // --- Tools ---
@@ -83,7 +83,8 @@ export function createMcpServer(): McpServer {
   server.registerTool(
     "list_daily_races",
     {
-      description: "List all upcoming acevo.gg daily races with driver counts (public data; registration state when signed in).",
+      description:
+        "List all upcoming acevo.gg daily races with driver counts (public data; registration state when signed in).",
     },
     async () => {
       const result = await listDailyRaces();
@@ -95,7 +96,7 @@ export function createMcpServer(): McpServer {
           },
         ],
       };
-    }
+    },
   );
 
   server.registerTool(
@@ -116,7 +117,7 @@ export function createMcpServer(): McpServer {
           },
         ],
       };
-    }
+    },
   );
 
   server.registerTool(
@@ -137,7 +138,7 @@ export function createMcpServer(): McpServer {
           },
         ],
       };
-    }
+    },
   );
 
   server.registerTool(
@@ -158,7 +159,7 @@ export function createMcpServer(): McpServer {
           },
         ],
       };
-    }
+    },
   );
 
   server.registerTool(
@@ -181,7 +182,7 @@ export function createMcpServer(): McpServer {
           },
         ],
       };
-    }
+    },
   );
 
   server.registerTool(
@@ -204,7 +205,7 @@ export function createMcpServer(): McpServer {
           },
         ],
       };
-    }
+    },
   );
 
   server.registerTool(
@@ -230,7 +231,7 @@ export function createMcpServer(): McpServer {
                     "Agent mutations are disabled by default. Set ACE_DAILY_PORTAL_ALLOW_AGENT_MUTATIONS=true and pass confirm=true to register.",
                 },
                 null,
-                2
+                2,
               ),
             },
           ],
@@ -245,7 +246,7 @@ export function createMcpServer(): McpServer {
           },
         ],
       };
-    }
+    },
   );
 
   server.registerTool(
@@ -270,7 +271,7 @@ export function createMcpServer(): McpServer {
                     "Agent mutations are disabled by default. Set ACE_DAILY_PORTAL_ALLOW_AGENT_MUTATIONS=true and pass confirm=true to withdraw.",
                 },
                 null,
-                2
+                2,
               ),
             },
           ],
@@ -285,7 +286,7 @@ export function createMcpServer(): McpServer {
           },
         ],
       };
-    }
+    },
   );
 
   server.registerTool(
@@ -303,7 +304,7 @@ export function createMcpServer(): McpServer {
           },
         ],
       };
-    }
+    },
   );
 
   server.registerTool(
@@ -321,7 +322,7 @@ export function createMcpServer(): McpServer {
           },
         ],
       };
-    }
+    },
   );
 
   server.registerTool(
@@ -353,7 +354,7 @@ export function createMcpServer(): McpServer {
           ],
         };
       }
-    }
+    },
   );
 
   return server;
@@ -377,7 +378,7 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
     if (existing) return existing.transport.handleRequest(request);
     return new Response(
       JSON.stringify({ jsonrpc: "2.0", error: { code: -32001, message: "Unknown MCP session" }, id: null }),
-      { status: 404, headers: { "Content-Type": "application/json" } }
+      { status: 404, headers: { "Content-Type": "application/json" } },
     );
   }
 
