@@ -5,6 +5,7 @@ import {
   extractRegisterFormDetails,
   isSignedInHtml,
   mapStatus,
+  ParserStaleError,
   parseEventCards,
   parseEventRaces,
   parsePracticeServers,
@@ -57,6 +58,16 @@ describe("parseEventCards", () => {
       thumbnail: "https://cdn.thesimgrid.com/lkp98bnntbfn2a9byzixs95hnasl",
     });
   });
+
+  test("an event link without an event card is a stale parser, not an empty day", () => {
+    const renamed = dailyRacesHtml.replace(/class="event-card /g, 'class="event-card-v2 ');
+
+    expect(() => parseEventCards(renamed)).toThrow(ParserStaleError);
+  });
+
+  test("a genuinely empty list stays empty", () => {
+    expect(parseEventCards("<html><body><h1>Daily Racing</h1><p>No events today.</p></body></html>")).toEqual([]);
+  });
 });
 
 describe("parseEventRaces", () => {
@@ -105,6 +116,19 @@ describe("parseEventRaces", () => {
     expect(first.raceServer).toBeNull();
     // Anonymous pages get no practice-server details (login-only), so the list is empty.
     expect(first.practiceServers).toEqual([]);
+  });
+
+  test("race rows under a schedule table without readable rows are a stale parser", () => {
+    const renamed = eventHtml.replace(/<tr id="race/g, '<tr id="schedule');
+
+    expect(renamed).toContain("race_id=");
+    expect(() => parseEventRaces(renamed, meta, NOW)).toThrow(ParserStaleError);
+  });
+
+  test("rows that are all finished are an empty list, not a stale parser", () => {
+    const finished = eventHtml.replace(/registration_available/g, "results_published");
+
+    expect(parseEventRaces(finished, meta, NOW)).toEqual([]);
   });
 });
 

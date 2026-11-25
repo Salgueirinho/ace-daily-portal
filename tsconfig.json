@@ -13,5 +13,5 @@
     "types": ["@types/bun"]
   },
   "include": ["src/**/*.ts", "tests/**/*.ts"],
-  "exclude": ["node_modules", "vendor", "dist", "extracted_ui"]
+  "exclude": ["node_modules", "vendor", "dist"]
 }

@@ -1615,6 +1615,21 @@
 .dp-foot-update a { color: inherit; text-decoration: none; }
 .dp-foot-update a:hover { color: #ffffff; }
 
+.dp-foot-diag {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  opacity: 0.55;
+}
+.dp-foot-diag:hover { opacity: 1; color: #ffffff; }
+
 /* ------------------------------------------------------------------ modal */
 
 .dp-modal {

@@ -58,6 +58,22 @@ export class SessionExpiredError extends Error {
   }
 }
 
+/**
+ * Raised when the page loaded but the markup the portal reads is gone. This is different
+ * from "no races today": the page has the links/data, but not in the shape these selectors
+ * expect, so an empty list would be a lie. The message is shown to the player (and points
+ * at the diagnostics button), so keep it actionable.
+ */
+export class ParserStaleError extends Error {
+  constructor(page: string, detail: string) {
+    super(
+      `acevo.gg's ${page} page no longer looks the way the portal expects (${detail}). ` +
+        "The portal probably needs an update: copy diagnostics from the footer and open an issue."
+    );
+    this.name = "ParserStaleError";
+  }
+}
+
 // Event pages are read by the race list, the register form and register/withdraw in
 // quick succession; a short cache turns three identical fetches into one. Signed-in and
 // anonymous pages differ (registration state), so the session is part of the key.
@@ -144,8 +160,9 @@ function cardField(card: ReturnType<typeof parse>, label: string): string {
 
 export function parseEventCards(html: string): EventMeta[] {
   const root = parse(html);
+  const cards = root.querySelectorAll(".event-card");
   const events: EventMeta[] = [];
-  for (const card of root.querySelectorAll(".event-card")) {
+  for (const card of cards) {
     const link = card.querySelector("h3.display-200 a") || card.querySelector("a[href^='/events/']");
     const eventId = link?.getAttribute("href")?.match(/\/events\/(\d+)/)?.[1] ?? "";
     if (!eventId || events.some((e) => e.eventId === eventId)) continue;
@@ -166,6 +183,12 @@ export function parseEventCards(html: string): EventMeta[] {
       conditions: cardField(card, "Conditions"),
       thumbnail: picture,
     });
+  }
+
+  // No cards is fine on a quiet day, but event links without cards means the card markup
+  // changed and an empty list would hide the races.
+  if (!events.length && root.querySelectorAll("a[href^='/events/']").length > 0) {
+    throw new ParserStaleError("daily races", "event links but no event cards");
   }
   return events;
 }
@@ -281,7 +304,8 @@ export function parseEventRaces(html: string, meta: EventMeta, now = Date.now())
   const closesBeforeMs = window ? Number(window[2]) * (window[3].toLowerCase() === "minute" ? 60_000 : 1_000) : 0;
 
   const races: DailyRace[] = [];
-  for (const row of root.querySelectorAll("tr[id^='race']")) {
+  const rows = root.querySelectorAll("tr[id^='race']");
+  for (const row of rows) {
     const raceId = row.getAttribute("id")?.match(/race(\d+)/)?.[1];
     const startTime = row.querySelector("time")?.getAttribute("datetime");
     if (!raceId || !startTime) continue;
@@ -325,6 +349,16 @@ export function parseEventRaces(html: string, meta: EventMeta, now = Date.now())
           : undefined,
     });
   }
+
+  // An event page always lists its races. A schedule table with race links but no rows
+  // matched at all means the row markup changed (rows that were matched but filtered out
+  // as finished are not stale).
+  const hasRaceMarkers =
+    root.querySelectorAll("[id^='race']").length > 0 ||
+    root.querySelectorAll("a[href*='race_id=']").length > 0;
+  if (!rows.length && hasRaceMarkers && root.querySelector(".event-schedule-table")) {
+    throw new ParserStaleError("event schedule", "a schedule table with no readable race rows");
+  }
   return races;
 }
 
@@ -334,7 +368,7 @@ export function parseEventRaces(html: string, meta: EventMeta, now = Date.now())
  */
 export async function fetchDailyRaces(
   session: AuthSession | null
-): Promise<{ success: boolean; races?: DailyRace[]; error?: string; expired?: boolean }> {
+): Promise<{ success: boolean; races?: DailyRace[]; error?: string; expired?: boolean; stale?: boolean }> {
   const who = session?.authenticated && session.cookies ? session : ANONYMOUS;
   try {
     const { ok, html } = await fetchHtml("/daily-races", who);
@@ -346,17 +380,28 @@ export async function fetchDailyRaces(
     }
 
     const events = parseEventCards(html);
+    const stale: { message: string | null } = { message: null };
     const pages = await Promise.all(
       events.map((meta) =>
         fetchEventPage(who, meta.eventId)
           .then((page) => parseEventRaces(page, meta))
-          .catch(() => [] as DailyRace[])
+          .catch((err) => {
+            // A changed schedule is worth telling the player about; a single failed page
+            // (network hiccup) only costs that event this refresh.
+            if (err instanceof ParserStaleError) stale.message = stale.message ?? err.message;
+            return [] as DailyRace[];
+          })
       )
     );
+    if (stale.message) return { success: false, error: stale.message, stale: true };
+
     const races = pages.flat().sort((a, b) => a.startTime.localeCompare(b.startTime));
     if (who !== ANONYMOUS) await attachRaceServers(who, races);
     return { success: true, races };
   } catch (err) {
+    if (err instanceof ParserStaleError) {
+      return { success: false, error: err.message, stale: true };
+    }
     return { success: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
@@ -493,6 +538,7 @@ export function parseRaceClassification(
   const root = parse(html);
   const table = root.querySelector(CLASSIFICATION_TABLE);
   const rows: RaceClassificationRow[] = [];
+  if (!table) throw new ParserStaleError("race classification", "results table not found");
 
   if (table) {
     for (const row of table.querySelectorAll("tbody tr")) {
@@ -554,6 +600,7 @@ export function parseSeriesStandings(
 ): SeriesStandings {
   const root = parse(html);
   const table = root.querySelector(CLASSIFICATION_TABLE);
+  if (!table) throw new ParserStaleError("series standings", "standings table not found");
   const rounds = table
     ? table
         .querySelectorAll("thead th, thead td")

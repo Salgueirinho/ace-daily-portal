@@ -94,6 +94,8 @@ export interface LoaderRelease {
   url: string;
   size: number;
   gameBuild: string;
+  /** GitHub's published SHA-256 for the asset (`sha256:` prefix removed), when present. */
+  sha256?: string;
 }
 
 /** The App Loader release built for `gameBuild` (its zips are named after the game build). */
@@ -102,13 +104,43 @@ export async function findLoaderRelease(gameBuild: string): Promise<LoaderReleas
     headers: { "User-Agent": "ace-daily-portal", Accept: "application/vnd.github+json" },
   });
   if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-  const releases = (await res.json()) as Array<{ tag_name: string; draft: boolean; prerelease: boolean; assets: Array<{ name: string; browser_download_url: string; size: number }> }>;
+  const releases = (await res.json()) as Array<{
+    tag_name: string;
+    draft: boolean;
+    prerelease: boolean;
+    assets: Array<{ name: string; browser_download_url: string; size: number; digest?: string | null }>;
+  }>;
   for (const release of releases) {
     if (release.draft || release.prerelease) continue;
     const asset = release.assets.find((a) => a.name.endsWith(`-${gameBuild}.zip`) && !a.name.includes("-alternate"));
     if (asset) {
-      return { tag: release.tag_name, asset: asset.name, url: asset.browser_download_url, size: asset.size, gameBuild };
+      return {
+        tag: release.tag_name,
+        asset: asset.name,
+        url: asset.browser_download_url,
+        size: asset.size,
+        gameBuild,
+        sha256: asset.digest?.replace(/^sha256:/i, "") || undefined,
+      };
     }
+  }
+  return null;
+}
+
+export function sha256Hex(bytes: Uint8Array): string {
+  return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+}
+
+/**
+ * Check the downloaded zip before unpacking it. GitHub publishes an asset digest; when it
+ * is missing (older releases) the size is still checked. Returns an error, or null when OK.
+ */
+export function verifyLoaderDownload(release: LoaderRelease, bytes: Uint8Array): string | null {
+  if (Number.isFinite(release.size) && release.size > 0 && bytes.length !== release.size) {
+    return `the App Loader download is ${bytes.length} bytes, expected ${release.size}`;
+  }
+  if (release.sha256 && sha256Hex(bytes) !== release.sha256.toLowerCase()) {
+    return "the App Loader download does not match the release checksum";
   }
   return null;
 }
@@ -131,7 +163,10 @@ export async function installLoader(release: LoaderRelease, aceDir = aceSavedGam
       { attempts: 3, timeoutMs: 60_000 }
     );
     if (!res.ok) throw new Error(`download failed (${res.status})`);
-    await Bun.write(zip, res);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const problem = verifyLoaderDownload(release, bytes);
+    if (problem) throw new Error(problem);
+    await Bun.write(zip, bytes);
 
     // tar.exe ships with Windows 10 and later and reads zip files.
     const list = Bun.spawnSync(["tar", "-tf", zip], { stdout: "pipe", stderr: "pipe" });

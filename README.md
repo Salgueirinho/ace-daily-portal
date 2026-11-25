@@ -4,7 +4,7 @@ The [acevo.gg](https://acevo.gg) daily races inside Assetto Corsa EVO: every upc
 
 ## For players: install in two steps
 
-1. **Download `DailyPortal.exe`** from the releases page and run it. It installs the in-game portal into `Saved Games\ACE`, offers to install the [ACE UI App Loader](https://github.com/dreasgrech/ACEUIAppLoader) release that matches your game version (the free community mod the portal runs in), asks two first-run questions (automatic updates, close with the game), and then stays open as the portal's companion. No other downloads, no command line. Run it before you play; leave its window open.
+1. **Download `DailyPortal.exe`** from the releases page and run it. It installs the in-game portal into `Saved Games\ACE`, offers to install the [ACE UI App Loader](https://github.com/dreasgrech/ACEUIAppLoader) release that matches your game version (the free community mod the portal runs in, checked against the release's published SHA-256), asks two first-run questions (automatic updates, close with the game), and then stays open as the portal's companion. No other downloads, no command line. Run it before you play; leave its window open.
 2. **Start AC EVO.** Click **DAILY PORTAL** (top right) or press **F7**. You can browse every race straight away. To register, press **SIGN IN WITH STEAM**: a sign-in window opens on your desktop (Alt+Tab), you sign in on Steam's own page, and it closes by itself.
 
 Once you are booked, the portal warns you in game and on the desktop 10 minutes before the race and when your server opens. Registration openings are announced once per series. **MY RESULTS** keeps your finished races, shows the full classification of any of them, and opens the series standings for that class.
@@ -42,12 +42,12 @@ Steam replaces `%command%` with the game's own launch command. The companion sta
 
 ## For developers
 
-It provides two integration paths:
+One integration path: the **ACE UI App Loader**. It loads the portal on every UI page
+(menus and HUD), so the in-game app is plain HTML/CSS/JS in `Saved Games\ACE\mods\uiresources\ACEUIAppLoader\dailyportal`
+plus an empty video-preset marker. There is no `.kspkg` repacking, no patched stock UI and
+nothing to rebuild when AC EVO ships a new menu.
 
-1. **ACE UI App Loader** — fast in-HUD testing without repacking game files.
-2. **Native main-menu integration** — a generated `DailyPortal.kspkg` that patches AC EVO's stock UI at load time.
-
-> **Status:** The companion server, the portal UI (browser and in-game), the ACE UI App Loader app with its file bridge to the server, browser-based acevo.gg sign-in, an MCP interface, a CLI, and real `acevo.gg` auth/race/registration integration are in place. Track B (native main-menu `.kspkg`) is still a stub; Track A already shows the portal in the menus as well as in the car.
+> **Status:** The companion server, the portal UI (browser and in-game), the ACE UI App Loader app with its file bridge to the server, browser-based acevo.gg sign-in, an MCP interface, a CLI, real `acevo.gg` auth/race/registration integration, and a local diagnostics bundle are in place.
 
 ---
 
@@ -67,14 +67,14 @@ It provides two integration paths:
 │ │ Loader (HUD)    │  │                    │ HTTP + CORS
 │ └────────┬────────┘  │                    │
 │ ┌────────▼────────┐  │        ┌───────────▼──────────┐
-│ │ DailyPortal.    │  │        │   acevo.gg (SimGrid) │
-│ │ kspkg override  │  │        │  Steam OpenID + API  │
+│ │ DailyPortal app │  │        │   acevo.gg (SimGrid) │
+│ │ (uiresources)   │  │        │  Steam OpenID + API  │
 │ └─────────────────┘  │        └──────────────────────┘
 └──────────────────────┘
 ```
 
-- **No game binaries are modified.** The project works with `.kspkg` override files and/or the ACE UI App Loader mod directory.
-- **No copyrighted Kunos assets are committed.** Stock UI files are extracted dynamically from the user's local `content.kspkg`.
+- **No game files are modified.** The portal is an app folder inside the ACE UI App Loader's mod directory; the loader injects it into the game's UI pages.
+- **No copyrighted Kunos assets are committed or extracted.**
 
 ---
 
@@ -94,6 +94,7 @@ ace-daily-portal/
 │   │   ├── bridge.ts           # File bridge to the in-game app
 │   │   ├── install.ts          # Installs the app and the ACE UI App Loader
 │   │   ├── mcp.ts              # MCP server (tools + resources)
+│   │   ├── diagnostics.ts      # Sanitized support bundle (local only)
 │   │   ├── discovery.ts        # AC EVO path discovery helpers
 │   │   ├── settings.ts         # settings.json (autoUpdate, quitWithGame)
 │   │   ├── update-check.ts     # GitHub release lookup
@@ -114,16 +115,12 @@ ace-daily-portal/
 │   │       ├── dailyportal.css
 │   │       └── preview.html    # Browser preview with a stubbed loader: /ingame/
 │   └── scripts/                # Build & dev runners
-│       ├── dev.ts              # Starts the server, checks the vendor submodules
+│       ├── dev.ts              # Starts the server, checks the vendor submodule
 │       ├── build-app-loader.ts # Packages the ACE UI App Loader app
-│       ├── build-kspkg.ts      # Builds DailyPortal.kspkg from local content.kspkg
 │       ├── discover-ace.ts     # Locates AC EVO paths on this PC
 │       └── test-mcp.ts         # Quick MCP client smoke test
 ├── vendor/                     # Third-party tools, as git submodules
-│   ├── ACEUIAppLoader/         # github.com/dreasgrech/ACEUIAppLoader
-│   ├── ACEvo.Package/          # github.com/Nenkai/ACEvo.Package (.NET 10 SDK to build)
-│   └── ace-kspkg/              # github.com/ntpopgetdope/ace-kspkg (Python)
-├── extracted_ui/               # Extracted stock UI (gitignored, never committed)
+│   └── ACEUIAppLoader/         # github.com/dreasgrech/ACEUIAppLoader
 └── dist/                       # Built packages and DailyPortal.exe (gitignored)```
 
 ---
@@ -134,14 +131,13 @@ ace-daily-portal/
 
 - [Bun](https://bun.sh/) 1.1+
 - Git
-- Python 3 (for the `ace-kspkg` alternative)
-- .NET 10 SDK (only if building `ACEvo.Package` from source)
+- For the Windows exe: nothing else (Bun compiles the runtime in)
 
 ### Install dependencies & vendor submodules
 
 ```bash
 bun install
-git submodule update --init   # vendor/ tools; or clone with --recursive
+git submodule update --init   # vendor/ACEUIAppLoader reference (or clone with --recursive)
 ```
 
 ### Run the dev server
@@ -168,6 +164,8 @@ curl http://127.0.0.1:41920/api/update                                    # null
 curl http://127.0.0.1:41920/api/settings                                  # autoUpdate / quitWithGame
 curl -X POST http://127.0.0.1:41920/api/settings -d '{"autoUpdate":false}'
 curl -X POST http://127.0.0.1:41920/api/watch                             # close with the game this session
+curl -X POST http://127.0.0.1:41920/api/diagnostics                       # sanitized support text + file path
+curl -X POST http://127.0.0.1:41920/api/diagnostics/copy                  # copy it to this PC's clipboard
 curl -X POST http://127.0.0.1:41920/api/daily-races/acevo-<event>-<race>/register   # needs a sign-in
 curl -X POST http://127.0.0.1:41920/api/daily-races/acevo-<event>-<race>/withdraw
 ```
@@ -189,7 +187,7 @@ bun run cli startup [on|off]            # Launch the companion when you log in
 bun run cli update                      # Check GitHub for a newer companion
 bun run cli auto-update [on|off]        # Install updates automatically (default on)
 bun run cli steam-launch [--write]      # Print the Steam launch-option line
-bun run cli build kspkg                 # Build DailyPortal.kspkg
+bun run cli diagnostics [--print]       # Save a sanitized support bundle
 bun run cli build app-loader            # Package the ACE UI App Loader app
 bun run cli races list                  # List upcoming daily races
 bun run cli races get <id>              # Get a specific race
@@ -249,7 +247,6 @@ It uses the **Streamable HTTP** transport (GET for SSE, POST for messages, DELET
 - `check_auth_status` — Check SimGrid auth status
 - `discover_ace_paths` — Find AC EVO install/save paths
 - `build_app_loader_package` — Build the HUD app package
-- `build_kspkg` — Build the `.kspkg` override (manual fallback for now)
 
 ### Resources
 
@@ -307,9 +304,9 @@ Startup entries point at where the app lived when they were created, so re-run `
 
 ---
 
-## Integration Tracks
+## In-game integration
 
-### Track A — ACE UI App Loader (fastest)
+### Install it yourself (source checkout)
 
 1. Install the [ACE UI App Loader](https://github.com/dreasgrech/ACEUIAppLoader/releases/latest) release that matches your game build (the zip **without** `-alternate`): merge its `mods` folder into `%USERPROFILE%\Saved Games\ACE`.
 
@@ -325,6 +322,8 @@ Startup entries point at where the app lived when they were created, so re-run `
 
 4. Launch AC EVO. A **DAILY PORTAL** launcher sits in a corner of the screen (with a countdown once you are booked); click it or press **F7** to open the portal. In the car, the App Loader's drawer (mouse to the right screen edge) switches the app on and off, and its options set the key, the launcher corner and whether the launcher shows while driving.
 
+The app loads on every UI page (`"pages": ["*"]` in `app.json`), so the same launcher is available in the main menu, the multiplayer screen and the HUD. There is no separate main-menu mod: the App Loader is the integration.
+
 **How the in-game app reaches the server: a file bridge.** A page in AC EVO has no network access. Measured in game 0.9.1: WebSockets are not implemented, and every `XMLHttpRequest`, including `http://127.0.0.1`, goes to the game's resource handler, which only serves local files (and refuses query strings). What does work is reading a loose file in the app's own folder, and writing to the game's UI storage, which the engine saves to `Saved Games\ACE\ui_storage.uistorage` immediately. So:
 
 - **server → game:** the companion server keeps `bridge.json` in the app folder up to date: a heartbeat every 3 s, a snapshot of the race list and sign-in state (so the portal opens instantly, without a round trip), and the answers to recent requests;
@@ -332,33 +331,26 @@ Startup entries point at where the app lived when they were created, so re-run `
 
 A register/withdraw makes the round trip in well under a second. If the server is not running, the portal says so and picks it up again as soon as `bridge.json` is fresh. `src/server/bridge.ts` has the details; `/ingame/` previews the same transport in a browser.
 
-**Troubleshooting.** Search the newest file in `Saved Games\ACE\Logs` for `[DailyPortal]`: it logs the page it loaded on and every change in the server connection. No `ACEUIAppLoader` lines at all means the loader itself did not load (see its README).
+**Troubleshooting.** Search the newest file in `Saved Games\ACE\Logs` for `[DailyPortal]`: it logs the page it loaded on and every change in the server connection. No `ACEUIAppLoader` lines at all means the loader itself did not load (see its README). When acevo.gg changes its markup, the portal shows **ACEVO.GG CHANGED** instead of an empty list, and its **DIAGNOSTICS** button copies a report to paste into an issue.
 
 > **Other UI mods.** The App Loader overrides the stock `hud.html` and `cohtml.js`. A mod that also patches `hud.html` (for example VitaCorsa) competes with it for that file, and only one copy wins. The loader still gets in through `cohtml.js` if it loses `hud.html`, but if it wins, the other mod's in-car scripts may stop loading. Removing `mods\ACEUIAppLoader.kspkg` undoes it.
 
-### Track B — Native Main Menu Integration
+---
 
-Requires AC EVO installed locally.
+## Diagnostics
 
-1. Discover paths:
+Footer **DIAGNOSTICS** (browser and game) builds a single sanitized text file with the doctor
+report, the newest `[DailyPortal]` log lines and `companion.log`, then copies it (or shows
+where it was saved). It is written next to the session:
 
-   ```bash
-   bun run discover
-   ```
+- Windows: `%LOCALAPPDATA%\ACE Daily Portal\diagnostics\`
+- Source checkout: `src/server/data/diagnostics/`
 
-2. Build the `.kspkg` override:
-
-   ```bash
-   bun run build:kspkg
-   ```
-
-   This will:
-   - Locate your local `content.kspkg`
-   - Extract stock UI files into `extracted_ui/`
-   - Inject the DAILY PORTAL tab/modal
-   - Write `DailyPortal.kspkg` to your AC EVO mods folder
-
-3. Launch AC EVO and look for the DAILY PORTAL tab in the main menu.
+Cookies, tokens, join strings, server addresses, passwords, e-mail addresses and user names
+in file paths are redacted before the file is written. Nothing is uploaded; attach the file to a
+[GitHub issue](https://github.com/Salgueirinho/ace-daily-portal/issues) yourself.
+The same report is available as `bun run cli diagnostics [--print]` and
+`POST /api/diagnostics`.
 
 ---
 
@@ -398,7 +390,7 @@ There is no in-game WebView. **SIGN IN WITH STEAM** asks the companion to open t
 
 ### Limitations
 
-- The HTML parsing is fragile and may break if `acevo.gg` updates its layout. The parsers are covered by fixtures in `tests/fixtures/`; a layout change should fail `bun run check`.
+- The HTML parsing is fragile and may break if `acevo.gg` updates its layout. The parsers are covered by fixtures in `tests/fixtures/` and detect stale markup at runtime (**ACEVO.GG CHANGED** plus the diagnostics button) instead of silently showing an empty list.
 - Be aware that scraping SimGrid endpoints may violate their Terms of Service. The safest design is to keep the user inside their normal browser login flow.
 
 ---
@@ -411,7 +403,7 @@ Run the checks (typecheck + parser/bridge tests, also run in CI):
 bun run check
 ```
 
-`bun run doctor` prints the detected save folder, install state, game build, bridge freshness, auth state (never cookies), and whether the companion server is running.
+`bun run doctor` prints the detected save folder, install state, game build, bridge freshness, auth state (never cookies), and whether the companion server is running. `bun run cli diagnostics` saves the same information plus the recent `[DailyPortal]` log lines as one redacted file; the in-game and browser footers have the same button.
 
 AC EVO's embedded Chromium logs can be found in:
 
@@ -437,3 +429,5 @@ Environment overrides:
 MIT. This project is an unofficial fan prototype and is not affiliated with Kunos Simulazioni, SimGrid, or acevo.gg.
 
 No copyrighted game assets are included in this repository.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and review rules, and [SECURITY.md](SECURITY.md) for how to report a vulnerability.

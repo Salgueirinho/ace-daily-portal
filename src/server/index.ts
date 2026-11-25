@@ -15,6 +15,7 @@ import {
   listMyResults,
   getRaceClassification,
   getSeriesStandings,
+  copyText,
 } from "./api.ts";
 import { checkSession } from "./acevo.ts";
 import { startSteamLogin, steamLoginState, onSteamLoginChange, cancelSteamLogin } from "./steam-login.ts";
@@ -25,6 +26,7 @@ import { desktopNotify } from "./desktop-notify.ts";
 import { checkForUpdate, currentVersion, RELEASES_URL } from "./update-check.ts";
 import { installOnQuit, readStaged, autoUpdateSupported } from "./update-apply.ts";
 import { loadSettings, parseSettingsPatch, updateSettings } from "./settings.ts";
+import { buildDiagnostics } from "./diagnostics.ts";
 import { aceGameDir } from "./discovery.ts";
 import { gameProbe, startPresence, type PresenceHandle } from "./presence.ts";
 import type { ApiResponse } from "./types.ts";
@@ -290,6 +292,22 @@ async function route(path: string, method: string, request: Request): Promise<Re
     return json(await copyJoinString((await readJson(request)).text), 200, request);
   }
 
+  // A sanitized support report. Written under the companion's data folder; never uploaded.
+  // The in-game page has no clipboard, so it can ask the companion to copy the report.
+  if (path === "/api/diagnostics" && method === "POST") {
+    const bundle = await buildDiagnostics();
+    return json({ success: true, data: { file: bundle.file, text: bundle.text } }, 200, request);
+  }
+  if (path === "/api/diagnostics/copy" && method === "POST") {
+    const bundle = await buildDiagnostics();
+    const copied = await copyText(bundle.text);
+    return json(
+      { success: true, data: { file: bundle.file, copied: copied.success, error: copied.error } },
+      200,
+      request
+    );
+  }
+
   return notFound(request);
 }
 
@@ -446,7 +464,7 @@ if (watchRequested) ensureGameWatch();
 console.log(`ACE Daily Portal companion server running at ${SELF}`);
 console.log(`  Portal:   ${SELF}/            Sign in: ${SELF}/login`);
 console.log(`  Preview:  ${SELF}/ingame/     MCP:     ${SELF}/mcp`);
-console.log(`  API:      /health  /auth/*  /api/daily-races[/:id[/register-form|/register|/withdraw]]  /api/results[/race|/standings]  /api/update  /api/settings  /api/watch  /api/clipboard`);
+console.log(`  API:      /health  /auth/*  /api/daily-races[/:id[/register-form|/register|/withdraw]]  /api/results[/race|/standings]  /api/update  /api/settings  /api/watch  /api/clipboard  /api/diagnostics`);
 console.log(`  In game:  ${bridge ? "file bridge on" : "file bridge off (app not installed)"}`);
 console.log(`  Notify:   ${notificationsEnabled() ? "desktop notifications on" : "off (ACE_DAILY_PORTAL_NOTIFICATIONS=off)"}`);
 const settings = loadSettings();

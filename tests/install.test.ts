@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import manifest from "../src/ui/ingame/app.json";
-import { appDir, installApp, isSafeZipEntry, otherPackages, uninstallApp } from "../src/server/install.ts";
+import { appDir, installApp, isSafeZipEntry, otherPackages, sha256Hex, uninstallApp, verifyLoaderDownload } from "../src/server/install.ts";
 
 const tempDirs: string[] = [];
 
@@ -85,5 +85,23 @@ describe("isSafeZipEntry", () => {
     for (const entry of ["../evil.kspkg", "mods/../../evil", "/etc/passwd", "C:\\Windows\\evil.dll", "C:/Windows/evil.dll"]) {
       expect(isSafeZipEntry(entry)).toBe(false);
     }
+  });
+});
+
+describe("verifyLoaderDownload", () => {
+  const bytes = new TextEncoder().encode("loader zip bytes");
+  const base = { tag: "v0.27.0", asset: "loader.zip", url: "https://example/loader.zip", size: bytes.length, gameBuild: "0.9.1+release.6" };
+
+  test("accepts the published digest", () => {
+    expect(verifyLoaderDownload({ ...base, sha256: sha256Hex(bytes).toUpperCase() }, bytes)).toBeNull();
+  });
+
+  test("rejects a checksum mismatch", () => {
+    expect(verifyLoaderDownload({ ...base, sha256: "0".repeat(64) }, bytes)).toBe("the App Loader download does not match the release checksum");
+  });
+
+  test("rejects a truncated download even without a digest", () => {
+    expect(verifyLoaderDownload({ ...base, size: bytes.length + 10 }, bytes)).toContain("expected");
+    expect(verifyLoaderDownload({ ...base, size: 0 }, bytes)).toBeNull();
   });
 });

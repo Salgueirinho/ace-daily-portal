@@ -19,6 +19,8 @@ import { checkForUpdate, RELEASES_URL } from "./server/update-check.ts";
 import { loadSettings, settingsFile, updateSettings } from "./server/settings.ts";
 import { readStaged } from "./server/update-apply.ts";
 import { IS_COMPILED, dataDir } from "./server/paths.ts";
+import { SELF } from "./server/config.ts";
+import { buildDiagnostics, ISSUES_URL } from "./server/diagnostics.ts";
 import {
   linuxLaunchOption,
   linuxWrapper,
@@ -48,7 +50,7 @@ function printUsage() {
   console.log("  update                      Check GitHub for a newer companion");
   console.log("  auto-update [on|off]        Install updates automatically (default on)");
   console.log("  steam-launch [--write]      Print the Steam launch-option line");
-  console.log("  build kspkg                 Build DailyPortal.kspkg");
+  console.log("  diagnostics [--print]       Save a sanitized support bundle");
   console.log("  build app-loader            Package the ACE UI App Loader app");
   console.log("  races list                  List upcoming daily races");
   console.log("  races get <id>              Get a specific race");
@@ -215,15 +217,24 @@ async function main() {
       printSteamLaunch(args.includes("--write"));
       break;
 
+    case "diagnostics": {
+      const bundle = await buildDiagnostics();
+      if (args.includes("--print")) {
+        console.log(bundle.text);
+      } else {
+        console.log(`Saved ${bundle.file}`);
+      }
+      console.log(`Paste it into a new issue: ${ISSUES_URL}`);
+      break;
+    }
+
     case "build":
-      if (subcommand === "kspkg") {
-        await import("./scripts/build-kspkg.ts");
-      } else if (subcommand === "app-loader") {
+      if (subcommand === "app-loader") {
         const out = buildAppLoaderPackage();
         console.log(`Built app-loader package: ${out.outputDir}`);
         for (const warning of out.warnings) console.log(`  ! ${warning}`);
       } else {
-        console.error("Unknown build target. Use 'kspkg' or 'app-loader'.");
+        console.error("Unknown build target. Use 'app-loader'.");
         process.exit(1);
       }
       break;
@@ -302,7 +313,7 @@ async function main() {
       break;
 
     case "mcp":
-      console.log("MCP endpoint: http://127.0.0.1:41920/mcp");
+      console.log(`MCP endpoint: ${SELF}/mcp`);
       console.log("Transport: Streamable HTTP (GET for SSE, POST for messages, DELETE to close session)");
       console.log("");
       console.log("Tools:");
@@ -317,7 +328,6 @@ async function main() {
       console.log("  check_auth_status");
       console.log("  discover_ace_paths");
       console.log("  build_app_loader_package");
-      console.log("  build_kspkg");
       console.log("");
       console.log("Resources:");
       console.log("  daily-races://upcoming");

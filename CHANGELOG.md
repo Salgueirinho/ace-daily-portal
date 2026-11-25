@@ -8,6 +8,32 @@ version, so add one before tagging.
 
 ## [Unreleased]
 
+### Added
+
+- **Diagnostics** for bug reports: `POST /api/diagnostics` and `/api/diagnostics/copy`, `bun run cli
+  diagnostics [--print]`, and a **DIAGNOSTICS** button in the portal footer (browser and game).
+  It writes one sanitized text file (doctor report + `[DailyPortal]` log lines + `companion.log`)
+  under `diagnostics/` beside the session and copies it on request. Cookies, tokens, join strings,
+  server addresses, passwords and account paths are redacted; nothing is uploaded.
+- **Stale-markup detection.** When acevo.gg keeps its event links/race rows but changes the markup
+  the portal reads, the API reports `stale: true` and the portal shows **ACEVO.GG CHANGED** with a
+  diagnostics button instead of an empty race list. Cached data still renders.
+- `LICENSE` (MIT).
+
+### Changed
+
+- ACE UI App Loader downloads are verified against the release asset's published SHA-256
+  (with a size check when an older release has no digest) before anything is unpacked.
+- The README documents a single in-game integration (ACE UI App Loader) and describes diagnostics,
+  the stale-markup state and the current project layout.
+
+### Removed
+
+- **Track B (native `.kspkg` main-menu injection)**: `src/scripts/build-kspkg.ts`, the
+  `build:kspkg` script, `bun run cli build kspkg`, the MCP `build_kspkg` tool and the
+  `vendor/ACEvo.Package` / `vendor/ace-kspkg` submodules. The App Loader already shows the portal
+  in the menus and the HUD without repacking stock UI.
+
 ## [0.8.0] - 2026-11-25
 
 ### Added

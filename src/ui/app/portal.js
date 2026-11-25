@@ -227,7 +227,11 @@
             throw new Error("Empty response from the companion server");
         }
         if (body.success === false) {
-            throw new Error(body.error || "Request failed");
+            const err = new Error(body.error || "Request failed");
+            if (body.stale) {
+                err.stale = true;
+            }
+            throw err;
         }
         return body;
     };
@@ -293,6 +297,7 @@
         '  <footer class="dp-foot">',
         '    <span data-ref="source">&nbsp;</span>',
         '    <span class="dp-foot-keys" data-ref="keys"></span>',
+        '    <button class="dp-foot-diag" data-action="diagnostics" title="Copy a support report to paste into a GitHub issue">DIAGNOSTICS</button>',
         '    <span class="dp-foot-update" data-ref="update">&nbsp;</span>',
         '    <span data-ref="updated">&nbsp;</span>',
         "  </footer>",
@@ -335,6 +340,7 @@
             update: null,
             loading: true,
             loadError: "",
+            loadStale: false,
             conn: transport.name === "http" ? "online" : "connecting",
             view: prefs.view === "series" ? "series" : prefs.view === "results" ? "results" : "timeline",
             filter: prefs.filter || "all",
@@ -469,16 +475,18 @@
             }
             return api("GET", "/api/daily-races").then(function (res) {
                 const races = Array.isArray(res.data) ? res.data : [];
-                const key = JSON.stringify([races, res.warning]);
+                const key = JSON.stringify([races, res.warning, res.stale]);
                 s.changed = key !== s.dataKey || Boolean(s.loadError);
                 s.dataKey = key;
                 s.races = races;
                 s.warning = res.warning || "";
+                s.loadStale = Boolean(res.stale);
                 s.loadError = "";
                 s.updatedAt = res.at || Date.now();
             }).catch(function (e) {
                 s.changed = s.loadError !== e.message;
                 s.loadError = e.message;
+                s.loadStale = Boolean(e.stale);
                 log("events failed: " + e.message);
             }).then(function () {
                 const first = s.loading;
@@ -508,6 +516,22 @@
                 renderFoot();
             }).catch(function () {
                 // stay quiet; the footer simply keeps no update badge
+            });
+        };
+
+        // One sanitized text file for a GitHub issue. The companion writes it next to the
+        // session and (in game, where the page has no clipboard) copies it on this PC.
+        const copyDiagnostics = function () {
+            toast("Preparing diagnostics...", "info");
+            return api("POST", "/api/diagnostics/copy").then(function (res) {
+                const data = (res && res.data) || {};
+                if (data.copied) {
+                    toast("Diagnostics copied. Paste it into a new GitHub issue.", "success");
+                } else {
+                    toast("Diagnostics saved to " + data.file + ". Attach it to a GitHub issue.", "info");
+                }
+            }).catch(function (e) {
+                toast("Could not prepare diagnostics: " + e.message, "error");
             });
         };
 
@@ -1329,6 +1353,17 @@
         };
 
         const renderBanner = function () {
+            // The page loaded but the markup moved. Say so loudly and offer the support
+            // report: this is exactly the case a bug report needs.
+            if (s.loadStale) {
+                const message = s.loadError || s.warning || "acevo.gg's pages no longer match what the portal reads.";
+                const tone = s.races.length ? "dp-banner--warn" : "dp-banner--error";
+                refs.banner.className = "dp-banner " + tone + " is-shown";
+                refs.banner.innerHTML = "<b>ACEVO.GG CHANGED</b><p>" + esc(message) + "</p>" +
+                    '<button class="dp-btn dp-btn--ghost" data-action="diagnostics">COPY DIAGNOSTICS</button>' +
+                    '<button class="dp-btn dp-btn--ghost" data-action="refresh">TRY AGAIN</button>';
+                return;
+            }
             if (s.loadError && s.races.length === 0) {
                 const offlineHelp = s.conn === "offline"
                     ? "<p>Start <b>ACE Daily Portal</b> on this PC (the DailyPortal app you installed it with). The portal reconnects by itself.</p>"
@@ -1952,6 +1987,8 @@
                 select(id);
             } else if (action === "refresh") {
                 refresh();
+            } else if (action === "diagnostics") {
+                copyDiagnostics();
             } else if (action === "close") {
                 if (opts.onClose) {
                     opts.onClose();

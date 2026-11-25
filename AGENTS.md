@@ -6,12 +6,13 @@ Bun + TypeScript companion app: scrapes acevo.gg into a local API/UI at `127.0.0
 
 ```bash
 bun install
-git submodule update --init     # vendor/ tools (only needed for Track B .kspkg work)
+git submodule update --init     # vendor/ACEUIAppLoader (loader reference; optional)
 
 bun run server                  # HTTP server only
 bun run start                   # setup + install into Saved Games\ACE, then server (side effects)
 bun run dev                     # same server (imports src/server/index.ts) + vendor/verification banner; no watch/reload
 bun run check                   # typecheck + bun test; run this after any parser/UI-manifest change
+bun run test:coverage           # bun test --coverage (report only; no thresholds yet)
 bun run typecheck               # bunx tsc --noEmit (covers src and tests)
 
 bun run src/scripts/test-mcp.ts # MCP smoke test; server must already be running
@@ -23,11 +24,11 @@ bun run cli uninstall --yes     # remove the app folder + marker (keeps the load
 bun run cli startup on|off      # launch-at-login entry (Startup shortcut / LaunchAgent / autostart)
 bun run cli auto-update on|off  # automatic updates (settings.json), default on
 bun run cli steam-launch        # print the Steam launch-option line (--write for the Proton wrapper)
+bun run cli diagnostics         # save a sanitized support bundle (--print to stdout)
 bun run cli update              # check GitHub releases for a newer companion
 bun run build:app-loader --install
 bun run build:exe               # Windows-only single-file dist/DailyPortal.exe
 bun run discover
-bun run build:kspkg             # Track B stub; needs the game + vendor tools
 ```
 
 - `dev` and `start` are not watch modes: both run the server until killed.
@@ -37,10 +38,11 @@ bun run build:kspkg             # Track B stub; needs the game + vendor tools
 ## Wiring
 
 - `src/server/index.ts` is the router and calls `Bun.serve` when imported. Importing it from a script binds port 41920 and keeps the process alive.
-- `src/server/main.ts` is the `DailyPortal.exe` / `bun run start` wrapper: installs the app, offers the ACE UI App Loader, checks for a newer release, then imports `index.ts` and starts the Windows tray. It exits if `/health` says a server is already running.
+- `src/server/main.ts` is the `DailyPortal.exe` / `bun run start` wrapper: installs the app, offers the ACE UI App Loader (SHA-256 checked against the release asset's digest), checks for a newer release, then imports `index.ts` and starts the Windows tray. It exits if `/health` says a server is already running.
 - `src/server/startup.ts` writes launch-at-login entries (Startup `.lnk` via PowerShell, macOS LaunchAgent plist, Linux autostart `.desktop`); `--startup`/`--no-startup` and `cli startup` use it. `src/server/tray.ts` keeps a PowerShell NotifyIcon alive and reads `action open|update|quit` from its stdout; failures only disable the tray.
 - `src/server/update-check.ts` queries `Salgueirinho/ace-daily-portal` releases (6 h cache, `null` when unknown) for `/api/update`, the footer badge and the tray. `src/server/update-apply.ts` stages the exe (SHA-256 against `SHA256SUMS.txt`, GitHub hosts only), writes `update/install.cmd` for the swap on quit, and re-executes after a hard-kill fallback. `src/server/settings.ts` owns `settings.json` (`autoUpdate`, `quitWithGame`). `src/server/presence.ts` watches AC EVO's process for "close with the game"; `src/server/launch-options.ts` builds the Steam lines. `--steam` makes `main.ts` non-interactive (no prompts, exit 0 when already running, `companion.log`) and `POST /api/watch` hands a Steam launch over to a companion started at login.
-- `src/server/acevo.ts` is HTML scraping (CSS classes, CSRF, race status, results/standings); `api.ts` holds the shared race/results caches plus an offline race snapshot; `auth.ts` persists the session (atomic write, 0600 where possible). Result history lives at `/drivers/me/results` (signed in); classifications and standings are public.
+- `src/server/acevo.ts` is HTML scraping (CSS classes, CSRF, race status, results/standings); `api.ts` holds the shared race/results caches plus an offline race snapshot; `auth.ts` persists the session (atomic write, 0600 where possible). Result history lives at `/drivers/me/results` (signed in); classifications and standings are public. A parse that finds event links/race rows but no readable cards/rows raises `ParserStaleError`; `listDailyRaces` turns that into `stale: true` and the portal shows **ACEVO.GG CHANGED** instead of an empty list. Do not swallow it into `[]`.
+- `src/server/diagnostics.ts` builds the local support bundle (`/api/diagnostics`, `/api/diagnostics/copy`, `cli diagnostics`, footer button): doctor output + game log `[DailyPortal]` lines + `companion.log`, all passed through `redactDiagnostics()`. Never add `session.json`, cookies, join strings or server addresses to it.
 - `src/server/http.ts` is GET-only retry/backoff (429/5xx); never retry register/withdraw POSTs.
 - `src/server/notifications.ts` computes transition events (registration just opened, server appeared, 10-minute warning); `desktop-notify.ts` sends toasts via PowerShell/osascript/notify-send. `index.ts` refreshes them every 15 s; the bridge snapshot carries `notifications.events` for the in-game toasts.
 - `src/server/mcp.ts` creates one `McpServer` + transport per MCP session; tools are registered in `createMcpServer()`.
@@ -61,8 +63,9 @@ bun run build:kspkg             # Track B stub; needs the game + vendor tools
 ## Safety / data
 
 - `src/server/data/session.json` (or `%LOCALAPPDATA%\ACE Daily Portal` when compiled) holds live acevo.gg cookies. It is gitignored but may exist locally: never print, copy, commit, or expose it.
+- Diagnostics are local-only: the companion writes `diagnostics/diagnostics-*.txt` and never uploads it. Redaction is a hard rule (see `tests/diagnostics.test.ts`).
 - Don't hit register/withdraw against the real acevo.gg account while testing. MCP mutations require `ACE_DAILY_PORTAL_ALLOW_AGENT_MUTATIONS=true` plus `confirm: true` and stay blocked otherwise.
-- `extracted_ui/` and stock game assets are never committed. `dist/` and `*.kspkg` are generated; don't hand-edit.
+- `dist/` and `*.kspkg` are generated; don't hand-edit. No stock game assets are extracted or committed.
 - `vendor/` submodules are third-party checkouts; leave them alone (their own `AGENTS.md`/`CLAUDE.md` do not apply here).
 - Test isolation override: `ACE_DAILY_PORTAL_DATA`; sign-in tracing: `DP_SIGNIN_DEBUG`.
 - `ACE_DAILY_PORTAL_UPDATE_CHECK=off` skips the GitHub release lookup; `ACE_DAILY_PORTAL_TRAY=on|off` forces the tray (the packaged exe has it on by default, a source checkout off).
@@ -76,8 +79,8 @@ bun run build:kspkg             # Track B stub; needs the game + vendor tools
 - `bun test` runs `tests/*.test.ts`. The acevo.gg parser tests use public-page fixtures in `tests/fixtures/acevo/` with a fixed `NOW`; keep fixtures anonymous and never add signed-in captures.
 - `tests/manifest.test.ts` guards the three-place UI registration and the `app.json`/`package.json` version.
 - `tests/notifications.test.ts` covers the transition rules and platform command shapes without spawning a real toast.
-- `tests/settings.test.ts`, `tests/update-apply.test.ts` (checksums, staging, swap with injected platform/fs) and `tests/presence.test.ts` (the quit decision, not a real process) cover the companion lifecycle; `tests/launch-options.test.ts` covers the Steam quoting.
-- Add parser coverage for any new selector rather than only manual `debug-*.ts` dumps.
+- `tests/settings.test.ts`, `tests/update-apply.test.ts` (checksums, staging, swap with injected platform/fs) and `tests/presence.test.ts` (the quit decision, not a real process) cover the companion lifecycle; `tests/launch-options.test.ts` covers the Steam quoting; `tests/diagnostics.test.ts` covers the redaction rules.
+- Add parser coverage for any new selector rather than only manual `debug-*.ts` dumps, including a stale-markup case (rename the class) so a silent empty list fails CI.
 
 ## Verify
 

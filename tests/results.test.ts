@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  ParserStaleError,
   parseDriverResults,
   parseRaceClassification,
   parseSeriesStandings,
@@ -125,5 +126,17 @@ describe("parseSeriesStandings", () => {
       { position: 6, points: 50 },
     ]);
     expect(standings.rows[1].points).toBe(50);
+  });
+});
+
+describe("stale markup", () => {
+  const renamed = (selector: string, html: string) => html.split(selector).join(selector + "-v2");
+
+  test("a classification page without the results table says the parser is stale", () => {
+    expect(() => parseRaceClassification(renamed("table-results", classificationHtml))).toThrow(ParserStaleError);
+  });
+
+  test("a standings page without the results table says the parser is stale", () => {
+    expect(() => parseSeriesStandings(renamed("table-results", standingsHtml))).toThrow(ParserStaleError);
   });
 });

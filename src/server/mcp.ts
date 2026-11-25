@@ -356,31 +356,6 @@ export function createMcpServer(): McpServer {
     }
   );
 
-  server.registerTool(
-    "build_kspkg",
-    {
-      description: "Build the DailyPortal.kspkg override from the local content.kspkg (requires AC EVO installed).",
-    },
-    async () => {
-      return {
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify(
-              {
-                success: false,
-                error:
-                  "build_kspkg is not yet available via MCP. Run 'bun run build:kspkg' manually once content.kspkg is present.",
-              },
-              null,
-              2
-            ),
-          },
-        ],
-      };
-    }
-  );
-
   return server;
 }
 

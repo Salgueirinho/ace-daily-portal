@@ -149,4 +149,6 @@ export interface ApiResponse<T> {
   warning?: string;
   /** The action needs an acevo.gg sign-in. */
   needsSignIn?: boolean;
+  /** acevo.gg's markup no longer matches what the portal reads; an update is needed. */
+  stale?: boolean;
 }

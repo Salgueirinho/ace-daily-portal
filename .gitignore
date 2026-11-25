@@ -5,11 +5,8 @@ node_modules/
 dist/
 *.kspkg
 
-# Runtime data (session, cached races)
+# Runtime data (session, cached races, diagnostics)
 src/server/data/
-
-# Extracted game assets (copyrighted — never commit)
-extracted_ui/
 
 # OS
 .DS_Store

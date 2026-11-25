@@ -20,9 +20,8 @@ function printSection(title: string, results: DiscoveryResult[]) {
 
 console.log("ACE Daily Portal — Assetto Corsa EVO path discovery");
 
-printSection("Game installation (content.kspkg)", discoverGame());
+printSection("Game installation", discoverGame());
 printSection("User save directory", discoverSave());
 
 console.log("\nNext steps:");
 console.log("  - If paths are missing, install AC EVO and run this script again.");
-console.log("  - Once content.kspkg is found, run 'bun run build:kspkg'.");

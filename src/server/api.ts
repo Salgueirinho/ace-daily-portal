@@ -80,7 +80,9 @@ interface RaceCache {
 }
 
 let raceCache: RaceCache | null = null;
-let inFlight: { who: string; generation: number; promise: Promise<{ races?: DailyRace[]; error?: string }> } | null = null;
+/** The last "the page markup changed" message; cleared by the next successful fetch. */
+let parserStale: string | null = null;
+let inFlight: { who: string; generation: number; promise: Promise<{ races?: DailyRace[]; error?: string; stale?: boolean }> } | null = null;
 /**
  * Bumped by every register/withdraw. A fetch that started before a change read acevo.gg
  * before it happened: its result must not overwrite the cache, or a race the player just
@@ -135,24 +137,28 @@ function writeDiskCache(who: string, races: DailyRace[]): void {
   }
 }
 
-function refresh(session: AuthSession | null): Promise<{ races?: DailyRace[]; error?: string }> {
+function refresh(session: AuthSession | null): Promise<{ races?: DailyRace[]; error?: string; stale?: boolean }> {
   const who = session?.cookies || ANON_KEY;
   if (inFlight && inFlight.who === who && inFlight.generation === generation) return inFlight.promise;
   const startedAt = generation;
   const promise = fetchDailyRaces(session)
     .then((result) => {
       if (result.success && result.races) {
+        parserStale = null;
         if (startedAt === generation) {
           raceCache = { who, at: Date.now(), races: result.races };
           writeDiskCache(who, result.races);
         }
         return { races: result.races };
       }
+      if (result.stale) {
+        parserStale = result.error || "acevo.gg's pages changed; the portal needs an update.";
+      }
       if (result.expired) {
         raceCache = null;
         markSessionExpired(); // the next call reads the public pages instead
       }
-      return { error: result.error || "Could not reach acevo.gg" };
+      return { error: result.error || "Could not reach acevo.gg", stale: result.stale };
     })
     .finally(() => {
       if (inFlight?.promise === promise) inFlight = null;
@@ -164,6 +170,7 @@ function refresh(session: AuthSession | null): Promise<{ races?: DailyRace[]; er
 /** Drop cached races and results (after a new sign-in or sign-out). */
 export function invalidateRaceCache(): void {
   raceCache = null;
+  parserStale = null;
   resultsCache.clear();
   classificationCache.clear();
   standingsCache.clear();
@@ -318,18 +325,16 @@ export function clipboardCommands(platform: NodeJS.Platform = process.platform):
 }
 
 /**
- * Put a join string on the clipboard, for AC EVO's Paste button in the server list.
- * Only join strings: nothing else from a request ever reaches the clipboard.
+ * Put text on the system clipboard. Diagnostics reuse this with text the server itself
+ * generated; nothing arbitrary from a request reaches it (see copyJoinString).
  */
-export async function copyJoinString(text: unknown): Promise<ApiResponse<{ copied: string }>> {
-  if (typeof text !== "string" || !JOIN_RE.test(text)) return { success: false, error: "Not a server join string" };
-
+export async function copyText(text: string): Promise<{ success: boolean; error?: string }> {
   for (const command of clipboardCommands()) {
     try {
       const proc = Bun.spawn(command, { stdin: "pipe", stdout: "ignore", stderr: "ignore" });
       proc.stdin.write(text);
       proc.stdin.end();
-      if ((await proc.exited) === 0) return { success: true, data: { copied: text } };
+      if ((await proc.exited) === 0) return { success: true };
     } catch {
       // not installed: try the next writer
     }
@@ -342,6 +347,17 @@ export async function copyJoinString(text: unknown): Promise<ApiResponse<{ copie
         ? " pbcopy should ship with macOS."
         : "";
   return { success: false, error: `Could not reach the clipboard.${hint}` };
+}
+
+/**
+ * Put a join string on the clipboard, for AC EVO's Paste button in the server list.
+ * Only join strings: nothing else from a request ever reaches the clipboard.
+ */
+export async function copyJoinString(text: unknown): Promise<ApiResponse<{ copied: string }>> {
+  if (typeof text !== "string" || !JOIN_RE.test(text)) return { success: false, error: "Not a server join string" };
+  const copied = await copyText(text);
+  if (!copied.success) return { success: false, error: copied.error };
+  return { success: true, data: { copied: text } };
 }
 
 /**
@@ -362,11 +378,15 @@ export async function listDailyRaces(options: { freshMs?: number } = {}): Promis
     if (saved) cache = raceCache = { who, ...saved };
   }
   const age = cache ? Date.now() - cache.at : Infinity;
+  // A earlier refresh may have found changed markup; keep saying so while old data shows.
+  const staleNote = parserStale ? { warning: parserStale, stale: true } : {};
 
-  if (cache && age < freshMs && !raceServerDue(cache.races)) return { success: true, data: cache.races };
+  if (cache && age < freshMs && !raceServerDue(cache.races)) {
+    return { success: true, data: cache.races, ...staleNote };
+  }
   if (cache && age < LIVE_MAX_STALE_MS) {
     void refresh(session); // answer now, refresh behind the scenes
-    return { success: true, data: cache.races };
+    return { success: true, data: cache.races, ...staleNote };
   }
 
   let result = await refresh(session);
@@ -382,6 +402,17 @@ export async function listDailyRaces(options: { freshMs?: number } = {}): Promis
       data: result.races,
       warning: expired ? "Your acevo.gg sign-in has expired. Sign in again to register." : undefined,
     };
+  }
+
+  // acevo.gg's markup changed. Old data is still better than an empty screen, but the
+  // warning (and the diagnostics button) must be visible.
+  if (result.stale) {
+    const staleWho = signedInSession()?.cookies || ANON_KEY;
+    const staleSaved = readDiskCache(staleWho);
+    if (staleSaved && staleSaved.races.length) {
+      return { success: true, data: staleSaved.races, warning: result.error, stale: true };
+    }
+    return { success: false, error: result.error, stale: true };
   }
 
   // acevo.gg is unreachable. Prefer a list saved for whoever is signed in now (the session

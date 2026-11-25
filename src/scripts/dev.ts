@@ -9,19 +9,9 @@ const VENDOR_DIR = join(import.meta.dir, "..", "..", "vendor");
 
 const REPOS = [
   {
-    name: "ACEvo.Package",
-    url: "https://github.com/Nenkai/ACEvo.Package.git",
-    dir: join(VENDOR_DIR, "ACEvo.Package"),
-  },
-  {
     name: "ACEUIAppLoader",
     url: "https://github.com/dreasgrech/ACEUIAppLoader.git",
     dir: join(VENDOR_DIR, "ACEUIAppLoader"),
-  },
-  {
-    name: "ace-kspkg",
-    url: "https://github.com/ntpopgetdope/ace-kspkg.git",
-    dir: join(VENDOR_DIR, "ace-kspkg"),
   },
 ];
 
@@ -33,7 +23,7 @@ function printBanner() {
   console.log("");
 }
 
-// The vendor repos are git submodules: a clone without --recursive leaves their folders
+// The vendor reference is a git submodule: a clone without --recursive leaves its folder
 // empty, so look for a file inside rather than the folder.
 function ensureVendorRepos() {
   let missing = false;
@@ -46,7 +36,7 @@ function ensureVendorRepos() {
     console.log(`✗ ${repo.name} not checked out (${repo.url})`);
   }
   if (missing) {
-    console.log("  Fetch them with: git submodule update --init");
+    console.log("  Fetch it with: git submodule update --init");
   }
 }
 
@@ -59,7 +49,6 @@ function printVerificationSteps() {
   console.log("  4. Test MCP: bun run src/scripts/test-mcp.ts");
   console.log("  5. Try the CLI: bun run cli races list");
   console.log("  6. Run 'bun run discover' tomorrow after AC EVO is installed");
-  console.log("  7. Run 'bun run build:kspkg' once content.kspkg is found");
   console.log("");
   console.log("Embedded Chromium console logs will appear in:");
   console.log("  Windows: %USERPROFILE%\\Saved Games\\ACE\\Logs");
