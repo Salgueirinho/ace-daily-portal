@@ -137,7 +137,7 @@ inside AC EVO through the ACE UI App Loader.
 | Stale-markup tests for the race list, schedule, classification and standings parsers | ✅ |
 | CI on push/PR | ✅ GitHub Actions (check + coverage ratchet) |
 | Manifest/version drift guard | ✅ `tests/manifest.test.ts` |
-| Release workflow + changelog/version guard | ✅ `release.yml`, `release:check` |
+| Release workflow, version from the tag | ✅ `release.yml`, `release:check`, `release:stamp` |
 | `CONTRIBUTING.md`, `SECURITY.md`, issue/PR templates | ✅ bug template; no PR template yet |
 | Headless UI tests for `portal.js` / `dailyportal.js` | ✅ flows in `tests/ui.test.ts`: filters, detail, register/withdraw, results, offline/reconnect, errors, launcher/key/bridge/notifications |
 | Coverage ratchet (`bun run coverage`) | ✅ line floors on `acevo`, `bridge`, `diagnostics`, `notifications`, `update-apply`; CI runs it |

@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import pkg from "../package.json";
+import { readFileSync } from "node:fs";
 import {
   changelogSection,
-  checkCurrentRelease,
   normalizeVersion,
   releaseCheck,
-  releaseTag,
+  stampVersion,
+  VERSION_FILES,
 } from "../src/scripts/release.ts";
 
 const SAMPLE = [
@@ -47,35 +47,56 @@ describe("changelog sections", () => {
   test("normalises v-prefixes", () => {
     expect(normalizeVersion("v1.2.3")).toBe("1.2.3");
     expect(normalizeVersion(" 1.2.3 ")).toBe("1.2.3");
-    expect(releaseTag("0.7.0")).toBe("v0.7.0");
-    expect(releaseTag("v0.7.0")).toBe("v0.7.0");
   });
 });
 
 describe("releaseCheck", () => {
-  const input = { version: "0.2.0", manifestVersion: "0.2.0", changelog: SAMPLE, tag: "v0.2.0" };
-
-  test("accepts a consistent release", () => {
-    expect(releaseCheck(input)).toEqual({ ok: true, version: "0.2.0", tag: "v0.2.0", errors: [] });
+  test("takes the version from the tag, with or without a v", () => {
+    expect(releaseCheck({ tag: "v0.2.0" })).toEqual({ ok: true, version: "0.2.0", errors: [] });
+    expect(releaseCheck({ tag: "0.2.0" })).toEqual({ ok: true, version: "0.2.0", errors: [] });
   });
 
-  test("catches version drift, missing notes and the wrong tag", () => {
-    expect(releaseCheck({ ...input, manifestVersion: "0.1.0" }).errors[0]).toContain("app.json");
-    expect(releaseCheck({ ...input, changelog: "# empty" }).errors[0]).toContain("CHANGELOG.md");
-    expect(releaseCheck({ ...input, tag: "v0.3.0" }).errors[0]).toContain("does not match");
-    expect(releaseCheck({ ...input, version: "0.2" }).errors[0]).toContain("semver");
+  test("refuses anything the update check would misread", () => {
+    for (const tag of [
+      "",
+      "v",
+      "0.2",
+      "v0.2",
+      "v1.2.3.4",
+      "v0.2.0-beta",
+      "v01.2.3",
+      "release-0.2.0",
+      "V0.2.0",
+      "v0.2.0 ",
+    ]) {
+      expect({ tag, ok: releaseCheck({ tag }).ok }).toEqual({ tag, ok: false });
+    }
+    expect(releaseCheck({ tag: "v0.0.0" }).errors[0]).toContain("development version");
   });
 
-  test("allows a check without a tag", () => {
-    expect(releaseCheck({ ...input, tag: undefined }).ok).toBe(true);
+  test("refuses a version nobody would update to", () => {
+    const published = ["v0.10.0", "v0.9.0", "nightly"];
+    expect(releaseCheck({ tag: "v0.9.5", published }).errors[0]).toContain("older than the published 0.10.0");
+    expect(releaseCheck({ tag: "v0.10.1", published }).ok).toBe(true);
+    // The release page publishes first: its own release is already in the list.
+    expect(releaseCheck({ tag: "v0.10.0", published }).ok).toBe(true);
+    expect(releaseCheck({ tag: "0.10.0", published }).errors[0]).toContain("already published as v0.10.0");
+  });
+});
+
+describe("stamping the version", () => {
+  test("changes only the top-level version", () => {
+    const json = '{\n  "name": "x",\n  "version": "0.0.0",\n  "deps": {\n    "version": "^1.0.0"\n  }\n}\n';
+    expect(stampVersion(json, "1.2.3")).toBe(json.replace('"0.0.0"', '"1.2.3"'));
+    expect(() => stampVersion('{\n  "name": "x"\n}\n', "1.2.3")).toThrow();
   });
 
-  test("the working tree is release-ready", () => {
-    const current = checkCurrentRelease();
-    expect(current.errors).toEqual([]);
-    expect(current.ok).toBe(true);
-    expect(current.version).toBe(pkg.version);
-    expect(checkCurrentRelease(`v${pkg.version}`).ok).toBe(true);
-    expect(checkCurrentRelease("v0.0.1").ok).toBe(false);
+  test("covers the files the builds read", () => {
+    expect(VERSION_FILES).toHaveLength(2);
+    for (const file of VERSION_FILES) {
+      const before = JSON.parse(readFileSync(file, "utf-8"));
+      const after = JSON.parse(stampVersion(readFileSync(file, "utf-8"), "12.34.56"));
+      expect(after).toEqual({ ...before, version: "12.34.56" });
+    }
   });
 });

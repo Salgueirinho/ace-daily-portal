@@ -45,6 +45,21 @@ export function currentVersion(): string {
   return pkg.version;
 }
 
+/**
+ * What the repository carries. A release build gets its version from the tag
+ * (`release:stamp`), so anything still on this was built from source: it is not older than a
+ * release, and never replaces itself with one.
+ */
+export const DEV_VERSION = "0.0.0";
+
+export function isDevVersion(version = currentVersion()): boolean {
+  return version === DEV_VERSION;
+}
+
+export function versionLabel(version = currentVersion()): string {
+  return isDevVersion(version) ? `${version} (development build)` : version;
+}
+
 /** "v0.7.0", "0.7" or "release-0.7.0" -> [0, 7, 0]. */
 export function parseVersion(value: string): [number, number, number] | null {
   const match = String(value)
@@ -109,7 +124,7 @@ export function updateFromRelease(
   return {
     current,
     latest: release.version,
-    available: compareVersions(release.version, current) > 0,
+    available: !isDevVersion(current) && compareVersions(release.version, current) > 0,
     url: release.url,
     checkedAt,
   };

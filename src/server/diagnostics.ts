@@ -26,7 +26,7 @@ import { join } from "node:path";
 import { runDoctor } from "../scripts/doctor.ts";
 import { aceSavedGamesDir } from "./discovery.ts";
 import { dataDir, IS_COMPILED } from "./paths.ts";
-import { currentVersion } from "./update-check.ts";
+import { versionLabel } from "./update-check.ts";
 
 export const ISSUES_URL = "https://github.com/Salgueirinho/ace-daily-portal/issues";
 
@@ -172,7 +172,7 @@ async function writeReport(): Promise<DiagnosticsBundle> {
   const sections = [
     "ACE Daily Portal diagnostics",
     `Generated: ${new Date().toISOString()}`,
-    `Version: ${currentVersion()} (${IS_COMPILED ? "packaged" : "source"})`,
+    `Version: ${versionLabel()} (${IS_COMPILED ? "packaged" : "source"})`,
     `Platform: ${process.platform} ${process.arch} · Bun ${Bun.version}`,
     `Paste this whole file into a new issue: ${ISSUES_URL}`,
     "It was generated on this PC and has not been uploaded anywhere.",

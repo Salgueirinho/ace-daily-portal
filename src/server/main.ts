@@ -35,7 +35,7 @@ import { disableStartup, enableStartup, startupStatus } from "./startup.ts";
 import { steamLaunchCommand } from "./steam-launch.ts";
 import { startTray } from "./tray.ts";
 import { applyOnStartup, autoUpdateSupported, cleanupOldExe, pendingUpdate, stageFromRelease } from "./update-apply.ts";
-import { cachedRelease, checkForUpdate, compareVersions, currentVersion } from "./update-check.ts";
+import { cachedRelease, checkForUpdate, compareVersions, isDevVersion, versionLabel } from "./update-check.ts";
 import { attachParentConsole, messageBox } from "./windows-native.ts";
 
 const bold = (s: string) => `\x1b[1m${s}\x1b[0m`;
@@ -57,7 +57,7 @@ const PRINTS = ["--version", "--help", "-h", "--steam-launch", "--no-startup"];
 if (WINDOWLESS && process.argv.some((arg) => PRINTS.includes(arg))) attachParentConsole();
 
 if (process.argv.includes("--version")) {
-  console.log(`ACE Daily Portal ${currentVersion()}`);
+  console.log(`ACE Daily Portal ${versionLabel()}`);
   process.exit(0);
 }
 
@@ -66,7 +66,7 @@ if (process.argv.includes("--steam-launch")) {
 }
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
-  console.log(`ACE Daily Portal ${currentVersion()}`);
+  console.log(`ACE Daily Portal ${versionLabel()}`);
   console.log("");
   console.log("Usage: DailyPortal [options]");
   console.log("  --startup              add the launch-at-login entry");
@@ -325,7 +325,13 @@ async function checkNow(): Promise<void> {
     return;
   }
   if (!update.available) {
-    desktopNotify("ACE Daily Portal", `You are on the latest version (${update.current}).`, true);
+    desktopNotify(
+      "ACE Daily Portal",
+      isDevVersion(update.current)
+        ? `This is a development build. The latest release is ${update.latest}.`
+        : `You are on the latest version (${update.current}).`,
+      true,
+    );
     return;
   }
   if (settings.autoUpdate && autoUpdateSupported()) {

@@ -1,16 +1,19 @@
 name: Release
 
-# Start it with a tag push (`git tag v0.7.0 && git push origin v0.7.0`) or from the Actions
-# UI (workflow_dispatch), which defaults to a draft release for review. Either way it builds
-# the companions, writes SHA256SUMS.txt and uses the CHANGELOG section as the release body.
-# The update check reads the newest published release, so the version bump has to land first.
+# The tag is the version: it is stamped into the builds here, so a release needs no commit.
+#
+# - Releases -> Draft a new release -> new tag -> Publish: publishing creates the tag, which
+#   starts this run; it adds the files to that release and keeps its title and notes.
+# - Actions -> Release -> Run workflow: builds first and leaves a draft release to publish.
+# - A pushed tag (`git push origin v0.1.0`) releases at once.
+#
+# Empty notes are filled from the CHANGELOG section for the version, else from GitHub's
+# generated notes.
 on:
   push:
     tags:
       - "v*"
-  # The normal way to release from the GitHub UI: Actions -> Release -> Run workflow.
-  # It builds everything and creates a draft release; publish it from the Releases page
-  # after reviewing the assets and notes. A tag push still releases automatically.
+      - "[0-9]*"
   workflow_dispatch:
     inputs:
       tag:
@@ -28,6 +31,15 @@ permissions:
   actions: read
 
 env:
+  GH_REPO: ${{ github.repository }}
+  ASSETS: >-
+    DailyPortal.exe
+    DailyPortal-linux-x64.tar.gz
+    DailyPortal-linux-arm64.tar.gz
+    DailyPortal-linux-x64.gz
+    DailyPortal-linux-arm64.gz
+    ACEUIAppLoader-dailyportal.zip
+    SHA256SUMS.txt
   TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
   DRAFT: ${{ github.event_name == 'workflow_dispatch' && inputs.draft && 'true' || 'false' }}
 
@@ -36,7 +48,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Publishing a reviewed draft creates its tag, which starts a second run: those files are
+  # already there and stay exactly as they were reviewed.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - name: Does this release already have its files?
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            have="$(gh release view "$TAG" --json isDraft,assets --jq 'select(.isDraft | not) | .assets[].name' 2> /dev/null || true)"
+            build=false
+            for asset in $ASSETS; do
+              if ! grep -qxF "$asset" <<< "$have"; then build=true; fi
+            done
+          fi
+          if [ "$build" = "false" ]; then
+            echo "::notice::Release $TAG already has all its files; nothing to build."
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -46,17 +86,17 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-      - name: Install
-        run: bun install --frozen-lockfile
-      - name: Check
-        run: bun run check
+      - name: Verify the version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PUBLISHED_TAGS="$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName')"
+          export PUBLISHED_TAGS
+          bun run release:check "$TAG"
       - name: Verify the tag and commit
         run: |
           set -euo pipefail
-          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::TAG must look like v0.1.0 (got '$TAG')"
-            exit 1
-          fi
           if git rev-parse --verify "refs/tags/$TAG" >/dev/null 2>&1; then
             existing="$(git rev-parse "refs/tags/$TAG^{commit}")"
             if [ "$existing" != "$GITHUB_SHA" ]; then
@@ -68,8 +108,12 @@ jobs:
             echo "::error::Tag $TAG should exist for a tag push."
             exit 1
           fi
-      - name: Verify version, tag and changelog
-        run: bun run release:check "$TAG"
+      - name: Install
+        run: bun install --frozen-lockfile
+      - name: Stamp the version
+        run: bun run release:stamp "$TAG"
+      - name: Check
+        run: bun run check
 
   build-linux:
     needs: check
@@ -80,8 +124,13 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
+      - name: Stamp the version
+        run: bun run release:stamp "$TAG"
       - name: Build Linux companions
-        run: bun run build:linux
+        run: |
+          set -euo pipefail
+          bun run build:linux
+          ./dist/DailyPortal-linux-x64 --version | grep -xF "ACE Daily Portal ${TAG#v}"
       - name: Package Linux companions
         run: |
           set -euo pipefail
@@ -123,10 +172,17 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
+      - name: Stamp the version
+        shell: bash
+        run: bun run release:stamp "$TAG"
       # Building on Windows is what stamps the PE version information (Bun only accepts
       # --windows-title & co. there), so the exe shows ACE Daily Portal, not Bun.
       - name: Build Windows companion
-        run: bun run build:exe
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun run build:exe
+          ./dist/DailyPortal.exe --version | tr -d '\r' | grep -xF "ACE Daily Portal ${TAG#v}"
       - name: Stage the exe
         shell: pwsh
         run: Copy-Item dist/DailyPortal.exe DailyPortal.exe
@@ -191,38 +247,43 @@ jobs:
         run: |
           set -euo pipefail
           cd release
-          sha256sum \
-            DailyPortal.exe \
-            DailyPortal-linux-x64.tar.gz \
-            DailyPortal-linux-arm64.tar.gz \
-            DailyPortal-linux-x64.gz \
-            DailyPortal-linux-arm64.gz \
-            ACEUIAppLoader-dailyportal.zip > SHA256SUMS.txt
+          sha256sum ${ASSETS/SHA256SUMS.txt/} > SHA256SUMS.txt
           cat SHA256SUMS.txt
+      # Only used when the release has no notes of its own.
       - name: Release notes
-        run: bun run release:notes "$TAG" > RELEASE_NOTES.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! bun run release:notes "$TAG" > RELEASE_NOTES.md; then
+            gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" --jq .body > RELEASE_NOTES.md
+          fi
+          cat RELEASE_NOTES.md
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          assets="release/DailyPortal.exe release/DailyPortal-linux-x64.tar.gz release/DailyPortal-linux-arm64.tar.gz release/DailyPortal-linux-x64.gz release/DailyPortal-linux-arm64.gz release/ACEUIAppLoader-dailyportal.zip release/SHA256SUMS.txt"
+          cd release
+          title="ACE Daily Portal $TAG"
+          notes="$GITHUB_WORKSPACE/RELEASE_NOTES.md"
           # Tag pushes publish immediately; a UI dispatch is a draft unless draft=false.
-          target=""
-          if [ "${GITHUB_EVENT_NAME:-}" = "workflow_dispatch" ]; then
-            target="--target $GITHUB_SHA"
-          fi
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            # A re-run after a partial upload refreshes the assets and notes.
-            gh release upload "$TAG" $assets --clobber
-            if [ "$DRAFT" = "true" ]; then
-              gh release edit "$TAG" --title "ACE Daily Portal $TAG" --notes-file RELEASE_NOTES.md
-            else
-              gh release edit "$TAG" --title "ACE Daily Portal $TAG" --notes-file RELEASE_NOTES.md --draft=false
-              gh release edit "$TAG" --latest
+          if view="$(gh release view "$TAG" --json isDraft,name,body 2> /dev/null)"; then
+            # A release made on the Releases page, or a re-run: its title and notes stay. The
+            # checksums go up last, so an update never sees them without the files.
+            gh release upload "$TAG" ${ASSETS/SHA256SUMS.txt/} --clobber
+            gh release upload "$TAG" SHA256SUMS.txt --clobber
+            edit=()
+            if [ -z "$(jq -r '.name // "" | gsub("\\s"; "")' <<< "$view")" ]; then edit+=(--title "$title"); fi
+            if [ -z "$(jq -r '.body // "" | gsub("\\s"; "")' <<< "$view")" ]; then edit+=(--notes-file "$notes"); fi
+            if [ "$(jq -r .isDraft <<< "$view")" = "true" ]; then
+              # The tag this draft creates has to be the commit these files were built from.
+              edit+=(--target "$GITHUB_SHA")
+              if [ "$DRAFT" != "true" ]; then edit+=(--draft=false --latest); fi
             fi
-          elif [ "$DRAFT" = "true" ]; then
-            gh release create "$TAG" $assets --title "ACE Daily Portal $TAG" --notes-file RELEASE_NOTES.md $target --draft
+            if [ "${#edit[@]}" -gt 0 ]; then gh release edit "$TAG" "${edit[@]}"; fi
           else
-            gh release create "$TAG" $assets --title "ACE Daily Portal $TAG" --notes-file RELEASE_NOTES.md $target --latest
+            create=(--title "$title" --notes-file "$notes" --target "$GITHUB_SHA")
+            if [ "$DRAFT" = "true" ]; then create+=(--draft); else create+=(--latest); fi
+            gh release create "$TAG" $ASSETS "${create[@]}"
           fi

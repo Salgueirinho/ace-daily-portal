@@ -35,7 +35,7 @@ import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { dataDir, IS_COMPILED } from "./paths.ts";
 import { assetName, downloadAssetName } from "./release-assets.ts";
-import { compareVersions, currentVersion, type ReleaseInfo, releaseAsset } from "./update-check.ts";
+import { compareVersions, currentVersion, isDevVersion, type ReleaseInfo, releaseAsset } from "./update-check.ts";
 
 export const SUMS_ASSET = "SHA256SUMS.txt";
 export const UPDATE_DIR = "update";
@@ -101,10 +101,13 @@ export function updateExecutablePath(): string {
   }
 }
 
+/** A packaged release. A development build is never swapped for one. */
+const REPLACEABLE = IS_COMPILED && !isDevVersion();
+
 /** "Auto-update can run here": a packaged binary with a published build for this platform. */
 export function autoUpdateSupported(
   platform: NodeJS.Platform = process.platform,
-  compiled = IS_COMPILED,
+  compiled = REPLACEABLE,
   arch: string = process.arch,
 ): boolean {
   return compiled && assetName(platform, arch) !== null;
@@ -271,6 +274,8 @@ export function pendingUpdate(
   platform: NodeJS.Platform = process.platform,
   arch: string = process.arch,
 ): StagedUpdate | null {
+  // A development build shares the data folder with an installed release: leave its download.
+  if (isDevVersion(current)) return null;
   const staged = readStaged(dir, platform, arch);
   if (!staged) return null;
   if (compareVersions(staged.version, current) > 0) return staged;
@@ -422,7 +427,7 @@ export interface InstallOnQuitOptions {
 /** Write and start the swap script. Returns false when this platform cannot self-update. */
 export function installOnQuit(staged: StagedUpdate, options: InstallOnQuitOptions = {}): boolean {
   const platform = options.platform ?? process.platform;
-  if (!autoUpdateSupported(platform, options.compiled ?? IS_COMPILED, process.arch)) return false;
+  if (!autoUpdateSupported(platform, options.compiled ?? REPLACEABLE, process.arch)) return false;
   const exePath = options.exePath || updateExecutablePath();
   if (!existsSync(exePath) || !existsSync(staged.file)) return false;
 
@@ -476,7 +481,7 @@ export interface ApplyOnStartupOptions {
  */
 export function applyOnStartup(staged: StagedUpdate, options: ApplyOnStartupOptions = {}): boolean {
   const platform = options.platform ?? process.platform;
-  if (!autoUpdateSupported(platform, options.compiled ?? IS_COMPILED, process.arch)) return false;
+  if (!autoUpdateSupported(platform, options.compiled ?? REPLACEABLE, process.arch)) return false;
   const exePath = options.exePath || updateExecutablePath();
   if (!existsSync(exePath) || !existsSync(staged.file)) return false;
 

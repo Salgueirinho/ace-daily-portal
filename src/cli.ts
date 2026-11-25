@@ -27,7 +27,7 @@ import { loadSettings, settingsFile, updateSettings } from "./server/settings.ts
 import { disableStartup, enableStartup, startupStatus } from "./server/startup.ts";
 import { steamLaunchCommand } from "./server/steam-launch.ts";
 import { readStaged } from "./server/update-apply.ts";
-import { checkForUpdate, RELEASES_URL } from "./server/update-check.ts";
+import { checkForUpdate, isDevVersion, RELEASES_URL } from "./server/update-check.ts";
 
 const args = process.argv.slice(2);
 const command = args[0];
@@ -152,6 +152,9 @@ async function main() {
       }
       if (info.available) {
         console.log(`Update available: ${info.latest} (you have ${info.current})`);
+        console.log(info.url);
+      } else if (isDevVersion(info.current)) {
+        console.log(`This is a development build. The latest release is ${info.latest}.`);
         console.log(info.url);
       } else {
         console.log(`Up to date (${info.current}).`);

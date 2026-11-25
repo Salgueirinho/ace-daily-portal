@@ -469,6 +469,16 @@ describe("the exe's fixed place", () => {
     }
   });
 
+  test("a development build always goes there, and any release replaces it", () => {
+    const dev = { ...setup(), version: "0.0.0", versionOf: () => "0.10.0" };
+    writeFileSync(installedExePath(dev.dir), "old copy");
+    expect(readFileSync(ensureInstalledExe(dev), "utf-8")).toBe("new build");
+
+    const release = { ...setup(), version: "0.1.0", versionOf: () => "0.0.0" };
+    writeFileSync(installedExePath(release.dir), "old copy");
+    expect(readFileSync(ensureInstalledExe(release), "utf-8")).toBe("new build");
+  });
+
   test("does nothing uninvited, or outside the packaged Windows exe", () => {
     const options = setup();
     refreshInstalledExe(options);

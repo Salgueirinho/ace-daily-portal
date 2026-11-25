@@ -1,6 +1,6 @@
 {
   "name": "ace-daily-portal",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "description": "In-game AC EVO Daily Racing Portal integration for acevo.gg",
   "type": "module",
   "scripts": {
@@ -21,6 +21,7 @@
     "format:check": "biome check .",
     "check": "bun run typecheck && bun run format:check && bun run test",
     "release:check": "bun run src/scripts/release.ts check",
+    "release:stamp": "bun run src/scripts/release.ts stamp",
     "release:notes": "bun run src/scripts/release.ts notes",
     "build:app-loader": "bun run src/scripts/build-app-loader.ts",
     "discover": "bun run src/scripts/discover-ace.ts",

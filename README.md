@@ -233,36 +233,37 @@ bun run cli mcp                         # Print MCP endpoint info
 
 ## Releasing
 
-The workflow builds and publishes the companions; the Releases page only hosts the result.
-There are two ways to start it.
+The tag is the version. Nothing has to be committed first: the repository stays on `0.0.0`, and
+the release workflow stamps the tag's version into the builds. There are two ways to start it.
 
-**From the Actions UI (recommended: draft + review).**
+**From the Releases page.** **Releases → Draft a new release**, choose a new tag such as `v0.2.0`
+on `main`, write the notes and press **Publish release**. Publishing creates the tag, which starts
+the workflow; it adds the files to that release some minutes later and keeps your title and notes.
+Until then the release is public without its files, and it stays that way if the build fails (fix
+it and re-run the workflow). Saving a draft builds nothing.
 
-1. Bump `package.json` and `src/ui/ingame/app.json` together (the manifest test enforces this).
-2. Add a `## [x.y.z] - YYYY-MM-DD` section to `CHANGELOG.md`; it becomes the release body.
-3. Check it locally if you like: `bun run release:check v0.1.0` (preview notes with
-   `bun run release:notes v0.1.0`).
-4. GitHub → **Actions → Release → Run workflow**, enter `v0.1.0`, keep **draft** on.
-5. The workflow runs the full check, builds the Windows exe, the Linux tarballs and updater
-   assets, packages `ACEUIAppLoader-dailyportal.zip`, writes `SHA256SUMS.txt` and creates a
-   **draft** release. Review the assets and notes, then click **Publish release**.
+**From the Actions page (files first).** **Actions → Release → Run workflow**, enter `v0.2.0`, keep
+**draft** on. It builds everything and creates a **draft** release with all files; review it and
+press **Publish release**. Publishing starts the workflow once more, which sees that the files are
+there and stops. A re-run before that replaces the files and keeps the title and notes.
 
-The tag is created at the dispatched commit if it does not exist; if it does exist, it must
-point at that commit or the check fails. The release body starts as the CHANGELOG section;
-you can edit the draft in the UI, but re-running the workflow replaces the body again. If
-SignPath is enabled, the Windows job waits for signing approval before the draft appears.
+Pushing a tag (`git push origin v0.2.0`) works too and publishes without a review step.
 
-**From a tag (publishes immediately).** `git tag v0.1.0 && git push origin v0.1.0` runs the
-same build and publishes the release without a review step.
+Empty notes are filled from the `## [0.2.0]` section in `CHANGELOG.md` if there is one, otherwise
+from GitHub's generated notes. The workflow refuses a tag that is not three numbers
+(`v0.2.0` or `0.2.0`), is older than a published release, or points at another commit than the one
+being built. If SignPath is enabled, the Windows job waits for signing approval first.
+
+To build a release version locally (to rehearse an update, say), run
+`bun run release:stamp v0.2.0`, build, and undo it with
+`git checkout package.json src/ui/ingame/app.json`.
 
 The in-game app zip's contents merge into `Saved Games\ACE`, exactly like the loader's own
 releases. Verify a download with `Get-FileHash .\DailyPortal.exe -Algorithm SHA256` (or
 `sha256sum`).
 
 A published release is also what makes the update prompt appear: `/api/update` reads this
-repository's newest release. The check refuses a tag that disagrees with `package.json` or has
-no changelog section, and a re-run of the workflow replaces the assets and notes rather than
-failing on the existing release.
+repository's newest release. A build from source (`0.0.0`) is never offered one.
 
 ---
 

@@ -3,10 +3,17 @@
 All notable changes to ACE Daily Portal are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow semver.
 
-The release workflow publishes a `v<version>` tag only when this file has a section for that
-version, so add one before tagging.
+The release tag sets the version. A section here is optional: when one matches the tag and the
+release has no notes of its own, it becomes the release body.
 
 ## [Unreleased]
+
+### Changed
+
+- Releases need no commit: the tag sets the version in the builds, and notes written on GitHub's
+  Releases page are kept. Publishing a reviewed draft no longer builds its files a second time.
+- A build from source reports `0.0.0 (development build)`, is never offered an update and never
+  replaces itself.
 
 ## [0.1.0] - 2026-11-25
 

@@ -8,7 +8,7 @@
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dataDir, dataDirPath, IS_COMPILED } from "./paths.ts";
-import { compareVersions, currentVersion } from "./update-check.ts";
+import { compareVersions, currentVersion, isDevVersion } from "./update-check.ts";
 
 export interface InstalledExeOptions {
   dir?: string;
@@ -53,7 +53,8 @@ export function companionExe(options: InstalledExeOptions = {}): string {
 }
 
 /**
- * Copy the running exe to its fixed place unless that copy is newer, and return the path.
+ * Copy the running exe to its fixed place unless that copy is newer, and return the path. A
+ * development build has no real version, so it always goes there (and any release replaces it).
  * Without a packaged Windows exe there is nothing to copy.
  */
 export function ensureInstalledExe(options: InstalledExeOptions = {}): string {
@@ -64,8 +65,9 @@ export function ensureInstalledExe(options: InstalledExeOptions = {}): string {
 
   const bytes = readFileSync(current);
   if (existsSync(target)) {
-    const version = (options.versionOf ?? exeVersion)(target);
-    const order = version ? compareVersions(version, options.version ?? currentVersion()) : -1;
+    const mine = options.version ?? currentVersion();
+    const version = isDevVersion(mine) ? mine : (options.versionOf ?? exeVersion)(target);
+    const order = version ? compareVersions(version, mine) : -1;
     if (order > 0 || (order === 0 && readFileSync(target).equals(bytes))) return target;
   }
 

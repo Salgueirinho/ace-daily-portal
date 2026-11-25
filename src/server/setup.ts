@@ -36,7 +36,7 @@ import {
 } from "./steam-launch.ts";
 import type { ApiResponse } from "./types.ts";
 import { autoUpdateSupported } from "./update-apply.ts";
-import { currentVersion } from "./update-check.ts";
+import { versionLabel } from "./update-check.ts";
 
 export interface SetupContext {
   origins: Set<string>;
@@ -94,7 +94,7 @@ export async function setupStatus() {
   const found = existsSync(ace);
   const startup = startupStatus();
   return {
-    version: currentVersion(),
+    version: versionLabel(),
     packaged: IS_COMPILED,
     firstRun: !hasSettingsFile(),
     save: { found, path: ace },

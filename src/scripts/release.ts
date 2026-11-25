@@ -1,39 +1,33 @@
 /**
- * Release helpers behind `bun run release:notes` and `bun run release:check`.
+ * Release helpers. The tag is the version: the repository only carries 0.0.0, and the release
+ * workflow stamps the tag's version into the files that end up in the builds, without a commit.
  *
- * The GitHub release body is the CHANGELOG section for the version being tagged; the check
- * refuses a tag that disagrees with package.json/app.json or has no section, so a release can
- * never ship stale notes or a version the update check would misread.
- *
- *   bun run release:check v0.7.0   (already what CI runs)
- *   bun run release:notes v0.7.0 > RELEASE_NOTES.md
+ *   bun run release:check v0.2.0   is this a tag the update check understands, and newer than
+ *                                  the published ones (PUBLISHED_TAGS, whitespace separated)?
+ *   bun run release:stamp v0.2.0   write 0.2.0 into package.json and app.json
+ *   bun run release:notes v0.2.0   the CHANGELOG section, if there is one (exit 1 otherwise)
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import pkg from "../../package.json";
-import manifest from "../ui/ingame/app.json";
+import { compareVersions, DEV_VERSION } from "../server/update-check.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 export const CHANGELOG_PATH = join(ROOT, "CHANGELOG.md");
 
+/** What carries the version into the builds. */
+export const VERSION_FILES = [join(ROOT, "package.json"), join(ROOT, "src", "ui", "ingame", "app.json")];
+
 export interface ReleaseCheckInput {
-  version: string;
-  manifestVersion: string;
-  changelog: string;
-  /** Tag being released, e.g. "v0.7.0". Optional for a plain consistency check. */
-  tag?: string;
+  /** Tag being released, e.g. "v0.7.0" or "0.7.0". */
+  tag: string;
+  /** Tags of the published releases. The tag's own release may be among them. */
+  published?: string[];
 }
 
 export interface ReleaseCheck {
   ok: boolean;
   version: string;
-  tag: string;
   errors: string[];
-}
-
-/** "v0.7.0" -> "v0.7.0", "0.7.0" -> "v0.7.0". */
-export function releaseTag(version: string): string {
-  return version.startsWith("v") ? version : `v${version}`;
 }
 
 export function normalizeVersion(value: string): string {
@@ -66,66 +60,74 @@ export function changelogSection(text: string, version: string): string | null {
   return section || null;
 }
 
+const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+
 export function releaseCheck(input: ReleaseCheckInput): ReleaseCheck {
-  const version = normalizeVersion(input.version);
+  const version = normalizeVersion(input.tag);
   const errors: string[] = [];
 
-  if (!/^\d+\.\d+\.\d+$/.test(version)) {
-    errors.push(`package.json version "${input.version}" is not semver (x.y.z)`);
-  }
-  if (normalizeVersion(input.manifestVersion) !== version) {
-    errors.push(`app.json is ${input.manifestVersion}, package.json is ${version}`);
-  }
-  if (!changelogSection(input.changelog, version)) {
-    errors.push(`CHANGELOG.md has no section for ${version}; add "## [${version}]" before tagging`);
-  }
-  if (input.tag !== undefined && normalizeVersion(input.tag) !== version) {
-    errors.push(`tag ${input.tag} does not match package.json version ${version}`);
+  if (!/^v?\d\S*$/.test(input.tag) || !SEMVER.test(version)) {
+    errors.push(`tag "${input.tag}" must look like v0.2.0 (three numbers)`);
+  } else if (version === DEV_VERSION) {
+    errors.push(`${DEV_VERSION} is the development version and cannot be released`);
+  } else {
+    // A companion only updates to a higher number, so nobody would ever get this one.
+    const newer = (input.published ?? [])
+      .map(normalizeVersion)
+      .filter((other) => SEMVER.test(other) && other !== version && compareVersions(other, version) > 0)
+      .sort(compareVersions)
+      .pop();
+    if (newer) errors.push(`tag ${input.tag} is older than the published ${newer}`);
+    const twin = (input.published ?? []).find((other) => other !== input.tag && normalizeVersion(other) === version);
+    if (twin) errors.push(`${version} is already published as ${twin}`);
   }
 
-  return { ok: errors.length === 0, version, tag: releaseTag(input.tag || version), errors };
+  return { ok: errors.length === 0, version, errors };
 }
 
-/** Check the working tree (what CI runs). */
-export function checkCurrentRelease(tag?: string, changelogPath = CHANGELOG_PATH): ReleaseCheck {
-  return releaseCheck({
-    version: pkg.version,
-    manifestVersion: manifest.version,
-    changelog: readFileSync(changelogPath, "utf-8"),
-    tag,
-  });
+/** Replace the top-level "version" of a JSON file, keeping every other byte. */
+export function stampVersion(json: string, version: string): string {
+  const matches = [...json.matchAll(/^( {2}"version":\s*")[^"]*(")/gm)];
+  if (matches.length !== 1) throw new Error("expected exactly one top-level version");
+  const [match] = matches;
+  return `${json.slice(0, match.index)}${match[1]}${version}${match[2]}${json.slice(match.index + match[0].length)}`;
 }
 
 function usage(): void {
   console.log("Usage:");
-  console.log("  bun run release:check [tag]     Verify versions, tag and changelog section");
-  console.log("  bun run release:notes [version] Print the changelog section for the release body");
+  console.log("  bun run release:check <tag>     Is this tag releasable? (PUBLISHED_TAGS: the published ones)");
+  console.log("  bun run release:stamp <tag>     Write the tag's version into package.json and app.json");
+  console.log("  bun run release:notes <tag>     Print the changelog section, if there is one");
   console.log("");
   console.log("Environment:");
   console.log("  CHANGELOG_PATH                  Read another changelog (defaults to <repo>/CHANGELOG.md)");
 }
 
 function main(): void {
-  const [command, raw = ""] = process.argv.slice(2);
-  const changelogPath = process.env.CHANGELOG_PATH || CHANGELOG_PATH;
-  const version = normalizeVersion(raw || pkg.version);
+  const [command, tag = ""] = process.argv.slice(2);
 
-  if (command === "check") {
-    const result = checkCurrentRelease(raw || undefined, changelogPath);
+  if (tag && (command === "check" || command === "stamp")) {
+    const published = (process.env.PUBLISHED_TAGS ?? "").split(/\s+/).filter(Boolean);
+    const result = releaseCheck({ tag, published });
     if (!result.ok) {
       for (const error of result.errors) console.error(`  ✗ ${error}`);
-      console.error("");
-      console.error(`Release ${result.tag} is not ready.`);
       process.exit(1);
     }
-    console.log(`Release ${result.tag} is consistent (package.json, app.json, CHANGELOG).`);
+    if (command === "check") {
+      console.log(`${tag} can be released as ${result.version}.`);
+      return;
+    }
+    for (const file of VERSION_FILES) {
+      writeFileSync(file, stampVersion(readFileSync(file, "utf-8"), result.version));
+    }
+    console.log(`Stamped ${result.version}. Not for committing: the repository stays on ${DEV_VERSION}.`);
     return;
   }
 
-  if (command === "notes") {
-    const section = changelogSection(readFileSync(changelogPath, "utf-8"), version);
+  if (tag && command === "notes") {
+    const section = changelogSection(readFileSync(process.env.CHANGELOG_PATH || CHANGELOG_PATH, "utf-8"), tag);
     if (!section) {
-      console.error(`CHANGELOG.md has no section for ${version}.`);
+      console.error(`CHANGELOG.md has no section for ${normalizeVersion(tag)}.`);
       process.exit(1);
     }
     console.log(section);

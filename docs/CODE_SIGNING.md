@@ -92,7 +92,7 @@ the same bytes.
 2. `SIGNPATH_ENABLED` and the organization/project/policy variables are set; the API token
    is a repository secret.
 3. The SignPath artifact configuration restricts product name and version; the version
-   matches `package.json`.
+   is the release tag's (the workflow stamps it into the build).
 4. Start the release workflow — **Actions → Release → Run workflow** with the tag and
    **draft** on (or push the tag). Approve the signing request in SignPath when it appears;
    the draft release is created only after the signed exe passes verification.

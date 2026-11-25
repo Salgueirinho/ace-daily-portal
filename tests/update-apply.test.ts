@@ -281,6 +281,13 @@ describe("pendingUpdate", () => {
     }
   });
 
+  test("a development build leaves the installed release's download alone", async () => {
+    const dir = tempDir();
+    const staged = await stage(dir);
+    expect(pendingUpdate(dir, "0.0.0", "linux", "x64")).toBeNull();
+    expect(existsSync(staged.file)).toBe(true);
+  });
+
   test("a newer release replaces the older download", async () => {
     const dir = tempDir();
     const first = await stage(dir);
