@@ -49,7 +49,8 @@ const NOTIFICATIONS_PATH = join(dataDir(), "notifications.json");
 function clock(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  // 24 h like the portal. Bun ignores the Windows region here and would say "09:30 PM".
+  return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 }
 
 function openedRecently(race: DailyRace, now: number): boolean {

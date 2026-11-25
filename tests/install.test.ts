@@ -2,11 +2,14 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { crc32, deflateRawSync } from "node:zlib";
 import {
   appDir,
+  detectGameBuild,
   installApp,
   isSafeZipEntry,
   loaderMetaPath,
+  loaderPackageFromZip,
   otherPackages,
   readLoaderMeta,
   sha256Hex,
@@ -102,6 +105,85 @@ describe("isSafeZipEntry", () => {
     ]) {
       expect(isSafeZipEntry(entry)).toBe(false);
     }
+  });
+});
+
+/** A small zip with stored or deflated entries, like the loader releases. */
+function zip(files: Array<{ name: string; data: string; deflate?: boolean }>): Uint8Array {
+  const bodies: Buffer[] = [];
+  const directory: Buffer[] = [];
+  let offset = 0;
+  for (const file of files) {
+    const raw = Buffer.from(file.data);
+    const data = file.deflate ? deflateRawSync(raw) : raw;
+    const name = Buffer.from(file.name);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(name.length, 26);
+    local.writeUInt16LE(4, 28); // a local extra field the directory does not have
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(file.deflate ? 8 : 0, 10);
+    central.writeUInt32LE(crc32(raw) >>> 0, 16);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(raw.length, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(offset, 42);
+    bodies.push(local, name, Buffer.alloc(4), data);
+    directory.push(central, name);
+    offset += 30 + name.length + 4 + data.length;
+  }
+  const entries = Buffer.concat(directory);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(files.length, 8);
+  end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(entries.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return new Uint8Array(Buffer.concat([...bodies, entries, end, Buffer.from("comment")]));
+}
+
+describe("loaderPackageFromZip", () => {
+  const text = (bytes: Uint8Array) => Buffer.from(bytes).toString();
+  const data = "package ".repeat(200);
+
+  test("unpacks stored and deflated packages, with either slash", () => {
+    for (const deflate of [true, false]) {
+      for (const name of ["mods/ACEUIAppLoader.kspkg", "mods\\ACEUIAppLoader.kspkg"]) {
+        const bytes = zip([
+          { name: "README.txt", data: "hi" },
+          { name, data, deflate },
+        ]);
+        expect(text(loaderPackageFromZip(bytes))).toBe(data);
+      }
+    }
+  });
+
+  test("refuses unsafe paths, a missing package and anything that is not a zip", () => {
+    const good = { name: "mods/ACEUIAppLoader.kspkg", data };
+    expect(() => loaderPackageFromZip(zip([good, { name: "../evil", data: "x" }]))).toThrow("unsafe path");
+    expect(() => loaderPackageFromZip(zip([{ name: "other.txt", data: "x" }]))).toThrow("does not contain");
+    expect(() => loaderPackageFromZip(new TextEncoder().encode("<html>not a zip</html>"))).toThrow("could not read");
+    expect(() => loaderPackageFromZip(new Uint8Array())).toThrow("could not read");
+  });
+
+  test("refuses corrupt and truncated data", () => {
+    const bytes = zip([{ name: "mods/ACEUIAppLoader.kspkg", data }]);
+    bytes[100] ^= 0xff;
+    expect(() => loaderPackageFromZip(bytes)).toThrow("corrupt");
+    expect(() => loaderPackageFromZip(zip([{ name: "mods/ACEUIAppLoader.kspkg", data }]).subarray(0, 300))).toThrow(
+      "could not read",
+    );
+  });
+});
+
+describe("detectGameBuild", () => {
+  test("reads the version near the top of the newest log", () => {
+    const ace = tempAce();
+    expect(detectGameBuild(ace)).toBeNull();
+    mkdirSync(join(ace, "Logs"));
+    writeFileSync(join(ace, "Logs", "log-1.txt"), `Assetto Corsa EVO version 0.9.1+release.6\n${"x".repeat(200_000)}`);
+    expect(detectGameBuild(ace)).toBe("0.9.1+release.6");
   });
 });
 

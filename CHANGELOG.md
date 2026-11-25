@@ -58,6 +58,37 @@ version, so add one before tagging.
   `diagnostics.ts`, `notifications.ts` and `update-apply.ts`, run in CI. It is not a
   project-wide percentage.
 
+### Fixed
+
+- **Windows updates install reliably.** The swap script did not wait for the companion to close
+  when Git's tools were on `PATH` (and never really slept, because `timeout` needs a console
+  input), and did nothing at all when a path contained an accent or `&` (`C:\Users\Gonçalo`).
+  Closing the console window now installs a waiting update too; before, only Ctrl+C and the
+  tray's *Quit* did.
+- A staged update older than the running build is discarded instead of being installed as a
+  downgrade, turning automatic updates off also holds back one that is already downloaded, and
+  the restart after a force-kill opens a window again instead of running invisibly.
+- **The companion window no longer disappears** when the tray icon starts or a toast is shown
+  (`powershell -WindowStyle Hidden` hides the console it shares).
+- **Close with the game** works for the default Steam folder: the process probe compared
+  forward slashes with backslashes and never matched. The probe also no longer blocks the
+  server and the in-game bridge for about a second every ten seconds.
+- The Windows Steam launch option uses `&`, so AC EVO still starts when the exe was moved or
+  deleted. **Re-paste the line** if you already set it.
+- The App Loader zip is unpacked by the companion itself. It relied on `tar`, which cannot read
+  a zip with GNU tar (Linux, Git Bash).
+- A port that is already in use gives a readable message instead of a stack trace and a window
+  that closes at once.
+- When every event page fails to load, the portal keeps the last race list instead of showing
+  an empty one.
+- Diagnostics: user names are redacted in every path style (`C:/Users/`, JSON-escaped, any
+  case), two reports at once no longer swallow the console output for good, and the copied text
+  keeps its characters on Windows.
+- Race notifications use the portal's 24-hour clock, and a sign-in browser that cannot start no
+  longer blocks later sign-ins.
+- Development on Windows: `.gitattributes` keeps LF line endings, `bun run check` and
+  `bun run coverage` pass, and CI also runs on Windows.
+
 ### Changed
 
 - Releases can be started from the GitHub UI (**Actions → Release → Run workflow**,

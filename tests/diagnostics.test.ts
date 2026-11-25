@@ -54,6 +54,21 @@ describe("redactDiagnostics", () => {
     expect(clean).toContain("C:\\Users\\<user>\\Saved Games\\ACE");
   });
 
+  test("finds the Windows user name in every path style", () => {
+    const raw = [
+      "C:/Users/someone/Saved Games/ACE",
+      "c:\\users\\someone\\Downloads",
+      '{"file":"C:\\\\Users\\\\someone\\\\x.json","n":1}',
+      "file:///C:/Users/someone/portal.js",
+    ].join("\n");
+
+    const clean = redactDiagnostics(raw, {});
+
+    expect(clean).not.toContain("someone");
+    expect(clean).toContain("Saved Games/ACE");
+    expect(clean).toContain('"n":1');
+  });
+
   test("leaves ordinary diagnostics untouched", () => {
     const raw = "Version: 0.8.0\nPlatform: win32 x64\nGame build: 0.9.1\nBridge: fresh (0.4s, seq 12)";
     expect(redactDiagnostics(raw, ENV)).toBe(raw);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cacheIdentity, clipboardCommands, parseCachedRaces } from "../src/server/api.ts";
+import { cacheIdentity, clipboardBytes, clipboardCommands, parseCachedRaces } from "../src/server/api.ts";
 
 const NOW = Date.parse("2026-11-23T19:00:00Z");
 
@@ -72,6 +72,13 @@ describe("cacheIdentity", () => {
 
   test("anonymous stays readable", () => {
     expect(cacheIdentity("anonymous")).toBe("anonymous");
+  });
+});
+
+describe("clipboardBytes", () => {
+  test("clip.exe gets UTF-16, everything else UTF-8", () => {
+    expect(Buffer.from(clipboardBytes("✓ ç", "win32")).toString("utf16le")).toBe("✓ ç");
+    expect(Buffer.from(clipboardBytes("✓ ç", "linux")).toString("utf-8")).toBe("✓ ç");
   });
 });
 

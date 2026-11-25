@@ -4,14 +4,15 @@
  * Steam replaces %command% with the game's own launch command. The companion has to start
  * first and outlive the game window:
  *
- *   Windows  cmd /c start "" /min "<DailyPortal.exe>" --steam && %command%
- *            (Steam runs launch options with CreateProcess, so "&" alone is not a shell)
+ *   Windows  cmd /c start "" /min "<DailyPortal.exe>" --steam & %command%
+ *            (Steam runs launch options with CreateProcess, hence cmd /c; "&" rather than "&&"
+ *            so the game still starts when the exe was moved or deleted)
  *   Linux    "<steam-launch.sh>" %command%
  *            (the exe is Windows-only; the script runs the source companion, then execs)
  *
  * The builders are pure so the quoting (spaces, ampersands, quotes) can be unit-tested.
  */
-import { join } from "node:path";
+import { posix } from "node:path";
 
 export interface LaunchContext {
   /** What to start: the exe (compiled) or bun + main.ts (source). */
@@ -47,7 +48,7 @@ export function windowsLaunchOption(context: LaunchContext): string {
   const [program, ...args] = context.command;
   if (!program) throw new Error("launch option needs a program");
   const command = ["start", '""', "/min", cmdQuote(program), ...args.map(cmdQuote)].join(" ");
-  return `cmd /c ${windowsEnv(context)}${command} && %command%`;
+  return `cmd /c ${windowsEnv(context)}${command} & %command%`;
 }
 
 function envPrefix(context: LaunchContext): string {
@@ -77,7 +78,7 @@ export function linuxLaunchOption(wrapperPath: string): string {
   return `${posixQuote(wrapperPath)} %command%`;
 }
 
-/** Where `cli steam-launch --write` puts the wrapper on Linux/macOS. */
+/** Where `cli steam-launch --write` puts the wrapper on Linux/macOS (never used on Windows). */
 export function wrapperPath(dataDir: string): string {
-  return join(dataDir, "steam-launch.sh");
+  return posix.join(dataDir, "steam-launch.sh");
 }

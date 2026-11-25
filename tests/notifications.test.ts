@@ -89,6 +89,17 @@ describe("NotificationCenter", () => {
     expect(events).toEqual(["registration-open"]);
   });
 
+  test("uses the portal's 24-hour clock", () => {
+    const bodies: string[] = [];
+    const { instance } = center({ notify: (event) => void bodies.push(event.body) });
+    const start = new Date(NOW + 3 * 60 * 60_000);
+    const upcoming = race({ status: "scheduled", startTime: start.toISOString() });
+    instance.update([upcoming]);
+    instance.update([{ ...upcoming, status: "open", registrationOpens: new Date(NOW - 60_000).toISOString() }]);
+    const hour = String(start.getHours()).padStart(2, "0");
+    expect(bodies).toEqual([`GT4 Super Sprint · Imola at ${hour}:${String(start.getMinutes()).padStart(2, "0")}.`]);
+  });
+
   test("after a restart, only a freshly opened registration is announced", () => {
     const fresh = center();
     fresh.instance.update([race({ registrationOpens: new Date(NOW - 2 * 60_000).toISOString() })]);
@@ -183,7 +194,8 @@ describe("desktop notifications", () => {
   test("Windows command is a hidden PowerShell toast", () => {
     const command = notificationCommand("win32", "Registration open", "It's ready");
     expect(command?.[0]).toBe("powershell.exe");
-    expect(command).toContain("-WindowStyle");
+    // The helper shares the companion's console: -WindowStyle Hidden would hide that window.
+    expect(command).not.toContain("-WindowStyle");
 
     const encoded = command?.at(-1) ?? "";
     const script = Buffer.from(encoded, "base64").toString("utf16le");

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -106,6 +106,33 @@ describe("launch-at-login entries", () => {
     }
   });
 
+  test.if(process.platform === "win32")(
+    "writes a real shortcut on Windows, and reports a readable error",
+    () => {
+      const home = mkdtempSync(join(tmpdir(), "dp-startup-ção-"));
+      const env = { APPDATA: home };
+      const target = { program: process.execPath, args: [join(home, "my main.ts"), "--login"] };
+      try {
+        const enabled = enableStartup("win32", env, home, target);
+        expect(enabled).toEqual({ ok: true, path: startupEntry("win32", env, home)!.path });
+        expect(existsSync(enabled.path!)).toBe(true);
+        expect(startupStatus("win32", env, home).enabled).toBe(true);
+        expect(disableStartup("win32", env, home).ok).toBe(true);
+        expect(existsSync(enabled.path!)).toBe(false);
+
+        // A folder where the shortcut should go: saving fails with the message, not CLIXML.
+        mkdirSync(enabled.path!);
+        const failed = enableStartup("win32", env, home, target);
+        expect(failed.ok).toBe(false);
+        expect(failed.error).not.toContain("CLIXML");
+        expect(failed.error!.length).toBeGreaterThan(10);
+      } finally {
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+    30_000,
+  );
+
   test("reports unsupported platforms without writing anything", () => {
     const result = enableStartup("freebsd" as NodeJS.Platform, {}, HOME);
     expect(result.ok).toBe(false);
@@ -145,6 +172,12 @@ describe("tray", () => {
   test("the automatic-update checkbox starts from the saved setting", () => {
     expect(trayScript(undefined, true)).toContain("$auto.Checked = $true");
     expect(trayScript(undefined, false)).toContain("$auto.Checked = $false");
+  });
+
+  test("never hides the console it shares with the companion", () => {
+    const source = readFileSync(join(import.meta.dir, "..", "src", "server", "tray.ts"), "utf-8");
+    expect(source).not.toContain('"-WindowStyle"');
+    expect(source).toContain("windowsHide: true");
   });
 
   test("watches the companion process when given its id", () => {

@@ -82,7 +82,11 @@ function registeredBrowsers(): string[] {
       ? `${hive}\\Clients\\StartMenuInternet`
       : `${hive}\\SOFTWARE\\Clients\\StartMenuInternet`;
     try {
-      const out = Bun.spawnSync(["reg", "query", key, "/s"], { stdout: "pipe", stderr: "ignore" }).stdout.toString();
+      const out = Bun.spawnSync(["reg", "query", key, "/s"], {
+        stdout: "pipe",
+        stderr: "ignore",
+        windowsHide: true,
+      }).stdout.toString();
       let inCommand = false;
       for (const line of out.split(/\r?\n/)) {
         if (/^HKEY_/.test(line)) inCommand = /\\shell\\open\\command$/i.test(line.trim());
@@ -341,9 +345,20 @@ export async function startSteamLogin(): Promise<{ ok: boolean; error?: string }
   }
 
   setState({ state: "opening", browser: browser.name, startedAt: Date.now() });
-  const profile = mkdtempSync(join(tmpdir(), "ace-daily-portal-signin-"));
-  const port = await freePort();
-  const proc = Bun.spawn(launchArgs(browser, profile, port), { stdout: "ignore", stderr: "ignore" });
+  let profile = "";
+  let port = 0;
+  let proc: ReturnType<typeof Bun.spawn>;
+  try {
+    profile = mkdtempSync(join(tmpdir(), "ace-daily-portal-signin-"));
+    port = await freePort();
+    proc = Bun.spawn(launchArgs(browser, profile, port), { stdout: "ignore", stderr: "ignore" });
+  } catch (err) {
+    // Without this the state would stay "opening" and every later attempt would be ignored.
+    if (profile) rmSync(profile, { recursive: true, force: true });
+    const error = `Could not open ${browser.name}: ${err instanceof Error ? err.message : String(err)}`;
+    setState({ state: "failed", browser: browser.name, message: error });
+    return { ok: false, error };
+  }
 
   let cancelled = false;
   cancelCurrent = () => {

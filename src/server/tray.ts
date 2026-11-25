@@ -99,18 +99,10 @@ export function startTray(options: StartTrayOptions): TrayHandle | null {
     scriptPath = join(dataDir(), "tray.ps1");
     writeFileSync(scriptPath, trayScript(process.pid, options.autoUpdate));
     spawned = Bun.spawn(
-      [
-        "powershell.exe",
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-WindowStyle",
-        "Hidden",
-        "-File",
-        scriptPath,
-      ],
-      { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
+      ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath],
+      // windowsHide gives the helper its own hidden console. "-WindowStyle Hidden" would hide
+      // the companion's window instead, because the helper inherits that console.
+      { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true },
     );
   } catch (err) {
     log(`tray icon unavailable: ${err instanceof Error ? err.message : err}`);

@@ -18,7 +18,7 @@
  * The asset names come from release-assets.ts, shared with the build script and the release
  * workflow. Everything platform-dependent is injectable for tests.
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -35,13 +35,15 @@ import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { dataDir, IS_COMPILED } from "./paths.ts";
 import { assetName, downloadAssetName } from "./release-assets.ts";
-import { type ReleaseInfo, releaseAsset } from "./update-check.ts";
+import { compareVersions, currentVersion, type ReleaseInfo, releaseAsset } from "./update-check.ts";
 
 export const SUMS_ASSET = "SHA256SUMS.txt";
 export const UPDATE_DIR = "update";
 export const STATE_FILE = "update.json";
 // The Bun runtime makes the compiled Windows exe ~110 MB; Linux/macOS downloads are gzipped.
 export const MAX_UPDATE_BYTES = 200 * 1024 * 1024;
+/** A stalled download must not block later attempts for the rest of the session. */
+const DOWNLOAD_TIMEOUT_MS = 15 * 60_000;
 
 /** Only GitHub may answer an update download, redirects included. */
 const DOWNLOAD_HOSTS = ["github.com", "objects.githubusercontent.com", "githubusercontent.com"];
@@ -131,6 +133,7 @@ function assertDownloadUrl(url: string): URL {
   } catch {
     throw new Error(`not a download URL: ${url}`);
   }
+  if (parsed.protocol !== "https:") throw new Error(`refusing to download over ${parsed.protocol}`);
   if (!DOWNLOAD_HOSTS.some((host) => parsed.hostname === host || parsed.hostname.endsWith(`.${host}`))) {
     throw new Error(`refusing to download from ${parsed.hostname}`);
   }
@@ -139,7 +142,7 @@ function assertDownloadUrl(url: string): URL {
 
 async function fetchBytes(url: string, fetchImpl: typeof fetch, maxBytes: number): Promise<Uint8Array> {
   assertDownloadUrl(url);
-  const response = await fetchImpl(url, { redirect: "follow" });
+  const response = await fetchImpl(url, { redirect: "follow", signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
   if (!response.ok) throw new Error(`download failed with HTTP ${response.status}`);
   if (response.url) {
     // A redirect may land on the asset host; https://github.com itself also checks out.
@@ -190,6 +193,9 @@ export async function stageFromRelease(release: ReleaseInfo, options: StageOptio
   const binary = downloadName.endsWith(".gz") ? new Uint8Array(gunzipSync(bytes)) : bytes;
 
   const target = stagedFile(release.version, options.dir, platform, arch);
+  // A superseded download is never installed; do not leave 110 MB of it behind.
+  const previous = readState(options.dir);
+  if (previous && previous.version !== release.version) clearStaged(options.dir, platform, arch);
   mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
   const part = `${target}.part`;
   writeFileSync(part, binary, { mode: 0o600 });
@@ -245,8 +251,31 @@ export function clearStaged(
   arch: string = process.arch,
 ): void {
   const state = readState(dir);
-  if (state) rmSync(stagedFile(state.version, dir, platform, arch), { force: true });
-  rmSync(statePath(dir), { force: true });
+  for (const file of [state ? stagedFile(state.version, dir, platform, arch) : null, statePath(dir)]) {
+    try {
+      if (file) rmSync(file, { force: true });
+    } catch {
+      // locked (an antivirus scan); pendingUpdate() keeps it from being installed twice
+    }
+  }
+}
+
+/**
+ * The staged update worth installing. A staged build that is not newer than this one (the
+ * player installed a later release by hand, or it is already running) is discarded: installing
+ * it would be a downgrade, or an endless restart loop.
+ */
+export function pendingUpdate(
+  dir?: string,
+  current = currentVersion(),
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): StagedUpdate | null {
+  const staged = readStaged(dir, platform, arch);
+  if (!staged) return null;
+  if (compareVersions(staged.version, current) > 0) return staged;
+  clearStaged(dir, platform, arch);
+  return null;
 }
 
 /** Delete a half-finished swap (safe to call on every start; `.bak` is kept). */
@@ -256,11 +285,6 @@ export function cleanupOldExe(exePath = updateExecutablePath()): void {
   } catch {
     // in use or gone; the next start retries
   }
-}
-
-function batchValue(value: string): string {
-  // Inside "set" everything is literal except "%", which doubles; a quote would end the value.
-  return value.replace(/%/g, "%%").replace(/"/g, "");
 }
 
 export interface InstallScriptOptions {
@@ -273,39 +297,71 @@ export interface InstallScriptOptions {
 }
 
 /**
- * The batch file that finishes the update after this process exits.
+ * The environment install.cmd reads. cmd decodes a batch file in the OEM code page, so a path
+ * written into it ("C:\Users\Gonçalo") comes out wrong; environment variables are Unicode, and
+ * their expansion is not parsed again ("%" and "&" stay literal inside quotes).
+ */
+export function installEnv(options: InstallScriptOptions): Record<string, string> {
+  return {
+    DP_UPDATE_EXE: options.exePath,
+    DP_UPDATE_NEW: options.stagedFile,
+    DP_UPDATE_STATE: options.stateFile ?? join(dirname(options.stagedFile), STATE_FILE),
+    DP_UPDATE_PID: String(options.pid),
+    DP_UPDATE_RELAUNCH: options.relaunch ? "1" : "0",
+  };
+}
+
+/**
+ * The batch file that finishes the update after this process exits; see installEnv() for its
+ * inputs.
  *
  * tasklist is used instead of a shell wait because cmd has no "wait for pid" builtin, and
  * the loop is capped so a stuck instance cannot leave an invisible prompt behind forever.
+ * Tools are called by full path (Git for Windows puts its own "find" on PATH), and "ping" is
+ * the sleep: "timeout" refuses to run without a console input.
  */
-export function installScript(options: InstallScriptOptions): string {
-  const relaunch = options.relaunch ? "1" : "0";
+export function installScript(): string {
   return [
     "@echo off",
-    "setlocal EnableExtensions",
-    `set "EXE=${batchValue(options.exePath)}"`,
-    'set "BAK=%EXE%.bak"',
-    `set "NEW=${batchValue(options.stagedFile)}"`,
-    `set "PID=${options.pid}"`,
+    "setlocal EnableExtensions DisableDelayedExpansion",
+    'set "SYS=%SystemRoot%\\System32"',
+    'set "BAK=%DP_UPDATE_EXE%.bak"',
     "for /l %%i in (1,1,60) do (",
-    '  tasklist /FI "PID eq %PID%" /NH 2>nul | find "%PID%" >nul',
+    '  "%SYS%\\tasklist.exe" /FI "PID eq %DP_UPDATE_PID%" /NH 2>nul | "%SYS%\\find.exe" " %DP_UPDATE_PID% " >nul',
     "  if errorlevel 1 goto install",
-    "  timeout /t 1 /nobreak >nul",
+    '  "%SYS%\\ping.exe" -n 2 127.0.0.1 >nul',
     ")",
     "exit /b 1",
     ":install",
-    'move /y "%EXE%" "%BAK%" >nul 2>nul',
+    'move /y "%DP_UPDATE_EXE%" "%BAK%" >nul 2>nul',
     "if errorlevel 1 exit /b 1",
-    'move /y "%NEW%" "%EXE%" >nul 2>nul',
+    'move /y "%DP_UPDATE_NEW%" "%DP_UPDATE_EXE%" >nul 2>nul',
     "if errorlevel 1 (",
-    '  move /y "%BAK%" "%EXE%" >nul 2>nul',
+    '  move /y "%BAK%" "%DP_UPDATE_EXE%" >nul 2>nul',
     "  exit /b 1",
     ")",
-    `if "${relaunch}"=="1" start "" /min "%EXE%" --login`,
-    'del "%~dp0update.json" >nul 2>nul',
+    'del "%DP_UPDATE_STATE%" >nul 2>nul',
+    'if "%DP_UPDATE_RELAUNCH%"=="1" start "" /min "%DP_UPDATE_EXE%" --login',
     "exit /b 0",
     "",
   ].join("\r\n");
+}
+
+/**
+ * Run a cmd line that outlives this process, with no window of its own. The short-lived cmd
+ * gets a hidden console and `start /b` leaves the real work running in it; a "detached" spawn
+ * has no console at all, so every tool in the batch file would flash a new window.
+ */
+function startHidden(commandLine: string, env: Record<string, string>, cwd?: string): void {
+  const result = spawnSync("cmd.exe", ["/d", "/s", "/c", `"${commandLine}"`], {
+    cwd,
+    env: { ...process.env, ...env },
+    stdio: "ignore",
+    windowsHide: true,
+    windowsVerbatimArguments: true,
+    timeout: 10_000,
+  });
+  if (result.error) throw result.error;
 }
 
 function shellValue(value: string): string {
@@ -375,20 +431,20 @@ export function installOnQuit(staged: StagedUpdate, options: InstallOnQuitOption
   const relaunch = options.relaunch !== false;
   try {
     mkdirSync(dirname(scriptPath), { recursive: true, mode: 0o700 });
-    const script = windows
-      ? installScript({ exePath, stagedFile: staged.file, pid: options.pid ?? process.pid, relaunch })
-      : posixInstallScript({
-          exePath,
-          stagedFile: staged.file,
-          pid: options.pid ?? process.pid,
-          relaunch,
-          stateFile: statePath(options.dir),
-        });
+    const values: InstallScriptOptions = {
+      exePath,
+      stagedFile: staged.file,
+      pid: options.pid ?? process.pid,
+      relaunch,
+      stateFile: statePath(options.dir),
+    };
+    const script = windows ? installScript() : posixInstallScript(values);
     writeFileSync(scriptPath, script, { mode: windows ? 0o600 : 0o700 });
     if (!windows) chmodSync(scriptPath, 0o700);
     if (options.start !== false) {
       if (windows) {
-        spawn("cmd.exe", ["/c", scriptPath], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+        // Run from its own folder by name: a data path with "&" or "%" never reaches cmd's parser.
+        startHidden('start "" /b cmd.exe /d /c .\\install.cmd', installEnv(values), updateDir(options.dir));
       } else {
         spawn("/bin/sh", [scriptPath], { detached: true, stdio: "ignore" }).unref();
       }
@@ -404,6 +460,8 @@ export interface ApplyOnStartupOptions {
   dir?: string;
   /** Arguments for the re-executed companion; defaults to this process's. */
   args?: string[];
+  /** Start the new build minimized (Windows): a Steam or login launch has no window to show. */
+  minimized?: boolean;
   /** Overrides for tests: the swap only runs on a packaged build with a release target. */
   platform?: NodeJS.Platform;
   compiled?: boolean;
@@ -454,17 +512,24 @@ export function applyOnStartup(staged: StagedUpdate, options: ApplyOnStartupOpti
     rmSync(staged.file, { force: true });
     clearStaged(options.dir, platform, process.arch);
   } catch {
-    // the state file stays; the checks below stop a second install of the same build
+    // the state file stays; pendingUpdate() stops a second install of the same build
   }
 
   if (options.relaunch === false) return true;
 
+  // A compiled binary's argv is ["bun", "<embedded path>", ...args].
+  const args = options.args ?? process.argv.slice(2);
   try {
-    spawn(exePath, options.args ?? process.argv.slice(1), {
-      detached: true,
-      stdio: "ignore",
-      windowsHide: true,
-    }).unref();
+    if (platform === "win32") {
+      // A new console window: a detached child would have none, and the player's window
+      // ("leave this open while you play") would silently disappear.
+      const flags = args.filter((arg) => /^--[a-z-]+$/.test(arg)).join(" ");
+      startHidden(`start "" ${options.minimized ? "/min " : ""}"%DP_UPDATE_EXE%" ${flags}`.trim(), {
+        DP_UPDATE_EXE: exePath,
+      });
+    } else {
+      spawn(exePath, args, { detached: true, stdio: "ignore" }).unref();
+    }
   } catch {
     // installed but not restarted; the next Steam launch picks it up
   }

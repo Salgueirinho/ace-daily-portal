@@ -4,22 +4,24 @@
  * install folder is never touched.
  */
 import {
-  copyFileSync,
+  closeSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { APP_FILES } from "./assets.ts";
 import { aceSavedGamesDir } from "./discovery.ts";
 import { fetchWithRetry } from "./http.ts";
 import { dataDir, dataDirPath } from "./paths.ts";
+import { readZip } from "./zip.ts";
 
 export const APP_NAME = "dailyportal";
 const LOADER_REPO = "dreasgrech/ACEUIAppLoader";
@@ -84,6 +86,16 @@ export function otherPackages(aceDir = aceSavedGamesDir()): string[] {
   return readdirSync(mods).filter((f) => f.toLowerCase().endsWith(".kspkg") && !/^ACEUIAppLoader/i.test(f));
 }
 
+function readHead(file: string, bytes: number): string {
+  const buffer = Buffer.alloc(bytes);
+  const fd = openSync(file, "r");
+  try {
+    return buffer.subarray(0, readSync(fd, buffer, 0, bytes, 0)).toString("utf-8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** The game build from the newest game log, e.g. "0.9.1+release.6". */
 export function detectGameBuild(aceDir = aceSavedGamesDir()): string | null {
   const logs = join(aceDir, "Logs");
@@ -94,9 +106,7 @@ export function detectGameBuild(aceDir = aceSavedGamesDir()): string | null {
     .sort((a, b) => b.t - a.t);
   for (const { f } of newest.slice(0, 5)) {
     // The version line is near the top; no need to read a 400 MB log in full.
-    const head = readFileSync(join(logs, f))
-      .subarray(0, 64 * 1024)
-      .toString("utf-8");
+    const head = readHead(join(logs, f), 64 * 1024);
     const match = head.match(/version (\d+\.\d+\.\d+\+release\.\d+)/);
     if (match) return match[1];
   }
@@ -227,43 +237,39 @@ export function isSafeZipEntry(entry: string): boolean {
   return !normalized.split("/").includes("..");
 }
 
+/** The loader package inside a release zip. Refuses a zip with any unsafe path in it. */
+export function loaderPackageFromZip(bytes: Uint8Array): Uint8Array {
+  const entries = readZip(bytes);
+  const unsafe = entries.find((entry) => !isSafeZipEntry(entry.name));
+  if (unsafe) throw new Error(`the release zip contains an unsafe path: ${unsafe.name}`);
+  const pkg = entries.find((entry) => entry.name.replace(/\\/g, "/") === "mods/ACEUIAppLoader.kspkg");
+  if (!pkg) throw new Error("the release zip does not contain mods\\ACEUIAppLoader.kspkg");
+  return pkg.read();
+}
+
 /** Download a loader release and merge its `mods` folder into Saved Games\ACE. */
 export async function installLoader(release: LoaderRelease, aceDir = aceSavedGamesDir()): Promise<void> {
-  const work = mkdtempSync(join(tmpdir(), "ace-daily-portal-loader-"));
+  const res = await fetchWithRetry(
+    release.url,
+    { headers: { "User-Agent": "ace-daily-portal" } },
+    { attempts: 3, timeoutMs: 60_000 },
+  );
+  if (!res.ok) throw new Error(`download failed (${res.status})`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const problem = verifyLoaderDownload(release, bytes);
+  if (problem) throw new Error(problem);
+
+  const pkg = loaderPackageFromZip(bytes);
+  mkdirSync(join(aceDir, "mods", "uiresources", "ACEUIAppLoader"), { recursive: true });
+  // Write beside it and rename, so a full disk cannot leave the game a truncated package.
+  const target = join(aceDir, "mods", "ACEUIAppLoader.kspkg");
+  const part = `${target}.part`;
   try {
-    const zip = join(work, "loader.zip");
-    const res = await fetchWithRetry(
-      release.url,
-      { headers: { "User-Agent": "ace-daily-portal" } },
-      { attempts: 3, timeoutMs: 60_000 },
-    );
-    if (!res.ok) throw new Error(`download failed (${res.status})`);
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    const problem = verifyLoaderDownload(release, bytes);
-    if (problem) throw new Error(problem);
-    await Bun.write(zip, bytes);
-
-    // tar.exe ships with Windows 10 and later and reads zip files.
-    const list = Bun.spawnSync(["tar", "-tf", zip], { stdout: "pipe", stderr: "pipe" });
-    if (list.exitCode !== 0) throw new Error(`could not read the zip: ${list.stderr.toString().trim()}`);
-    const unsafe = list.stdout
-      .toString()
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .find((entry) => !isSafeZipEntry(entry));
-    if (unsafe) throw new Error(`the release zip contains an unsafe path: ${unsafe}`);
-
-    const out = join(work, "x");
-    mkdirSync(out);
-    const tar = Bun.spawnSync(["tar", "-xf", zip, "-C", out], { stdout: "ignore", stderr: "pipe" });
-    if (tar.exitCode !== 0) throw new Error(`could not unpack the zip: ${tar.stderr.toString().trim()}`);
-
-    const pkg = join(out, "mods", "ACEUIAppLoader.kspkg");
-    if (!existsSync(pkg)) throw new Error("the release zip does not contain mods\\ACEUIAppLoader.kspkg");
-    mkdirSync(join(aceDir, "mods", "uiresources", "ACEUIAppLoader"), { recursive: true });
-    copyFileSync(pkg, join(aceDir, "mods", "ACEUIAppLoader.kspkg"));
-    writeLoaderMeta(release);
-  } finally {
-    rmSync(work, { recursive: true, force: true });
+    writeFileSync(part, pkg);
+    renameSync(part, target);
+  } catch (err) {
+    rmSync(part, { force: true });
+    throw err;
   }
+  writeLoaderMeta(release);
 }

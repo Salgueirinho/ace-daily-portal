@@ -196,14 +196,21 @@ export function enableStartup(
   try {
     mkdirSync(dirname(entry.path), { recursive: true });
     if (entry.platform === "windows") {
-      const encoded = Buffer.from(windowsShortcutScript(entry.path, target), "utf16le").toString("base64");
+      // PowerShell reports -EncodedCommand errors as CLIXML; print the plain message instead.
+      const script = [
+        "try {",
+        windowsShortcutScript(entry.path, target),
+        "} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }",
+      ].join("\n");
+      const encoded = Buffer.from(script, "utf16le").toString("base64");
       const result = Bun.spawnSync(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
-        { stdout: "pipe", stderr: "pipe" },
+        { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true },
       );
       if (result.exitCode !== 0) {
-        const detail = result.stderr.toString().trim().split(/\r?\n/)[0] || "PowerShell failed";
-        return { ok: false, path: entry.path, error: detail };
+        const lines = result.stderr.toString().split(/\r?\n/);
+        const detail = lines.find((line) => line.trim() && !/^(#< CLIXML|<Objs)/.test(line))?.trim();
+        return { ok: false, path: entry.path, error: detail || "PowerShell could not write the shortcut" };
       }
     } else if (entry.platform === "macos") {
       writeFileSync(entry.path, launchAgentPlist(target), { mode: 0o644 });

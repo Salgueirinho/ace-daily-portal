@@ -25,6 +25,12 @@ describe("parseLcov", () => {
     ]);
   });
 
+  test("reads Windows paths", () => {
+    const records = parseLcov("SF:src\\server\\acevo.ts\r\nLF:10\r\nLH:9\r\nend_of_record\r\n");
+    expect(records).toEqual([{ file: "src/server/acevo.ts", lines: 10, hit: 9 }]);
+    expect(checkCoverage(records, { "src/server/acevo.ts": 80 }).ok).toBe(true);
+  });
+
   test("ignores an incomplete record", () => {
     expect(parseLcov("SF:src/x.ts\nLF:10\n")).toEqual([]);
   });

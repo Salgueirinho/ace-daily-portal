@@ -41,7 +41,8 @@ export function parseLcov(text: string): FileCoverage[] {
 
   for (const line of text.split(/\r?\n/)) {
     if (line.startsWith("SF:")) {
-      file = line.slice(3).trim();
+      // Bun writes backslashes on Windows; the budget uses repo-style paths.
+      file = line.slice(3).trim().replace(/\\/g, "/");
     } else if (line.startsWith("LF:")) {
       lines = Number(line.slice(3));
     } else if (line.startsWith("LH:")) {

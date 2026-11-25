@@ -25,7 +25,7 @@ describe("Windows launch option", () => {
     const line = windowsLaunchOption({
       command: ["C:\\Users\\me\\Downloads\\DailyPortal.exe", "--steam"],
     });
-    expect(line).toBe('cmd /c start "" /min "C:\\Users\\me\\Downloads\\DailyPortal.exe" "--steam" && %command%');
+    expect(line).toBe('cmd /c start "" /min "C:\\Users\\me\\Downloads\\DailyPortal.exe" "--steam" & %command%');
   });
 
   test("carries a non-default port and save folder", () => {

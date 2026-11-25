@@ -69,7 +69,8 @@ export function redactDiagnostics(input: string, env: Record<string, string | un
   text = text.replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "<email>");
   const home = env.HOME || env.USERPROFILE;
   if (home) text = text.split(home).join("~");
-  text = text.replace(/(\b[A-Za-z]:\\Users\\)[^\\\r\n]+/g, "$1<user>");
+  // Any slash style and any case: logs carry C:\Users\, C:/Users/ and JSON's C:\\Users\\.
+  text = text.replace(/(\b[A-Za-z]:[\\/]+Users[\\/]+)[^\\/\r\n"]+/gi, "$1<user>");
   text = text.replace(/(\/home\/|\/Users\/)[^/\r\n]+/g, "$1<user>");
 
   return text;
@@ -154,8 +155,20 @@ function pruneReports(dir: string): void {
   }
 }
 
-/** Build the report and write it under the companion's data folder. */
-export async function buildDiagnostics(): Promise<DiagnosticsBundle> {
+let building: Promise<DiagnosticsBundle> | null = null;
+
+/**
+ * Build the report and write it under the companion's data folder. One at a time: the doctor
+ * report captures console.log, and two overlapping captures would leave it captured for good.
+ */
+export function buildDiagnostics(): Promise<DiagnosticsBundle> {
+  building ??= writeReport().finally(() => {
+    building = null;
+  });
+  return building;
+}
+
+async function writeReport(): Promise<DiagnosticsBundle> {
   const sections = [
     "ACE Daily Portal diagnostics",
     `Generated: ${new Date().toISOString()}`,

@@ -1,8 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   extractRegisterFormDetails,
+  fetchDailyRaces,
+  invalidateEventPages,
   isSignedInHtml,
   mapStatus,
   ParserStaleError,
@@ -265,5 +267,26 @@ describe("parseWithdrawUrl", () => {
 
   test("a modal without the link (grid locked or signed out) is null", () => {
     expect(parseWithdrawUrl("<h2>Are you sure?</h2><button>Cancel</button>")).toBeNull();
+  });
+});
+
+describe("fetchDailyRaces", () => {
+  const original = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = original;
+    invalidateEventPages();
+  });
+
+  test("every event page failing is an error, not an empty schedule", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) =>
+      String(input).endsWith("/daily-races")
+        ? new Response(dailyRacesHtml)
+        : new Response("gone", { status: 404 })) as unknown as typeof fetch;
+
+    const result = await fetchDailyRaces(null);
+    expect(result.success).toBe(false);
+    expect(result.races).toBeUndefined();
+    expect(result.stale).toBeUndefined();
+    expect(result.error).toContain("acevo.gg answered");
   });
 });

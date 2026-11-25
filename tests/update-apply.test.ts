@@ -5,10 +5,13 @@ import { join } from "node:path";
 import {
   applyOnStartup,
   autoUpdateSupported,
+  cleanupOldExe,
   clearStaged,
+  installEnv,
   installOnQuit,
   installScript,
   parseChecksums,
+  pendingUpdate,
   posixInstallScript,
   readStaged,
   sha256Hex,
@@ -16,6 +19,7 @@ import {
   stagedVersion,
   stageFromRelease,
   updateDir,
+  updateExecutablePath,
 } from "../src/server/update-apply.ts";
 import type { ReleaseInfo } from "../src/server/update-check.ts";
 
@@ -201,6 +205,22 @@ describe("stageFromRelease", () => {
     ).rejects.toThrow("refusing to download");
   });
 
+  test("only downloads over https, from a real URL, and reports HTTP errors", async () => {
+    const from = (url: string): ReleaseInfo => ({
+      ...release(),
+      assets: [
+        { name: "DailyPortal-linux-x64.gz", url, size: 8 },
+        { name: "SHA256SUMS.txt", url: SUMS_URL, size: 80 },
+      ],
+    });
+    const options = { dir: tempDir(), fetchImpl: updaterFetch(), platform: "linux" as const, arch: "x64" };
+    await expect(stageFromRelease(from("http://github.com/x"), options)).rejects.toThrow("refusing to download");
+    await expect(stageFromRelease(from("not a url"), options)).rejects.toThrow("not a download URL");
+    await expect(stageFromRelease(release(), { ...options, fetchImpl: updaterFetch({ status: 503 }) })).rejects.toThrow(
+      "HTTP 503",
+    );
+  });
+
   test("caps the download size", async () => {
     await expect(
       stageFromRelease(release(), {
@@ -241,6 +261,38 @@ describe("stageFromRelease", () => {
   });
 });
 
+describe("pendingUpdate", () => {
+  const stage = async (dir: string) =>
+    stageFromRelease(release(), { dir, fetchImpl: updaterFetch(), platform: "linux", arch: "x64" });
+
+  test("offers a staged build that is newer than this one", async () => {
+    const dir = tempDir();
+    await stage(dir);
+    expect(pendingUpdate(dir, "0.8.0", "linux", "x64")?.version).toBe("9.9.9");
+  });
+
+  test("discards a staged build that would be a downgrade or a reinstall", async () => {
+    for (const current of ["9.9.9", "10.0.0"]) {
+      const dir = tempDir();
+      const staged = await stage(dir);
+      expect(pendingUpdate(dir, current, "linux", "x64")).toBeNull();
+      expect(existsSync(staged.file)).toBe(false);
+      expect(readStaged(dir, "linux", "x64")).toBeNull();
+    }
+  });
+
+  test("a newer release replaces the older download", async () => {
+    const dir = tempDir();
+    const first = await stage(dir);
+    await stageFromRelease(
+      { ...release(), version: "9.9.10" },
+      { dir, fetchImpl: updaterFetch(), platform: "linux", arch: "x64" },
+    );
+    expect(existsSync(first.file)).toBe(false);
+    expect(readStaged(dir, "linux", "x64")?.version).toBe("9.9.10");
+  });
+});
+
 describe("auto-update support", () => {
   test("packaged builds with a published target self-update", () => {
     expect(autoUpdateSupported("win32", true, "x64")).toBe(true);
@@ -259,41 +311,65 @@ describe("auto-update support", () => {
 
 describe("installing", () => {
   test("the Windows swap script waits for the pid, keeps a backup and relaunches", () => {
-    const script = installScript({
-      exePath: "C:\\Users\\me\\Downloads\\DailyPortal.exe",
-      stagedFile: "C:\\Users\\me\\AppData\\Local\\ACE Daily Portal\\update\\DailyPortal-9.9.9.exe",
-      pid: 4321,
-      relaunch: true,
-    });
-    expect(script).toContain('set "EXE=C:\\Users\\me\\Downloads\\DailyPortal.exe"');
-    expect(script).toContain('set "PID=4321"');
-    expect(script).toContain('tasklist /FI "PID eq %PID%"');
-    expect(script).toContain('move /y "%EXE%" "%BAK%"');
-    expect(script).toContain('move /y "%NEW%" "%EXE%"');
-    expect(script).toContain('start "" /min "%EXE%" --login');
+    const script = installScript();
+    expect(script).toContain('tasklist.exe" /FI "PID eq %DP_UPDATE_PID%"');
+    expect(script).toContain('move /y "%DP_UPDATE_EXE%" "%BAK%"');
+    expect(script).toContain('move /y "%DP_UPDATE_NEW%" "%DP_UPDATE_EXE%"');
+    expect(script).toContain('if "%DP_UPDATE_RELAUNCH%"=="1" start "" /min "%DP_UPDATE_EXE%" --login');
     expect(script).toContain("\r\n");
+    // Bare names can resolve to Git's GNU tools, and "timeout" needs a console input.
+    expect(script).not.toMatch(/(^|[|\s])(find|tasklist|timeout|ping) /m);
   });
 
-  test("a game-triggered quit installs without starting the companion again", () => {
-    const script = installScript({
-      exePath: "C:\\DailyPortal.exe",
-      stagedFile: "C:\\data\\update\\DailyPortal-9.9.9.exe",
-      pid: 1,
+  test("paths reach the Windows script through the environment, unescaped", () => {
+    const env = installEnv({
+      exePath: "C:\\Users\\Gonçalo\\100% A&B\\DailyPortal.exe",
+      stagedFile: join("C:\\data", "update", "DailyPortal-9.9.9.exe"),
+      pid: 4321,
       relaunch: false,
     });
-    expect(script).toContain('if "0"=="1" start');
-    expect(script).not.toContain('if "1"=="1" start');
+    expect(env.DP_UPDATE_EXE).toBe("C:\\Users\\Gonçalo\\100% A&B\\DailyPortal.exe");
+    expect(env.DP_UPDATE_STATE).toBe(join("C:\\data", "update", "update.json"));
+    expect(env.DP_UPDATE_PID).toBe("4321");
+    expect(env.DP_UPDATE_RELAUNCH).toBe("0");
+    expect(installEnv({ exePath: "x", stagedFile: "y", pid: 1, relaunch: true }).DP_UPDATE_RELAUNCH).toBe("1");
+    // Nothing path-dependent may end up inside the batch file.
+    expect(/^[\x00-\x7f]*$/.test(installScript())).toBe(true);
   });
 
-  test("percent signs in a path are doubled for batch", () => {
-    const script = installScript({
-      exePath: "C:\\100%\\DailyPortal.exe",
-      stagedFile: "C:\\data\\update\\x.exe",
-      pid: 1,
-      relaunch: true,
-    });
-    expect(script).toContain('set "EXE=C:\\100%%\\DailyPortal.exe"');
-  });
+  test.if(process.platform === "win32")(
+    "the Windows script really waits and swaps, whatever the path",
+    async () => {
+      for (const name of ["plain", "Gonçalo ção", "A&B 100% (x)"]) {
+        const dir = join(tempDir(), name);
+        mkdirSync(updateDir(dir), { recursive: true });
+        const exePath = join(dir, "DailyPortal.exe");
+        const file = stagedFile("9.9.9", dir, "win32", "x64");
+        writeFileSync(exePath, "old");
+        writeFileSync(file, "new");
+        const state = { version: "9.9.9", sha256: HASH, stagedAt: 1 };
+        writeFileSync(join(updateDir(dir), "update.json"), JSON.stringify(state));
+
+        const companion = Bun.spawn(["ping.exe", "-n", "60", "127.0.0.1"], { stdout: "ignore", windowsHide: true });
+        const started = installOnQuit(
+          { ...state, file },
+          { dir, exePath, platform: "win32", compiled: true, pid: companion.pid, relaunch: false },
+        );
+        expect(started).toBe(true);
+        await Bun.sleep(1500);
+        expect(readFileSync(exePath, "utf-8")).toBe("old"); // still running: untouched
+
+        companion.kill();
+        await companion.exited;
+        for (let i = 0; i < 80 && existsSync(join(updateDir(dir), "update.json")); i += 1) await Bun.sleep(100);
+        expect(readFileSync(exePath, "utf-8")).toBe("new");
+        expect(readFileSync(`${exePath}.bak`, "utf-8")).toBe("old");
+        expect(existsSync(join(updateDir(dir), "update.json"))).toBe(false);
+        await Bun.sleep(300); // let cmd release the folder before it is deleted
+      }
+    },
+    45_000,
+  );
 
   test("the POSIX swap script waits, swaps, keeps a backup and removes the state", () => {
     const script = posixInstallScript({
@@ -347,9 +423,7 @@ describe("installing", () => {
       { dir, exePath, platform: "win32", compiled: true, start: false, pid: 99, relaunch: false },
     );
     expect(ok).toBe(true);
-    const script = readFileSync(join(updateDir(dir), "install.cmd"), "utf-8");
-    expect(script).toContain('set "PID=99"');
-    expect(script).toContain(exePath);
+    expect(readFileSync(join(updateDir(dir), "install.cmd"), "utf-8")).toBe(installScript());
   });
 
   test("installOnQuit writes an executable install.sh on Linux", () => {
@@ -421,6 +495,35 @@ describe("installing", () => {
     expect(readFileSync(exePath, "utf-8")).toBe("new");
     if (process.platform !== "win32") expect(statSync(exePath).mode & 0o777).toBe(0o700);
     expect(readStaged(dir, "linux", "x64")).toBeNull();
+  });
+
+  test("a failed copy puts the running binary back", () => {
+    const dir = tempDir();
+    const exePath = join(dir, "DailyPortal.exe");
+    const staged = join(dir, "staged-folder"); // copying a folder over a file fails
+    mkdirSync(staged);
+    writeFileSync(exePath, "old");
+    expect(
+      applyOnStartup(
+        { version: "9.9.9", sha256: HASH, file: staged, stagedAt: 1 },
+        { dir, exePath, platform: "win32", compiled: true, relaunch: false },
+      ),
+    ).toBe(false);
+    expect(readFileSync(exePath, "utf-8")).toBe("old");
+    expect(existsSync(`${exePath}.old`)).toBe(false);
+  });
+
+  test("cleanupOldExe removes a half-finished swap and keeps the backup", () => {
+    const dir = tempDir();
+    const exePath = join(dir, "DailyPortal.exe");
+    for (const suffix of ["", ".old", ".bak"]) writeFileSync(exePath + suffix, "x");
+    cleanupOldExe(exePath);
+    expect(existsSync(`${exePath}.old`)).toBe(false);
+    expect(existsSync(`${exePath}.bak`)).toBe(true);
+  });
+
+  test("updateExecutablePath is the running binary", () => {
+    expect(existsSync(updateExecutablePath())).toBe(true);
   });
 
   test("applyOnStartup refuses when the staged file is gone", () => {

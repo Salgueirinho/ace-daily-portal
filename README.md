@@ -35,7 +35,7 @@ The companion has to be running before AC EVO loads its UI. You can either leave
 **Windows** (the printed line looks like this):
 
 ```
-cmd /c start "" /min "C:\Users\you\Downloads\DailyPortal.exe" --steam && %command%
+cmd /c start "" /min "C:\Users\you\Downloads\DailyPortal.exe" --steam & %command%
 ```
 
 **Linux/Proton** (`--steam-launch --write` creates the wrapper first):
