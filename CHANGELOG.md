@@ -8,9 +8,42 @@ version, so add one before tagging.
 
 ## [Unreleased]
 
-## [0.9.0] - 2026-11-25
+## [0.1.0] - 2026-11-25
+
+The first release. Earlier version numbers were development builds; their notes are under
+**Development history** below.
 
 ### Added
+
+- **acevo.gg daily races, in the browser and inside AC EVO**: upcoming races by time or series,
+  sign-in, registering with a car choice, withdrawing, and joining your server from the menus.
+- **Results**: your race history, full classifications and season standings.
+- **Race notifications** on the desktop and in game: registration opened, your server is up, and
+  a 10-minute warning.
+- **In-game app** for the ACE UI App Loader (F7), with controller navigation in the menus.
+- **Windows: one exe, no terminal.** `DailyPortal.exe` runs in the background with a tray icon.
+  Its settings page installs the in-game app and the App Loader, and covers start with AC EVO,
+  start with Windows, close with the game and automatic updates.
+- **Start with AC EVO** through Steam's launch options. Options you already have (another
+  starter, game arguments) are kept, and removing it puts them back.
+- **Linux x64 and arm64** builds for AC EVO under Proton.
+- **Automatic updates**, checked against the release's `SHA256SUMS.txt` and installed on quit.
+- **Diagnostics report** for bug reports: local only, with cookies, join strings, server
+  addresses and account paths removed.
+
+### Upgrading from a development build
+
+A build numbered 0.3.0 to 0.9.0 counts as newer than this release, so it neither updates to it
+nor is replaced by it. On Windows, quit the companion and copy the new `DailyPortal.exe` over
+the one in `%LOCALAPPDATA%\ACE Daily Portal`, if there is one.
+
+## Development history
+
+Notes from before the first release, under the version numbers used at the time.
+
+### [0.9.0] - 2026-11-25
+
+#### Added
 
 - **An app icon**: the portal's red bars on the exe, in the tray and in the browser tab.
 - **A settings page** (`/setup`, also in the tray menu): installs the in-game app and the App
@@ -71,7 +104,7 @@ version, so add one before tagging.
   `diagnostics.ts`, `notifications.ts` and `update-apply.ts`, run in CI. It is not a
   project-wide percentage.
 
-### Fixed
+#### Fixed
 
 - **Windows updates install reliably.** The swap script did not wait for the companion to close
   when Git's tools were on `PATH` (and never really slept, because `timeout` needs a console
@@ -100,7 +133,7 @@ version, so add one before tagging.
 - Development on Windows: `.gitattributes` keeps LF line endings, `bun run check` and
   `bun run coverage` pass, and CI also runs on Windows.
 
-### Changed
+#### Changed
 
 - **No terminal window on Windows.** `DailyPortal.exe` runs in the background with a tray icon.
   Starting it again opens the portal; problems show a message box, and everything it prints goes
@@ -140,16 +173,16 @@ version, so add one before tagging.
   now reads **PROCESSING**.
 - The parser selectors moved into `ACEVO_SELECTORS`; behaviour is unchanged.
 
-### Removed
+#### Removed
 
 - **Track B (native `.kspkg` main-menu injection)**: `src/scripts/build-kspkg.ts`, the
   `build:kspkg` script, `bun run cli build kspkg`, the MCP `build_kspkg` tool and the
   `vendor/ACEvo.Package` / `vendor/ace-kspkg` submodules. The App Loader already shows the portal
   in the menus and the HUD without repacking stock UI.
 
-## [0.8.0] - 2026-11-25
+### [0.8.0] - 2026-11-25
 
-### Added
+#### Added
 
 - Automatic updates, on by default (`bun run cli auto-update on|off`, the tray's *Update
   automatically* and `ACE_DAILY_PORTAL_AUTO_UPDATE`). A newer release is downloaded into
@@ -175,7 +208,7 @@ version, so add one before tagging.
 - Two toggles in the in-game App Loader settings panel. The adapter pushes only the key that
   changed over the bridge, and mirrors the companion's values when the loader exposes a setter.
 
-### Changed
+#### Changed
 
 - The tray menu gained *Update automatically* (checkable) and its *Check for updates* now
   stages the download when automatic updates are on.
@@ -184,9 +217,9 @@ version, so add one before tagging.
 - `bun run doctor` prints the settings file, both switches, any staged update and whether the
   game process probe is available.
 
-## [0.7.0] - 2026-11-23
+### [0.7.0] - 2026-11-23
 
-### Added
+#### Added
 
 - Windows tray icon for the companion: open the portal, check for updates, quit. It exits with
   the companion and cleans itself up if the companion is force-killed; without PowerShell the
@@ -199,9 +232,9 @@ version, so add one before tagging.
   `ACE_DAILY_PORTAL_UPDATE_CHECK=off`). It stays silent without a release or network.
 - `bun run cli update`, and the startup state in `bun run doctor`.
 
-## [0.6.0] - 2026-11-23
+### [0.6.0] - 2026-11-23
 
-### Added
+#### Added
 
 - RESULTS view with the player's paginated acevo.gg history, month groups, load more, and a
   wins/podiums/best-finish summary.
@@ -212,13 +245,13 @@ version, so add one before tagging.
 - `bun run cli results list|race|standings`, and the MCP tools `list_my_results`,
   `get_race_classification` and `get_series_standings` (12 tools total).
 
-### Changed
+#### Changed
 
 - The in-game file bridge now carries query strings, so paginated results work in game.
 
-## [0.5.0] - 2026-11-23
+### [0.5.0] - 2026-11-23
 
-### Added
+#### Added
 
 - Race notifications: registration opened (once per series), your server opened, and a
   10-minute warning, delivered as desktop toasts and in-game toasts.
@@ -230,14 +263,14 @@ version, so add one before tagging.
 - One MCP server/transport per client session, `get_registration_form`, and a doctor command.
 - Uninstall command, idempotent repair, cross-platform clipboard.
 
-### Changed
+#### Changed
 
 - The portal was rebuilt around UP NEXT / BY SERIES views with a detail sheet, keyboard
   navigation, and in-menu server joining.
 
-## [0.3.0] - 2026-11-23
+### [0.3.0] - 2026-11-23
 
-### Added
+#### Added
 
 - First public shape: daily race scraping, acevo.gg sign-in, register/withdraw with car choice,
   the in-game app built for the ACE UI App Loader, and the file bridge between game and server.

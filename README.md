@@ -240,9 +240,9 @@ There are two ways to start it.
 
 1. Bump `package.json` and `src/ui/ingame/app.json` together (the manifest test enforces this).
 2. Add a `## [x.y.z] - YYYY-MM-DD` section to `CHANGELOG.md`; it becomes the release body.
-3. Check it locally if you like: `bun run release:check v0.9.0` (preview notes with
-   `bun run release:notes v0.9.0`).
-4. GitHub → **Actions → Release → Run workflow**, enter `v0.9.0`, keep **draft** on.
+3. Check it locally if you like: `bun run release:check v0.1.0` (preview notes with
+   `bun run release:notes v0.1.0`).
+4. GitHub → **Actions → Release → Run workflow**, enter `v0.1.0`, keep **draft** on.
 5. The workflow runs the full check, builds the Windows exe, the Linux tarballs and updater
    assets, packages `ACEUIAppLoader-dailyportal.zip`, writes `SHA256SUMS.txt` and creates a
    **draft** release. Review the assets and notes, then click **Publish release**.
@@ -252,7 +252,7 @@ point at that commit or the check fails. The release body starts as the CHANGELO
 you can edit the draft in the UI, but re-running the workflow replaces the body again. If
 SignPath is enabled, the Windows job waits for signing approval before the draft appears.
 
-**From a tag (publishes immediately).** `git tag v0.9.0 && git push origin v0.9.0` runs the
+**From a tag (publishes immediately).** `git tag v0.1.0 && git push origin v0.1.0` runs the
 same build and publishes the release without a review step.
 
 The in-game app zip's contents merge into `Saved Games\ACE`, exactly like the loader's own

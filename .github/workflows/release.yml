@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to release, e.g. v0.9.0 (created at the selected commit if missing)"
+        description: "Tag to release, e.g. v0.1.0 (created at the selected commit if missing)"
         required: true
         type: string
       draft:
@@ -54,7 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::TAG must look like v0.9.0 (got '$TAG')"
+            echo "::error::TAG must look like v0.1.0 (got '$TAG')"
             exit 1
           fi
           if git rev-parse --verify "refs/tags/$TAG" >/dev/null 2>&1; then

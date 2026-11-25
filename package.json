@@ -1,6 +1,6 @@
 {
   "name": "ace-daily-portal",
-  "version": "0.9.0",
+  "version": "0.1.0",
   "description": "In-game AC EVO Daily Racing Portal integration for acevo.gg",
   "type": "module",
   "scripts": {
