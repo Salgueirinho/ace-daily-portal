@@ -12,7 +12,7 @@
  * and (when the setting allows) it closes again when AC EVO does.
  */
 import { appendFileSync, existsSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { aceSavedGamesDir } from "./bridge.ts";
 import { SELF } from "./config.ts";
 import { desktopNotify } from "./desktop-notify.ts";
@@ -26,10 +26,11 @@ import {
 } from "./install.ts";
 import { dataDir, IS_COMPILED } from "./paths.ts";
 import { hasSettingsFile, loadSettings, type Settings, saveSettings, updateSettings } from "./settings.ts";
-import { enableStartup, startupStatus } from "./startup.ts";
+import { disableStartup, enableStartup, startupStatus } from "./startup.ts";
+import { printSteamLaunch } from "./steam-launch.ts";
 import { startTray } from "./tray.ts";
 import { applyOnStartup, autoUpdateSupported, cleanupOldExe, readStaged, stageFromRelease } from "./update-apply.ts";
-import { cachedRelease, checkForUpdate, compareVersions } from "./update-check.ts";
+import { cachedRelease, checkForUpdate, compareVersions, currentVersion } from "./update-check.ts";
 
 const bold = (s: string) => `\x1b[1m${s}\x1b[0m`;
 const green = (s: string) => `\x1b[32m${s}\x1b[0m`;
@@ -37,8 +38,41 @@ const yellow = (s: string) => `\x1b[33m${s}\x1b[0m`;
 const red = (s: string) => `\x1b[31m${s}\x1b[0m`;
 const dim = (s: string) => `\x1b[2m${s}\x1b[0m`;
 
-/** Started by Steam's launch option (`--steam`) or explicitly asked to be quiet. */
-const QUIET = process.argv.includes("--steam") || process.argv.includes("--quiet");
+/** Started by Steam's launch option (`--steam`), the startup entry (`--login`) or `--quiet`. */
+const QUIET = process.argv.includes("--steam") || process.argv.includes("--login") || process.argv.includes("--quiet");
+
+if (process.argv.includes("--version")) {
+  console.log(`ACE Daily Portal ${currentVersion()}`);
+  process.exit(0);
+}
+
+if (process.argv.includes("--steam-launch")) {
+  printSteamLaunch(process.argv.includes("--write"));
+  process.exit(0);
+}
+
+if (process.argv.includes("--help") || process.argv.includes("-h")) {
+  console.log(`ACE Daily Portal ${currentVersion()}`);
+  console.log("");
+  console.log("Usage: DailyPortal [options]");
+  console.log("  --startup              add the launch-at-login entry");
+  console.log("  --no-startup           remove the launch-at-login entry");
+  console.log("  --steam                quiet launch for the Steam launch option");
+  console.log("  --steam-launch         print the Steam launch-option line");
+  console.log("  --steam-launch --write write the Linux wrapper script first");
+  console.log("  --no-tray              do not start the tray icon");
+  console.log("  --yes                  answer first-run questions with yes");
+  console.log("  --version              print the version");
+  process.exit(0);
+}
+
+// Removing the startup entry is a command, not a normal start: it works while the
+// companion is already running instead of failing the "already running" check.
+if (process.argv.includes("--no-startup") && !process.argv.includes("--startup")) {
+  const removed = disableStartup();
+  console.log(removed.ok ? "Launch at login removed" : removed.error || "Could not remove the startup entry.");
+  process.exit(removed.ok ? 0 : 1);
+}
 
 /** Keep a log next to the session: a Steam-launched window is minimized and can go away. */
 function enableQuietLog(): void {
@@ -197,12 +231,14 @@ async function setup(firstRun: boolean): Promise<Settings> {
         ? green("  ✓ ") + "Starts when you log in"
         : red("  ✗ ") + `Could not add the startup entry: ${result.error}`,
     );
-  } else if (!process.argv.includes("--no-startup")) {
+  } else {
     const startup = startupStatus();
     if (startup.supported && !startup.enabled) {
       console.log(
         dim(
-          `    Optional: start it with your PC -> ${IS_COMPILED ? "DailyPortal.exe --startup" : "bun run cli startup on"}`,
+          `    Optional: start it with your PC -> ${
+            IS_COMPILED ? `${basename(process.execPath)} --startup` : "bun run cli startup on"
+          }`,
         ),
       );
     }

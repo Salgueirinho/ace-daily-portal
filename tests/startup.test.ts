@@ -44,9 +44,12 @@ describe("launch-at-login entries", () => {
   });
 
   test("writes a desktop entry with a quoted Exec line", () => {
-    const entry = desktopEntry({ program: "/opt/ACE Daily Portal/DailyPortal", args: ["--flag", "a b"] });
+    const target = { program: "/opt/ACE Daily Portal/DailyPortal", args: ["--flag", "a b"] };
+    const entry = desktopEntry(target);
     expect(entry).toContain("Type=Application");
     expect(entry).toContain('Exec="/opt/ACE Daily Portal/DailyPortal" --flag "a b"');
+    expect(entry).toContain("Terminal=true");
+    expect(desktopEntry(target, false)).toContain("Terminal=false");
     expect(quoteDesktopArgument("plain")).toBe("plain");
     expect(quoteDesktopArgument("a$b")).toBe('"a\\$b"');
   });

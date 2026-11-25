@@ -1,8 +1,8 @@
 name: Release
 
-# Tags only: `git tag v0.7.0 && git push origin v0.7.0` publishes an exe with checksums and
-# the CHANGELOG section as the release body. The update check reads the newest release, so a
-# version bump must land (with a changelog section) before the tag exists.
+# Tags only: `git tag v0.7.0 && git push origin v0.7.0` publishes the companions, checksums
+# and the CHANGELOG section as the release body. The update check reads the newest release,
+# so a version bump must land (with a changelog section) before the tag exists.
 on:
   push:
     tags:
@@ -10,13 +10,14 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  release:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,17 +34,126 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: bun run release:check "$TAG"
-      - name: Build
-        run: |
-          bun run build:exe
-          bun run build:app-loader
-      - name: Package and checksum
+
+  build-linux:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - name: Build Linux companions
+        run: bun run build:linux
+      - name: Package Linux companions
         run: |
           set -euo pipefail
-          cp dist/DailyPortal.exe DailyPortal.exe
+          tar -czf DailyPortal-linux-x64.tar.gz -C dist DailyPortal-linux-x64
+          tar -czf DailyPortal-linux-arm64.tar.gz -C dist DailyPortal-linux-arm64
+      - name: Package the ACE UI App Loader app
+        run: |
+          set -euo pipefail
+          bun run build:app-loader
           # Archive contents (mods/, Video/) so players merge it into Saved Games\ACE.
           (cd dist/ACEUIAppLoader && zip -qr "$GITHUB_WORKSPACE/ACEUIAppLoader-dailyportal.zip" .)
-          sha256sum DailyPortal.exe ACEUIAppLoader-dailyportal.zip > SHA256SUMS.txt
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: |
+            DailyPortal-linux-x64.tar.gz
+            DailyPortal-linux-arm64.tar.gz
+          if-no-files-found: error
+      - name: Upload app loader artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-app-loader
+          path: ACEUIAppLoader-dailyportal.zip
+          if-no-files-found: error
+
+  build-windows:
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      # Building on Windows is what stamps the PE version information (Bun only accepts
+      # --windows-title & co. there), so the exe shows ACE Daily Portal, not Bun.
+      - name: Build Windows companion
+        run: bun run build:exe
+      - name: Stage the exe
+        shell: pwsh
+        run: Copy-Item dist/DailyPortal.exe DailyPortal.exe
+
+      # Free OSS signing via SignPath Foundation. Disabled until the repository is public,
+      # released and accepted; see docs/CODE_SIGNING.md. Enable with the repository variable
+      # SIGNPATH_ENABLED=true and the four secrets/variables it lists.
+      - name: Upload the unsigned exe for signing
+        if: vars.SIGNPATH_ENABLED == 'true'
+        id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-unsigned
+          path: DailyPortal.exe
+          if-no-files-found: error
+      - name: Sign the Windows companion
+        if: vars.SIGNPATH_ENABLED == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+      - name: Use and verify the signed exe
+        if: vars.SIGNPATH_ENABLED == 'true'
+        shell: pwsh
+        run: |
+          Copy-Item signed/DailyPortal.exe DailyPortal.exe -Force
+          $signature = Get-AuthenticodeSignature DailyPortal.exe
+          if ($signature.Status -ne 'Valid') {
+            throw "DailyPortal.exe is not validly signed: $($signature.Status)"
+          }
+          $signature.SignerCertificate.Subject
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: DailyPortal.exe
+          if-no-files-found: error
+
+  publish:
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release
+          pattern: release-*
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum \
+            DailyPortal.exe \
+            DailyPortal-linux-x64.tar.gz \
+            DailyPortal-linux-arm64.tar.gz \
+            ACEUIAppLoader-dailyportal.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Release notes
         env:
@@ -55,7 +165,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          assets="DailyPortal.exe ACEUIAppLoader-dailyportal.zip SHA256SUMS.txt"
+          assets="release/DailyPortal.exe release/DailyPortal-linux-x64.tar.gz release/DailyPortal-linux-arm64.tar.gz release/ACEUIAppLoader-dailyportal.zip release/SHA256SUMS.txt"
           if gh release view "$TAG" > /dev/null 2>&1; then
             # A re-run after a partial upload refreshes the assets and notes.
             gh release upload "$TAG" $assets --clobber

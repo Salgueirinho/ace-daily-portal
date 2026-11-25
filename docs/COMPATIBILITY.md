@@ -14,6 +14,14 @@ moving parts: the companion can be fine while the loader needs a build that matc
 - ⚠️ expected — documented/known-good, awaiting a fresh confirmation.
 - ❓ reported — unverified; treat as best effort.
 
+## Companion platforms
+
+| Platform | State | Notes |
+|---|---|---|
+| Windows 10/11 | ✅ | The original path; tray, startup, updates and presence. |
+| Linux x64 / arm64 (Proton) | ⚠️ expected | The packaged binary builds, installs the in-game app into the Proton prefix, serves the portal and preview, and self-updates. In-game confirmation on a real Linux/Deck session is still wanted. No tray by design. |
+| macOS | ❌ not shipped | AC EVO has no native macOS build; a macOS companion would only serve the browser portal or CrossOver/Whisky. |
+
 ## Checking your install
 
 ```bash

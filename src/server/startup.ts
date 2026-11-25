@@ -154,7 +154,7 @@ export function quoteDesktopArgument(value: string): string {
 }
 
 /** Linux autostart entry. Exported for tests. */
-export function desktopEntry(target: LaunchTarget): string {
+export function desktopEntry(target: LaunchTarget, terminal = true): string {
   const command = [target.program, ...target.args].map(quoteDesktopArgument).join(" ");
   return [
     "[Desktop Entry]",
@@ -162,7 +162,7 @@ export function desktopEntry(target: LaunchTarget): string {
     `Name=${STARTUP_LABEL}`,
     "Comment=acevo.gg daily races inside Assetto Corsa EVO",
     `Exec=${command}`,
-    "Terminal=true",
+    `Terminal=${terminal ? "true" : "false"}`,
     "X-GNOME-Autostart-enabled=true",
     "",
   ].join("\n");
@@ -208,7 +208,9 @@ export function enableStartup(
     } else if (entry.platform === "macos") {
       writeFileSync(entry.path, launchAgentPlist(target), { mode: 0o644 });
     } else {
-      writeFileSync(entry.path, desktopEntry(target), { mode: 0o644 });
+      // A packaged companion is a background process; it logs to companion.log. A source
+      // checkout keeps the terminal so the dev sees its output.
+      writeFileSync(entry.path, desktopEntry(target, !IS_COMPILED), { mode: 0o644 });
     }
     return { ok: true, path: entry.path };
   } catch (err) {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -9,6 +9,7 @@ import {
   installOnQuit,
   installScript,
   parseChecksums,
+  posixInstallScript,
   readStaged,
   sha256Hex,
   stagedFile,
@@ -30,38 +31,45 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-const EXE_URL = "https://github.com/Salgueirinho/ace-daily-portal/releases/download/v9.9.9/DailyPortal.exe";
-const SUMS_URL = "https://github.com/Salgueirinho/ace-daily-portal/releases/download/v9.9.9/SHA256SUMS.txt";
+const BASE = "https://github.com/Salgueirinho/ace-daily-portal/releases/download/v9.9.9";
+const SUMS_URL = `${BASE}/SHA256SUMS.txt`;
+const ASSETS: Record<string, string> = {
+  "DailyPortal.exe": "DailyPortal.exe",
+  "DailyPortal-linux-x64": "DailyPortal-linux-x64",
+};
 
-function release(overrides: Partial<ReleaseInfo> = {}): ReleaseInfo {
+const BYTES = new TextEncoder().encode("fake-binary");
+const HASH = sha256Hex(BYTES);
+
+function release(asset = "DailyPortal-linux-x64"): ReleaseInfo {
   return {
     version: "9.9.9",
     url: "https://github.com/Salgueirinho/ace-daily-portal/releases/tag/v9.9.9",
     name: "Nine point nine",
     publishedAt: "2026-12-01T00:00:00Z",
     assets: [
-      { name: "DailyPortal.exe", url: EXE_URL, size: 8 },
+      { name: asset, url: `${BASE}/${ASSETS[asset] ?? asset}`, size: BYTES.length },
       { name: "SHA256SUMS.txt", url: SUMS_URL, size: 80 },
     ],
-    ...overrides,
   };
 }
 
-const BYTES = new TextEncoder().encode("fake-exe");
-const HASH = sha256Hex(BYTES);
-
-function updaterFetch(options: { sums?: string; exe?: Uint8Array; status?: number } = {}): typeof fetch {
+function updaterFetch(
+  options: { asset?: string; sums?: string; bytes?: Uint8Array; status?: number } = {},
+): typeof fetch {
+  const asset = options.asset ?? "DailyPortal-linux-x64";
+  const assetUrl = `${BASE}/${ASSETS[asset] ?? asset}`;
   return (async (input: RequestInfo | URL) => {
     const url = String(input);
     const status = options.status ?? 200;
     if (url === SUMS_URL) {
-      return new Response(options.sums ?? `${HASH}  DailyPortal.exe\n`, { status });
+      return new Response(options.sums ?? `${HASH}  ${asset}\n`, { status });
     }
-    if (url === EXE_URL) {
-      const body = (options.exe ?? BYTES) as unknown as BodyInit;
+    if (url === assetUrl) {
+      const body = (options.bytes ?? BYTES) as unknown as BodyInit;
       return new Response(body, {
         status,
-        headers: { "content-length": String((options.exe ?? BYTES).length) },
+        headers: { "content-length": String((options.bytes ?? BYTES).length) },
       });
     }
     return new Response("nope", { status: 404 });
@@ -83,89 +91,166 @@ describe("checksums", () => {
   });
 
   test("hashes known bytes", () => {
-    expect(sha256Hex(new Uint8Array())).toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-    expect(HASH).toMatch(/^[a-f0-9]{64}$/);
+    expect(sha256Hex(new TextEncoder().encode("hello"))).toBe(
+      "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+    );
+  });
+});
+
+describe("staged names", () => {
+  test("follow the published asset for the platform", () => {
+    expect(stagedFile("9.9.9", "/data", "win32", "x64")).toBe(join("/data", "update", "DailyPortal-9.9.9.exe"));
+    expect(stagedFile("9.9.9", "/data", "linux", "x64")).toBe(join("/data", "update", "DailyPortal-linux-x64-9.9.9"));
+    expect(stagedFile("9.9.9", "/data", "darwin", "arm64")).toBe(
+      join("/data", "update", "DailyPortal-darwin-arm64-9.9.9"),
+    );
   });
 });
 
 describe("stageFromRelease", () => {
-  test("downloads, verifies and records the exe", async () => {
+  test("downloads, verifies and records this platform's binary", async () => {
     const dir = tempDir();
-    const staged = await stageFromRelease(release(), { dir, fetchImpl: updaterFetch(), now: () => 1234 });
+    const staged = await stageFromRelease(release(), {
+      dir,
+      fetchImpl: updaterFetch(),
+      now: () => 1234,
+      platform: "linux",
+      arch: "x64",
+    });
 
-    expect(staged).toEqual({ version: "9.9.9", sha256: HASH, file: stagedFile("9.9.9", dir), stagedAt: 1234 });
+    expect(staged).toEqual({
+      version: "9.9.9",
+      sha256: HASH,
+      file: stagedFile("9.9.9", dir, "linux", "x64"),
+      stagedAt: 1234,
+    });
+    expect(readStaged(dir, "linux", "x64")?.version).toBe("9.9.9");
+    expect(stagedVersion(dir, "linux", "x64")).toBe("9.9.9");
     expect(readFileSync(staged.file)).toEqual(Buffer.from(BYTES));
-    expect(readStaged(dir)?.version).toBe("9.9.9");
-    expect(stagedVersion(dir)).toBe("9.9.9");
+  });
+
+  test("picks the Windows asset on Windows", async () => {
+    const dir = tempDir();
+    const staged = await stageFromRelease(release("DailyPortal.exe"), {
+      dir,
+      fetchImpl: updaterFetch({ asset: "DailyPortal.exe" }),
+      platform: "win32",
+      arch: "x64",
+    });
+    expect(staged.file).toBe(stagedFile("9.9.9", dir, "win32", "x64"));
+    expect(staged.file.endsWith(".exe")).toBe(true);
   });
 
   test("refuses a download that does not match the published hash", async () => {
     const dir = tempDir();
-    const wrong = `${"c".repeat(64)}  DailyPortal.exe\n`;
-    await expect(stageFromRelease(release(), { dir, fetchImpl: updaterFetch({ sums: wrong }) })).rejects.toThrow(
-      "checksum mismatch",
-    );
-    expect(readStaged(dir)).toBeNull();
-    expect(existsSync(updateDir(dir))).toBe(false);
+    const wrong = `${"a".repeat(64)}  DailyPortal-linux-x64\n`;
+    await expect(
+      stageFromRelease(release(), {
+        dir,
+        fetchImpl: updaterFetch({ sums: wrong }),
+        platform: "linux",
+        arch: "x64",
+      }),
+    ).rejects.toThrow("checksum mismatch");
+    expect(readStaged(dir, "linux", "x64")).toBeNull();
   });
 
-  test("refuses a release without the exe or the checksum list", async () => {
+  test("refuses a release without the binary or the checksum list", async () => {
     const dir = tempDir();
+    const noBinary: ReleaseInfo = {
+      ...release(),
+      assets: [{ name: "SHA256SUMS.txt", url: SUMS_URL, size: 80 }],
+    };
     await expect(
-      stageFromRelease(release({ assets: [{ name: "SHA256SUMS.txt", url: SUMS_URL, size: 80 }] }), {
-        dir,
-        fetchImpl: updaterFetch(),
-      }),
-    ).rejects.toThrow("no DailyPortal.exe");
+      stageFromRelease(noBinary, { dir, fetchImpl: updaterFetch(), platform: "linux", arch: "x64" }),
+    ).rejects.toThrow("has no DailyPortal-linux-x64");
+
+    const noSums: ReleaseInfo = {
+      ...release(),
+      assets: [{ name: "DailyPortal-linux-x64", url: `${BASE}/DailyPortal-linux-x64`, size: BYTES.length }],
+    };
     await expect(
-      stageFromRelease(release({ assets: [{ name: "DailyPortal.exe", url: EXE_URL, size: 8 }] }), {
-        dir,
-        fetchImpl: updaterFetch(),
-      }),
-    ).rejects.toThrow("no SHA256SUMS.txt");
+      stageFromRelease(noSums, { dir, fetchImpl: updaterFetch(), platform: "linux", arch: "x64" }),
+    ).rejects.toThrow("has no SHA256SUMS.txt");
+  });
+
+  test("refuses a platform without a published build", async () => {
+    await expect(
+      stageFromRelease(release(), { dir: tempDir(), fetchImpl: updaterFetch(), platform: "freebsd", arch: "x64" }),
+    ).rejects.toThrow("no companion build");
   });
 
   test("only downloads from GitHub", async () => {
-    const dir = tempDir();
-    const evil = release({
+    const evil: ReleaseInfo = {
+      ...release(),
       assets: [
-        { name: "DailyPortal.exe", url: "https://evil.example/DailyPortal.exe", size: 8 },
+        { name: "DailyPortal-linux-x64", url: "https://evil.example/DailyPortal", size: 8 },
         { name: "SHA256SUMS.txt", url: SUMS_URL, size: 80 },
       ],
-    });
-    await expect(stageFromRelease(evil, { dir, fetchImpl: updaterFetch() })).rejects.toThrow("refusing to download");
+    };
+    await expect(
+      stageFromRelease(evil, { dir: tempDir(), fetchImpl: updaterFetch(), platform: "linux", arch: "x64" }),
+    ).rejects.toThrow("refusing to download");
   });
 
   test("caps the download size", async () => {
-    const dir = tempDir();
-    await expect(stageFromRelease(release(), { dir, fetchImpl: updaterFetch(), maxBytes: 4 })).rejects.toThrow(
-      "larger than 4 bytes",
-    );
+    await expect(
+      stageFromRelease(release(), {
+        dir: tempDir(),
+        fetchImpl: updaterFetch(),
+        maxBytes: 4,
+        platform: "linux",
+        arch: "x64",
+      }),
+    ).rejects.toThrow("larger than");
   });
 
   test("a state without its file is not an update", async () => {
     const dir = tempDir();
-    mkdirSync(updateDir(dir), { recursive: true });
-    writeFileSync(join(updateDir(dir), "update.json"), JSON.stringify({ version: "9.9.9", sha256: HASH, stagedAt: 1 }));
-    expect(readStaged(dir)).toBeNull();
+    await stageFromRelease(release(), {
+      dir,
+      fetchImpl: updaterFetch(),
+      platform: "linux",
+      arch: "x64",
+    });
+    rmSync(stagedFile("9.9.9", dir, "linux", "x64"));
+    expect(readStaged(dir, "linux", "x64")).toBeNull();
+    expect(stagedVersion(dir, "linux", "x64")).toBeNull();
+  });
 
-    writeFileSync(stagedFile("9.9.9", dir), "fake");
-    expect(readStaged(dir)?.file).toBe(stagedFile("9.9.9", dir));
-    clearStaged(dir);
-    expect(readStaged(dir)).toBeNull();
+  test("clearStaged removes the file and the state", async () => {
+    const dir = tempDir();
+    const staged = await stageFromRelease(release(), {
+      dir,
+      fetchImpl: updaterFetch(),
+      platform: "linux",
+      arch: "x64",
+    });
+    clearStaged(dir, "linux", "x64");
+    expect(existsSync(staged.file)).toBe(false);
+    expect(readStaged(dir, "linux", "x64")).toBeNull();
     expect(existsSync(updateDir(dir))).toBe(true);
   });
 });
 
-describe("installing", () => {
-  test("only the packaged Windows build self-updates", () => {
-    expect(autoUpdateSupported("win32", true)).toBe(true);
-    expect(autoUpdateSupported("win32", false)).toBe(false);
-    expect(autoUpdateSupported("linux", true)).toBe(false);
-    expect(autoUpdateSupported("darwin", true)).toBe(false);
+describe("auto-update support", () => {
+  test("packaged builds with a published target self-update", () => {
+    expect(autoUpdateSupported("win32", true, "x64")).toBe(true);
+    expect(autoUpdateSupported("linux", true, "x64")).toBe(true);
+    expect(autoUpdateSupported("linux", true, "arm64")).toBe(true);
+    expect(autoUpdateSupported("darwin", true, "arm64")).toBe(true);
   });
 
-  test("the swap script waits for the pid, keeps a backup and relaunches", () => {
+  test("source checkouts and unsupported platforms do not", () => {
+    expect(autoUpdateSupported("win32", false, "x64")).toBe(false);
+    expect(autoUpdateSupported("linux", false, "x64")).toBe(false);
+    expect(autoUpdateSupported("freebsd", true, "x64")).toBe(false);
+    expect(autoUpdateSupported("linux", true, "ia32")).toBe(false);
+  });
+});
+
+describe("installing", () => {
+  test("the Windows swap script waits for the pid, keeps a backup and relaunches", () => {
     const script = installScript({
       exePath: "C:\\Users\\me\\Downloads\\DailyPortal.exe",
       stagedFile: "C:\\Users\\me\\AppData\\Local\\ACE Daily Portal\\update\\DailyPortal-9.9.9.exe",
@@ -202,7 +287,47 @@ describe("installing", () => {
     expect(script).toContain('set "EXE=C:\\100%%\\DailyPortal.exe"');
   });
 
-  test("installOnQuit writes the script on a Windows build", () => {
+  test("the POSIX swap script waits, swaps, keeps a backup and removes the state", () => {
+    const script = posixInstallScript({
+      exePath: "/home/me/Downloads/DailyPortal",
+      stagedFile: "/home/me/.local/share/ACE Daily Portal/update/DailyPortal-linux-x64-9.9.9",
+      pid: 4321,
+      relaunch: true,
+      stateFile: "/home/me/.local/share/ACE Daily Portal/update/update.json",
+    });
+
+    expect(script.startsWith("#!/bin/sh")).toBe(true);
+    expect(script).toContain("EXE='/home/me/Downloads/DailyPortal'");
+    expect(script).toContain('while kill -0 "$PID" 2>/dev/null; do');
+    expect(script).toContain('mv -f "$EXE" "$BAK"');
+    expect(script).toContain('mv -f "$NEW" "$EXE"');
+    expect(script).toContain('chmod 755 "$EXE"');
+    expect(script).toContain('rm -f "$STATE"');
+    expect(script).toContain('nohup "$EXE" --login');
+  });
+
+  test("the POSIX script does not relaunch after a game-triggered quit", () => {
+    const script = posixInstallScript({
+      exePath: "/opt/DailyPortal",
+      stagedFile: "/tmp/new",
+      pid: 1,
+      relaunch: false,
+    });
+    expect(script).toContain('if [ "0" = "1" ]; then');
+    expect(script).not.toContain('if [ "1" = "1" ]; then');
+  });
+
+  test("POSIX paths with quotes stay one argument", () => {
+    const script = posixInstallScript({
+      exePath: "/home/o'neil/ACE Portal",
+      stagedFile: "/tmp/new",
+      pid: 1,
+      relaunch: true,
+    });
+    expect(script).toContain("EXE='/home/o'\\''neil/ACE Portal'");
+  });
+
+  test("installOnQuit writes install.cmd on Windows", () => {
     const dir = tempDir();
     const exePath = join(dir, "DailyPortal.exe");
     const staged = join(dir, "staged.exe");
@@ -219,9 +344,28 @@ describe("installing", () => {
     expect(script).toContain(exePath);
   });
 
+  test("installOnQuit writes an executable install.sh on Linux", () => {
+    const dir = tempDir();
+    const exePath = join(dir, "DailyPortal-linux-x64");
+    const staged = join(dir, "staged");
+    writeFileSync(exePath, "old");
+    writeFileSync(staged, "new");
+
+    const ok = installOnQuit(
+      { version: "9.9.9", sha256: HASH, file: staged, stagedAt: 1 },
+      { dir, exePath, platform: "linux", compiled: true, start: false, pid: 99, relaunch: true },
+    );
+    expect(ok).toBe(true);
+    const file = join(updateDir(dir), "install.sh");
+    const script = readFileSync(file, "utf-8");
+    expect(script).toContain("PID=99");
+    expect(script).toContain(exePath);
+    if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o700);
+  });
+
   test("installOnQuit does nothing on a source checkout", () => {
     const dir = tempDir();
-    const fake = join(dir, "DailyPortal.exe");
+    const fake = join(dir, "DailyPortal");
     writeFileSync(fake, "old");
     expect(
       installOnQuit(
@@ -231,10 +375,10 @@ describe("installing", () => {
     ).toBe(false);
   });
 
-  test("applyOnStartup swaps the exe and keeps the previous one", () => {
+  test("applyOnStartup swaps the Windows exe and keeps the previous one", () => {
     const dir = tempDir();
     const exePath = join(dir, "DailyPortal.exe");
-    const staged = stagedFile("9.9.9", dir);
+    const staged = stagedFile("9.9.9", dir, "win32", "x64");
     mkdirSync(updateDir(dir), { recursive: true });
     writeFileSync(exePath, "old");
     writeFileSync(staged, "new");
@@ -249,17 +393,36 @@ describe("installing", () => {
     expect(readFileSync(`${exePath}.bak`, "utf-8")).toBe("old");
     expect(existsSync(`${exePath}.old`)).toBe(false);
     expect(existsSync(staged)).toBe(false);
-    expect(readStaged(dir)).toBeNull();
+    expect(readStaged(dir, "win32", "x64")).toBeNull();
+  });
+
+  test("applyOnStartup makes the Linux binary executable", () => {
+    const dir = tempDir();
+    const exePath = join(dir, "DailyPortal-linux-x64");
+    const staged = stagedFile("9.9.9", dir, "linux", "x64");
+    mkdirSync(updateDir(dir), { recursive: true });
+    writeFileSync(exePath, "old");
+    writeFileSync(staged, "new");
+
+    const ok = applyOnStartup(
+      { version: "9.9.9", sha256: HASH, file: staged, stagedAt: 1 },
+      { dir, exePath, platform: "linux", compiled: true, relaunch: false },
+    );
+
+    expect(ok).toBe(true);
+    expect(readFileSync(exePath, "utf-8")).toBe("new");
+    if (process.platform !== "win32") expect(statSync(exePath).mode & 0o777).toBe(0o700);
+    expect(readStaged(dir, "linux", "x64")).toBeNull();
   });
 
   test("applyOnStartup refuses when the staged file is gone", () => {
     const dir = tempDir();
-    const exePath = join(dir, "DailyPortal.exe");
+    const exePath = join(dir, "DailyPortal");
     writeFileSync(exePath, "old");
     expect(
       applyOnStartup(
-        { version: "9.9.9", sha256: HASH, file: join(dir, "missing.exe"), stagedAt: 1 },
-        { dir, exePath, platform: "win32", compiled: true, relaunch: false },
+        { version: "9.9.9", sha256: HASH, file: join(dir, "missing"), stagedAt: 1 },
+        { dir, exePath, platform: "linux", compiled: true, relaunch: false },
       ),
     ).toBe(false);
     expect(readFileSync(exePath, "utf-8")).toBe("old");

@@ -1,21 +1,22 @@
 /**
  * The self-updater behind "Install updates automatically".
  *
- * Check-only updates are enough for a source checkout, but the packaged exe cannot replace
- * itself while it runs. So:
+ * Check-only updates are enough for a source checkout, but a packaged companion cannot
+ * replace itself while it runs. So:
  *
- *   1. stage   download DailyPortal.exe from the GitHub release, check it against the
- *              release's SHA256SUMS.txt, and keep it in <data>/update/.
- *   2. install the next time the companion closes: a tiny install.cmd waits for this
- *              process to exit, moves the new exe into place and (optionally) starts it
- *              again. Nothing is swapped while the portal is in use.
+ *   1. stage   download this platform's binary from the GitHub release, check it against
+ *              the release's SHA256SUMS.txt, and keep it in <data>/update/.
+ *   2. install the next time the companion closes: a tiny script waits for this process to
+ *              exit, moves the new binary into place and (optionally) starts it again.
+ *              Windows uses install.cmd, Linux/macOS install.sh. Nothing is swapped while
+ *              the portal is in use.
  *
- * A hard kill (Task Manager, power loss) leaves the staged exe behind; `applyOnStartup()`
- * installs it after renaming the running exe aside, then re-executes it. One previous exe is
- * kept as `<exe>.bak` so a bad release is a rename away from recovery.
+ * A hard kill (Task Manager, power loss) leaves the staged file behind; `applyOnStartup()`
+ * installs it after renaming the running binary aside, then re-executes it. One previous
+ * build is kept as `<binary>.bak` so a bad release is a rename away from recovery.
  *
- * Windows-only on purpose: that is the only platform this project ships an exe for, and the
- * swap script is batch. Everything platform-dependent is injectable for tests.
+ * The asset names come from release-assets.ts, shared with the build script and the release
+ * workflow. Everything platform-dependent is injectable for tests.
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -25,15 +26,16 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { dataDir, IS_COMPILED } from "./paths.ts";
+import { assetName } from "./release-assets.ts";
 import { type ReleaseInfo, releaseAsset } from "./update-check.ts";
 
-export const EXE_ASSET = "DailyPortal.exe";
 export const SUMS_ASSET = "SHA256SUMS.txt";
 export const UPDATE_DIR = "update";
 export const STATE_FILE = "update.json";
@@ -61,23 +63,47 @@ export interface StageOptions {
   fetchImpl?: typeof fetch;
   now?: () => number;
   maxBytes?: number;
+  platform?: NodeJS.Platform;
+  arch?: string;
 }
 
 export function updateDir(dir = dataDir()): string {
   return join(dir, UPDATE_DIR);
 }
 
-export function stagedFile(version: string, dir?: string): string {
-  return join(updateDir(dir), `DailyPortal-${version}.exe`);
+/** Where a downloaded binary waits: the release asset name plus the version. */
+export function stagedFile(
+  version: string,
+  dir?: string,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): string {
+  const asset = assetName(platform, arch) ?? "DailyPortal";
+  const windows = asset.toLowerCase().endsWith(".exe");
+  const stem = windows ? asset.slice(0, -4) : asset;
+  return join(updateDir(dir), `${stem}-${version}${windows ? ".exe" : ""}`);
 }
 
 function statePath(dir?: string): string {
   return join(updateDir(dir), STATE_FILE);
 }
 
-/** "Auto-update can run here": the packaged exe on Windows. */
-export function autoUpdateSupported(platform: NodeJS.Platform = process.platform, compiled = IS_COMPILED): boolean {
-  return platform === "win32" && compiled;
+/** The running binary, with symlinks resolved so an update replaces the real file. */
+export function updateExecutablePath(): string {
+  try {
+    return realpathSync(process.execPath);
+  } catch {
+    return process.execPath;
+  }
+}
+
+/** "Auto-update can run here": a packaged binary with a published build for this platform. */
+export function autoUpdateSupported(
+  platform: NodeJS.Platform = process.platform,
+  compiled = IS_COMPILED,
+  arch: string = process.arch,
+): boolean {
+  return compiled && assetName(platform, arch) !== null;
 }
 
 /** `sha256sum` output: "<hex>  DailyPortal.exe" (a "*" marks binary mode). */
@@ -141,20 +167,24 @@ function writeState(state: StagedState, dir?: string): void {
 /** Download and verify a release; leaves nothing behind when the check fails. */
 export async function stageFromRelease(release: ReleaseInfo, options: StageOptions = {}): Promise<StagedUpdate> {
   const fetchImpl = options.fetchImpl || fetch;
-  const exe = releaseAsset(release, EXE_ASSET);
+  const platform = options.platform ?? process.platform;
+  const arch = options.arch ?? process.arch;
+  const asset = assetName(platform, arch);
+  if (!asset) throw new Error(`no companion build for ${platform} ${arch}`);
+  const exe = releaseAsset(release, asset);
   const sums = releaseAsset(release, SUMS_ASSET);
-  if (!exe) throw new Error(`release ${release.version} has no ${EXE_ASSET}`);
+  if (!exe) throw new Error(`release ${release.version} has no ${asset}`);
   if (!sums) throw new Error(`release ${release.version} has no ${SUMS_ASSET}`);
 
-  const expected = parseChecksums(await fetchText(sums.url, fetchImpl))[EXE_ASSET];
-  if (!expected) throw new Error(`${SUMS_ASSET} has no entry for ${EXE_ASSET}`);
+  const expected = parseChecksums(await fetchText(sums.url, fetchImpl))[asset];
+  if (!expected) throw new Error(`${SUMS_ASSET} has no entry for ${asset}`);
 
   const maxBytes = options.maxBytes ?? MAX_UPDATE_BYTES;
   const bytes = await fetchBytes(exe.url, fetchImpl, maxBytes);
   const sha256 = sha256Hex(bytes);
-  if (sha256 !== expected) throw new Error(`checksum mismatch for ${EXE_ASSET}`);
+  if (sha256 !== expected) throw new Error(`checksum mismatch for ${asset}`);
 
-  const target = stagedFile(release.version, options.dir);
+  const target = stagedFile(release.version, options.dir, platform, arch);
   mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
   const part = `${target}.part`;
   writeFileSync(part, bytes, { mode: 0o600 });
@@ -183,27 +213,39 @@ function readState(dir?: string): StagedState | null {
   }
 }
 
-/** A verified exe waiting to be installed, or null. */
-export function readStaged(dir?: string): StagedUpdate | null {
+/** A verified binary waiting to be installed, or null. */
+export function readStaged(
+  dir?: string,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): StagedUpdate | null {
   const state = readState(dir);
   if (!state) return null;
-  const file = stagedFile(state.version, dir);
+  const file = stagedFile(state.version, dir, platform, arch);
   if (!existsSync(file)) return null;
   return { ...state, file };
 }
 
-export function stagedVersion(dir?: string): string | null {
-  return readStaged(dir)?.version ?? null;
+export function stagedVersion(
+  dir?: string,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): string | null {
+  return readStaged(dir, platform, arch)?.version ?? null;
 }
 
-export function clearStaged(dir?: string): void {
+export function clearStaged(
+  dir?: string,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): void {
   const state = readState(dir);
-  if (state) rmSync(stagedFile(state.version, dir), { force: true });
+  if (state) rmSync(stagedFile(state.version, dir, platform, arch), { force: true });
   rmSync(statePath(dir), { force: true });
 }
 
 /** Delete a half-finished swap (safe to call on every start; `.bak` is kept). */
-export function cleanupOldExe(exePath = process.execPath): void {
+export function cleanupOldExe(exePath = updateExecutablePath()): void {
   try {
     rmSync(`${exePath}.old`, { force: true });
   } catch {
@@ -221,6 +263,8 @@ export interface InstallScriptOptions {
   stagedFile: string;
   pid: number;
   relaunch: boolean;
+  /** update.json to remove after the swap; defaults to the staged file's folder. */
+  stateFile?: string;
 }
 
 /**
@@ -259,6 +303,49 @@ export function installScript(options: InstallScriptOptions): string {
   ].join("\r\n");
 }
 
+function shellValue(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * The POSIX counterpart to installScript: wait for the companion PID, swap the binary,
+ * restore the previous one if the move fails, then relaunch unless the game closed us.
+ * A binary can be replaced while it runs on Linux/macOS, but waiting first keeps the
+ * relaunch on the new build instead of racing the exiting process.
+ */
+export function posixInstallScript(options: InstallScriptOptions): string {
+  const state = options.stateFile ?? join(dirname(options.stagedFile), STATE_FILE);
+  const relaunch = options.relaunch ? "1" : "0";
+  return [
+    "#!/bin/sh",
+    "# Generated by ACE Daily Portal: installs a verified update after this process exits.",
+    "set -u",
+    `EXE=${shellValue(options.exePath)}`,
+    `NEW=${shellValue(options.stagedFile)}`,
+    `STATE=${shellValue(state)}`,
+    `PID=${options.pid}`,
+    'BAK="$EXE.bak"',
+    "i=0",
+    'while kill -0 "$PID" 2>/dev/null; do',
+    "  i=$((i + 1))",
+    '  if [ "$i" -ge 300 ]; then exit 1; fi',
+    "  sleep 0.2",
+    "done",
+    'mv -f "$EXE" "$BAK" || exit 1',
+    'if ! mv -f "$NEW" "$EXE"; then',
+    '  mv -f "$BAK" "$EXE" || true',
+    "  exit 1",
+    "fi",
+    'chmod 755 "$EXE" 2>/dev/null || true',
+    'rm -f "$STATE"',
+    `if [ "${relaunch}" = "1" ]; then`,
+    '  nohup "$EXE" --login >/dev/null 2>&1 &',
+    "fi",
+    "exit 0",
+    "",
+  ].join("\n");
+}
+
 export interface InstallOnQuitOptions {
   exePath?: string;
   dir?: string;
@@ -273,25 +360,33 @@ export interface InstallOnQuitOptions {
 
 /** Write and start the swap script. Returns false when this platform cannot self-update. */
 export function installOnQuit(staged: StagedUpdate, options: InstallOnQuitOptions = {}): boolean {
-  if (!autoUpdateSupported(options.platform ?? process.platform, options.compiled ?? IS_COMPILED)) return false;
-  const exePath = options.exePath || process.execPath;
+  const platform = options.platform ?? process.platform;
+  if (!autoUpdateSupported(platform, options.compiled ?? IS_COMPILED, process.arch)) return false;
+  const exePath = options.exePath || updateExecutablePath();
   if (!existsSync(exePath) || !existsSync(staged.file)) return false;
 
-  const scriptPath = join(updateDir(options.dir), "install.cmd");
+  const windows = platform === "win32";
+  const scriptPath = join(updateDir(options.dir), windows ? "install.cmd" : "install.sh");
+  const relaunch = options.relaunch !== false;
   try {
     mkdirSync(dirname(scriptPath), { recursive: true, mode: 0o700 });
-    writeFileSync(
-      scriptPath,
-      installScript({
-        exePath,
-        stagedFile: staged.file,
-        pid: options.pid ?? process.pid,
-        relaunch: options.relaunch !== false,
-      }),
-      { mode: 0o600 },
-    );
+    const script = windows
+      ? installScript({ exePath, stagedFile: staged.file, pid: options.pid ?? process.pid, relaunch })
+      : posixInstallScript({
+          exePath,
+          stagedFile: staged.file,
+          pid: options.pid ?? process.pid,
+          relaunch,
+          stateFile: statePath(options.dir),
+        });
+    writeFileSync(scriptPath, script, { mode: windows ? 0o600 : 0o700 });
+    if (!windows) chmodSync(scriptPath, 0o700);
     if (options.start !== false) {
-      spawn("cmd.exe", ["/c", scriptPath], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+      if (windows) {
+        spawn("cmd.exe", ["/c", scriptPath], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+      } else {
+        spawn("/bin/sh", [scriptPath], { detached: true, stdio: "ignore" }).unref();
+      }
     }
     return true;
   } catch {
@@ -304,7 +399,7 @@ export interface ApplyOnStartupOptions {
   dir?: string;
   /** Arguments for the re-executed companion; defaults to this process's. */
   args?: string[];
-  /** Overrides for tests: the swap only runs on the packaged Windows build. */
+  /** Overrides for tests: the swap only runs on a packaged build with a release target. */
   platform?: NodeJS.Platform;
   compiled?: boolean;
   /** Install without re-executing (tests). */
@@ -312,13 +407,14 @@ export interface ApplyOnStartupOptions {
 }
 
 /**
- * Install a staged update now, before the server starts: rename the running exe aside, copy
- * the verified one into its place, restart. Used after a hard kill, where the quit-time
+ * Install a staged update now, before the server starts: rename the running binary aside,
+ * copy the verified one into its place, restart. Used after a hard kill, where the quit-time
  * script never ran. Returns false (and changes nothing) when the swap is not possible.
  */
 export function applyOnStartup(staged: StagedUpdate, options: ApplyOnStartupOptions = {}): boolean {
-  if (!autoUpdateSupported(options.platform ?? process.platform, options.compiled ?? IS_COMPILED)) return false;
-  const exePath = options.exePath || process.execPath;
+  const platform = options.platform ?? process.platform;
+  if (!autoUpdateSupported(platform, options.compiled ?? IS_COMPILED, process.arch)) return false;
+  const exePath = options.exePath || updateExecutablePath();
   if (!existsSync(exePath) || !existsSync(staged.file)) return false;
 
   const aside = `${exePath}.old`;
@@ -331,11 +427,12 @@ export function applyOnStartup(staged: StagedUpdate, options: ApplyOnStartupOpti
 
   try {
     copyFileSync(staged.file, exePath);
+    if (platform !== "win32") chmodSync(exePath, 0o700);
   } catch {
     try {
       renameSync(aside, exePath);
     } catch {
-      // the old exe is still on disk under .old, recoverable by hand
+      // the old binary is still on disk under .old, recoverable by hand
     }
     return false;
   }
@@ -350,7 +447,7 @@ export function applyOnStartup(staged: StagedUpdate, options: ApplyOnStartupOpti
 
   try {
     rmSync(staged.file, { force: true });
-    clearStaged(options.dir);
+    clearStaged(options.dir, platform, process.arch);
   } catch {
     // the state file stays; the checks below stop a second install of the same build
   }

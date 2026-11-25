@@ -30,7 +30,10 @@ bun run cli steam-launch        # print the Steam launch-option line (--write fo
 bun run cli diagnostics         # save a sanitized support bundle (--print to stdout)
 bun run cli update              # check GitHub releases for a newer companion
 bun run build:app-loader --install
-bun run build:exe               # Windows-only single-file dist/DailyPortal.exe
+bun run build:exe               # single-file dist/DailyPortal.exe (PE metadata when built on Windows)
+bun run build:linux             # single-file Linux x64 + arm64 binaries for the release tarballs
+bun run build:macos             # not released; ad-hoc signed when built on macOS
+bun run build:binaries <target> # any row in src/server/release-assets.ts
 bun run discover
 ```
 
@@ -41,9 +44,9 @@ bun run discover
 ## Wiring
 
 - `src/server/index.ts` is the router and calls `Bun.serve` when imported. Importing it from a script binds port 41920 and keeps the process alive.
-- `src/server/main.ts` is the `DailyPortal.exe` / `bun run start` wrapper: installs the app, offers the ACE UI App Loader (SHA-256 checked against the release asset's digest), checks for a newer release, then imports `index.ts` and starts the Windows tray. It exits if `/health` says a server is already running.
-- `src/server/startup.ts` writes launch-at-login entries (Startup `.lnk` via PowerShell, macOS LaunchAgent plist, Linux autostart `.desktop`); `--startup`/`--no-startup` and `cli startup` use it. `src/server/tray.ts` keeps a PowerShell NotifyIcon alive and reads `action open|update|quit` from its stdout; failures only disable the tray.
-- `src/server/update-check.ts` queries `Salgueirinho/ace-daily-portal` releases (6 h cache, `null` when unknown) for `/api/update`, the footer badge and the tray. `src/server/update-apply.ts` stages the exe (SHA-256 against `SHA256SUMS.txt`, GitHub hosts only), writes `update/install.cmd` for the swap on quit, and re-executes after a hard-kill fallback. `src/server/settings.ts` owns `settings.json` (`autoUpdate`, `quitWithGame`). `src/server/presence.ts` watches AC EVO's process for "close with the game"; `src/server/launch-options.ts` builds the Steam lines. `--steam` makes `main.ts` non-interactive (no prompts, exit 0 when already running, `companion.log`) and `POST /api/watch` hands a Steam launch over to a companion started at login.
+- `src/server/main.ts` is the packaged companion / `bun run start` wrapper: installs the app, offers the ACE UI App Loader (SHA-256 checked against the release asset's digest), checks for a newer release, then imports `index.ts` and starts the Windows tray. `--version`, `--help` and `--steam-launch [--write]` exit before setup; the last one shares `src/server/steam-launch.ts` with the CLI. It exits if `/health` says a server is already running.
+- `src/server/startup.ts` writes launch-at-login entries (Startup `.lnk` via PowerShell, macOS LaunchAgent plist, Linux autostart `.desktop`); `--startup`/`--no-startup` and `cli startup` use it. A packaged Linux build writes `Terminal=false` and logs to `companion.log`; a source checkout keeps the terminal. `src/server/tray.ts` keeps a PowerShell NotifyIcon alive and reads `action open|update|quit` from its stdout; it is Windows-only by design and failures only disable it.
+- `src/server/update-check.ts` queries `Salgueirinho/ace-daily-portal` releases (6 h cache, `null` when unknown) for `/api/update`, the footer badge and the tray. `src/server/update-apply.ts` picks this platform's asset from `src/server/release-assets.ts`, stages it (SHA-256 against `SHA256SUMS.txt`, GitHub hosts only), writes `update/install.cmd` or `update/install.sh` for the swap on quit, and re-executes after a hard-kill fallback. `src/server/settings.ts` owns `settings.json` (`autoUpdate`, `quitWithGame`). `src/server/presence.ts` watches AC EVO's process for "close with the game"; `src/server/launch-options.ts` builds the Steam lines. `--steam`/`--login` make `main.ts` non-interactive (no prompts, exit 0 when already running, `companion.log`) and `POST /api/watch` hands a Steam launch over to a companion started at login.
 - `src/server/acevo.ts` is HTML scraping (CSS classes, CSRF, race status, results/standings); `api.ts` holds the shared race/results caches plus an offline race snapshot; `auth.ts` persists the session (atomic write, 0600 where possible). Result history lives at `/drivers/me/results` (signed in); classifications and standings are public. A parse that finds event links/race rows but no readable cards/rows raises `ParserStaleError`; `listDailyRaces` turns that into `stale: true` and the portal shows **ACEVO.GG CHANGED** instead of an empty list. Do not swallow it into `[]`.
 - `src/server/diagnostics.ts` builds the local support bundle (`/api/diagnostics`, `/api/diagnostics/copy`, `cli diagnostics`, footer button): doctor output + game log `[DailyPortal]` lines + `companion.log`, all passed through `redactDiagnostics()`. Never add `session.json`, cookies, join strings or server addresses to it. Diagnostics always runs the offline doctor; `--live` is opt-in only.
 - `src/server/install.ts` verifies the App Loader zip against GitHub's published SHA-256 and records the installed release in `loader.json` (tag, game build, digest, date). `doctor`/diagnostics print that pair; `docs/COMPATIBILITY.md` is seeded from it. Keep the metadata write best-effort: it must never fail an install.
@@ -51,7 +54,7 @@ bun run discover
 - `src/server/http.ts` is GET-only retry/backoff (429/5xx); never retry register/withdraw POSTs.
 - `src/server/notifications.ts` computes transition events (registration just opened, server appeared, 10-minute warning); `desktop-notify.ts` sends toasts via PowerShell/osascript/notify-send. `index.ts` refreshes them every 15 s; the bridge snapshot carries `notifications.events` for the in-game toasts.
 - `src/server/mcp.ts` creates one `McpServer` + transport per MCP session; tools are registered in `createMcpServer()`.
-- `.github/workflows/release.yml` runs on `v*` tags: `bun run check`, `release:check`, the exe, the app-loader zip, `SHA256SUMS.txt`, then `gh release create` with the CHANGELOG section as notes. `src/scripts/release.ts` implements the checks; `CHANGELOG.md` is the release body and the version-drift guard.
+- `.github/workflows/release.yml` runs on `v*` tags: `bun run check`, `release:check`, then builds the Windows exe on `windows-latest` (for real PE metadata), the Linux x64/arm64 tarballs and the app-loader zip on `ubuntu-latest`, optionally signs the exe with SignPath, and publishes everything with `SHA256SUMS.txt` computed after signing. `src/scripts/release.ts` implements the checks; `CHANGELOG.md` is the release body and the version-drift guard. `docs/CODE_SIGNING.md` covers the signing setup and fallbacks.
 - `src/ui/app/portal.js` + `portal.css` are shared by browser and game. `src/ui/ingame/dailyportal.js` is the loader adapter (F7 launcher, file bridge). Don't fork the shared portal for in-game fixes.
 - In game, `portal.js` polls `navigator.getGamepads()` while visible (menus only; the adapter passes `controller: false` on the HUD page so the pad cannot also drive the car): the D-pad or left stick moves an `.is-pad-focus` ring over `[data-action]` elements, A clicks and B backs out. A new in-game action must carry `data-action` to be reachable; hidden/disabled ancestors keep it out of the ring. The register form is prefetched when a race detail renders (`FORM_TTL_MS`, 60 s) and the API fetches the offcanvas form directly (`getRegistrationForm`), so keep both when touching that flow. Race-server passwords are never rendered: the join string carries them to AC EVO.
 - In-game pages have no network access. Data flows via `src/server/bridge.ts`: server writes `bridge.json` into the app folder; game writes requests to `ui_storage.uistorage` under `dailyportal.outbox`. `/ingame/` previews this in a browser and posts to `/dev/outbox`.
@@ -60,6 +63,9 @@ bun run discover
 
 - **Adding/renaming a UI file touches three places**: `src/server/assets.ts` (`WEB_FILES`/`APP_FILES`), `src/ui/ingame/app.json`, and the `SOURCES` map in `src/scripts/build-app-loader.ts`. Miss one and the exe/install silently omits or 404s it.
 - Port `41920` comes from `src/server/config.ts`; `ACE_DAILY_PORTAL_PORT` overrides it everywhere (`server`, `main`, `doctor`, `test-mcp`, CORS), but `.claude/launch.json` still names 41920.
+- **Release asset names live in `src/server/release-assets.ts`**: the build script, the updater and `.github/workflows/release.yml` all use that table. A new platform is a row plus a build job; the tarballs must keep the executable bit (use `tar`, not `zip`). Windows builds on `windows-latest` because Bun only accepts `--windows-title`/`--windows-version` there.
+- Signing is off unless the repository variable `SIGNPATH_ENABLED=true` and the SignPath organization/project/policy variables plus `SIGNPATH_API_TOKEN` exist; the release then waits for manual approval and verifies with `Get-AuthenticodeSignature`. See `docs/CODE_SIGNING.md`. Do not generate `SHA256SUMS.txt` before signing.
+- macOS is not in a release: AC EVO has no native macOS build. `build:macos` exists for a future artifact and ad-hoc signs on a Mac; do not promise parity.
 - `src/ui/ingame/app.json` `version` is what the installer reports — it must match `package.json`, and `tests/manifest.test.ts` enforces that plus the `assets.ts`/`SOURCES` registration.
 - **A version bump is three places**: `package.json`, `src/ui/ingame/app.json`, and a new `## [x.y.z]` section in `CHANGELOG.md`; `tests/release.test.ts` and the release workflow refuse a tag without all three.
 - In-game UI must stay Gameface-safe (see the header of `portal.js` and `CSS_PITFALLS` in `build-app-loader.ts`): flexbox only, no grid/`gap`/`text-transform`/`:disabled`/`overflow: auto` scrolling/`Intl`; function expressions, no classes, no `this`.
@@ -88,7 +94,7 @@ bun run discover
 - `tests/ui.test.ts` drives the real `portal.js`/`dailyportal.js` in happy-dom: filters, detail selection, the car picker (prefetch, confirmation and controller input), withdraw and grid lock, results/classification/standings/pagination, sign-in prompts, error toasts and offline/reconnect.
 - `tests/manifest.test.ts` guards the three-place UI registration and the `app.json`/`package.json` version.
 - `tests/notifications.test.ts` covers the transition rules and platform command shapes without spawning a real toast.
-- `tests/settings.test.ts`, `tests/update-apply.test.ts` (checksums, staging, swap with injected platform/fs) and `tests/presence.test.ts` (the quit decision, not a real process) cover the companion lifecycle; `tests/launch-options.test.ts` covers the Steam quoting; `tests/diagnostics.test.ts` covers the redaction rules.
+- `tests/settings.test.ts`, `tests/update-apply.test.ts` (checksums, per-platform staging, the Windows batch script and the POSIX `install.sh` swap, with injected platform/fs) and `tests/presence.test.ts` (the quit decision, not a real process) cover the companion lifecycle; `tests/release-assets.test.ts` guards the asset table and Windows build flags; `tests/launch-options.test.ts` covers the Steam quoting; `tests/diagnostics.test.ts` covers the redaction rules.
 - `bun run coverage` writes `coverage/lcov.info` and enforces `COVERAGE_BUDGET` in `src/scripts/coverage.ts` (line coverage for `acevo.ts`, `bridge.ts`, `diagnostics.ts`, `notifications.ts`, `update-apply.ts`). Raise a floor when tests land; lower one only with a reason in the same commit.
 - Add parser coverage for any new selector rather than only manual `debug-*.ts` dumps, including a stale-markup case (rename the class) so a silent empty list fails CI.
 
@@ -100,6 +106,7 @@ bun run discover
 4. Start `bun run server`, then `curl http://127.0.0.1:41920/health` and `/api/daily-races`
 5. Check `/` and `/ingame/` (F7 preview) in a browser
 6. `bun run src/scripts/test-mcp.ts` for MCP
-7. For the game: rebuild/install, launch AC EVO, check the `[DailyPortal]` log lines
+7. `bun run build:linux && ./dist/DailyPortal-linux-x64 --version` (the release path)
+8. For the game: rebuild/install, launch AC EVO, check the `[DailyPortal]` log lines
 
 `src/scripts/debug-*.ts` fetch live acevo.gg pages for selector work; they need a stored session and write HTML dumps.

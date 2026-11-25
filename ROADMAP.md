@@ -123,9 +123,10 @@ inside AC EVO through the ACE UI App Loader.
 | Proton/Linux save-path auto-detection | ✅ |
 | Clipboard join outside Windows | ✅ pbcopy / wl-copy / xclip / xsel |
 | Repository license | ✅ MIT |
-| Signed Windows binary (SmartScreen) | ❌ |
-| Prebuilt Linux/macOS companion (no Bun for users) | ❌ |
-| Linux/macOS feature parity (self-update, tray, startup, presence) | ⚠️ partial |
+| Signed Windows binary (SmartScreen) | ⚠️ SignPath hook in the release workflow; certificate/approval pending |
+| Prebuilt Linux companion (no Bun for users) | ✅ build/release pipeline, self-update, `--steam-launch`; first artifact on the next tag |
+| Prebuilt macOS companion | ❌ not shipped (AC EVO has no native macOS build) |
+| Linux feature parity (self-update, startup, presence, notifications, in-game install) | ✅ tray is Windows-only by design |
 
 ### Developer experience
 
@@ -205,7 +206,7 @@ inside AC EVO through the ACE UI App Loader.
   - [x] Portal footer **DIAGNOSTICS** for browser and game; the stale-markup banner offers it too.
   - [x] Redaction tests for cookies, tokens, join strings, server addresses, passwords and account paths.
   - [x] `bun run cli diagnostics [--print]`.
-- [ ] **Distribution trust** — keep the compatibility matrix current, evaluate code signing (SignPath/Trusted Signing); the SmartScreen warning is documented.
+- [ ] **Distribution trust** — keep the compatibility matrix current, apply to SignPath Foundation after the first public release; the SmartScreen warning and the OV fallback are documented in [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md).
   - [x] Verify the App Loader download against GitHub's published SHA-256 before unpacking.
   - [x] Record the installed loader tag + game build (`loader.json`) and show it in doctor/diagnostics.
   - [x] Seed [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md), with expected/tested/reported statuses.
@@ -229,8 +230,9 @@ inside AC EVO through the ACE UI App Loader.
 
 ### Phase 6 — Platform parity (after launch)
 
-- [ ] **No toolchain for users** — prebuilt Linux/macOS companion (single-file binary + installer/desktop entry), the same way Windows ships `DailyPortal.exe`.
-- [ ] **1:1 features** — self-update, tray-equivalent, launch at login, presence/quit-with-game, notifications, in-game app install.
+- [x] **No toolchain for users (Linux)** — `DailyPortal-linux-x64` / `-arm64` tarballs, built and published by the release workflow; run, autostart and update without Bun. See [docs/INSTALL-LINUX.md](docs/INSTALL-LINUX.md).
+- [x] **1:1 features (Linux)** — self-update (`install.sh` swap), launch at login, presence/quit-with-game, notifications, in-game app install, Steam launch wrapper. No tray icon: there is no dependency-free native tray API, so autostart/Steam/notifications replace it.
+- [ ] **macOS** — deferred: AC EVO has no native macOS build, so this is browser/CrossOver-only for now.
 - [ ] **Steam Deck sign-in** — hand the sign-in to a phone/desktop without a browser on the Deck (QR or short-lived code landed through the bridge).
 
 ---
@@ -242,12 +244,13 @@ inside AC EVO through the ACE UI App Loader.
 3. Race notifications (done).
 4. Results/history/standings (done).
 5. Companion UX — tray, startup, update prompt (done).
-6. Release workflow (done — tag `v*` publishes the exe and feeds the update prompt).
+6. Release workflow (done — tag `v*` publishes the exe, Linux tarballs and the app-loader zip).
 7. Track B retirement, diagnostics, stale-markup signal (done).
-8. Parser canary + distribution trust (canary and matrix done; code signing open).
+8. Parser canary + distribution trust (canary and matrix done; SignPath application after launch).
 9. UI coverage, coverage ratchet, selector contract, Biome (done).
-10. Open-source launch (screenshots, history audit; community files are in).
-11. Linux/macOS parity and no-Bun installs.
+10. Linux parity and no-Bun installs (done; first artifact on the next tag).
+11. Open-source launch (screenshots, history audit; community files are in).
+12. macOS — deferred until AC EVO has a macOS path.
 
 ## Decisions
 
@@ -257,11 +260,17 @@ inside AC EVO through the ACE UI App Loader.
 - **License: MIT.** Permissive, matches the modding ecosystem, and keeps reuse simple.
 - **Diagnostics stay local.** The companion writes a sanitized file and never uploads it;
   the player decides whether to attach it to an issue.
-- **Linux/macOS parity is a post-launch commitment**, not a best-effort side path.
+- **Linux parity is a real commitment**, not a best-effort side path: the packaged companion
+  installs, serves, notifies, starts at login and updates itself. macOS is deferred until
+  AC EVO has a macOS path; there is no native game to run beside today.
+- **Signing route: SignPath Foundation first, OV certificate only if refused.** The hook is
+  in the release workflow, but the project must be public and released before applying. SmartScreen
+  reputation builds after signing; no certificate guarantees an instant clean download.
 
 ## Open decisions
 
-- **Code signing** — is a certificate in budget, or does the README own the SmartScreen warning?
+- **Code signing** — SignPath application after the first public release; fall back to an OV
+  certificate only if refused and the download numbers justify it.
 - **Session storage** — keep plaintext JSON with strict file modes, or add an OS keychain?
 - **Results scope** — own history + full field + standings are done; a driver profile page is still open.
 - **Update feed** — the check reads this repository's `releases/latest`; the tag workflow creates that release.

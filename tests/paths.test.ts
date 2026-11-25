@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { ACE_APP_ID, aceSavedGamesCandidates, parseLibraryFolders, steamRoots } from "../src/server/discovery.ts";
+import { dataDirPath } from "../src/server/paths.ts";
 
 const compatdata = (library: string) =>
   join(library, "steamapps", "compatdata", ACE_APP_ID, "pfx", "drive_c", "users", "steamuser", "Saved Games", "ACE");
@@ -25,6 +26,28 @@ describe("aceSavedGamesCandidates", () => {
   test("duplicates are removed", () => {
     const candidates = aceSavedGamesCandidates("linux", { HOME: "/home/me" }, ["/steam", "/steam"]);
     expect(new Set(candidates).size).toBe(candidates.length);
+  });
+});
+
+describe("dataDirPath", () => {
+  test("uses the platform's per-user data folder for a packaged build", () => {
+    expect(dataDirPath("linux", { HOME: "/home/me" }, true)).toBe(
+      join("/home/me", ".local", "share", "ACE Daily Portal"),
+    );
+    expect(dataDirPath("linux", { HOME: "/home/me", XDG_DATA_HOME: "/data" }, true)).toBe(
+      join("/data", "ACE Daily Portal"),
+    );
+    expect(dataDirPath("darwin", { HOME: "/Users/me" }, true)).toBe(
+      join("/Users/me", "Library", "Application Support", "ACE Daily Portal"),
+    );
+    expect(dataDirPath("win32", { LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local" }, true)).toBe(
+      join("C:\\Users\\me\\AppData\\Local", "ACE Daily Portal"),
+    );
+  });
+
+  test("a source checkout stays beside the code, and the override wins", () => {
+    expect(dataDirPath("linux", {}, false).endsWith(join("src", "server", "data"))).toBe(true);
+    expect(dataDirPath("linux", { ACE_DAILY_PORTAL_DATA: "/tmp/dp" }, true)).toBe("/tmp/dp");
   });
 });
 

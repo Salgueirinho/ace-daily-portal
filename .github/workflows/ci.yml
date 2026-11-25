@@ -19,3 +19,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run check
       - run: bun run coverage
+      - name: Smoke-build the Linux companion
+        run: |
+          bun run build:linux
+          ./dist/DailyPortal-linux-x64 --version

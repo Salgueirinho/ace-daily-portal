@@ -209,7 +209,7 @@ export async function runDoctor(options: { live?: boolean } = {}): Promise<void>
   const settings = loadSettings();
   ok(
     "Automatic updates",
-    settings.autoUpdate ? (autoUpdateSupported() ? "on" : "on (only the packaged exe can install)") : "off",
+    settings.autoUpdate ? (autoUpdateSupported() ? "on" : "on (a packaged binary installs it)") : "off",
   );
   ok("Close with AC EVO", settings.quitWithGame ? "yes" : "no");
   console.log(`      File: ${settingsFile()}`);

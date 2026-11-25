@@ -10,6 +10,22 @@ version, so add one before tagging.
 
 ### Added
 
+- **Prebuilt Linux companion** (`DailyPortal-linux-x64` / `-arm64`, no Bun needed): the same
+  single-file setup, Proton save-folder detection, in-game app install, portal, bridge,
+  notifications, autostart entry and 1:1 self-update as Windows. `--steam-launch --write`
+  prints the Steam launch option and writes the wrapper; `--version` reports the build.
+  See [docs/INSTALL-LINUX.md](docs/INSTALL-LINUX.md). macOS is not shipped: AC EVO has no
+  native macOS build.
+- **Platform-aware self-update**: release assets are named in `src/server/release-assets.ts`,
+  shared by the build script, the release workflow and the updater. Linux/macOS use
+  `install.sh` (wait for the PID, swap, keep `.bak`, relaunch) instead of the batch script.
+- **Windows PE metadata** on the exe (product name, publisher, version, description,
+  copyright) because the release builds it on Windows; the Task Manager entry is no longer
+  just "Bun".
+- **Signing hook** for [SignPath Foundation](https://signpath.org/) in the release workflow:
+  upload unsigned exe → sign → verify `Get-AuthenticodeSignature` → checksums. Off until
+  `SIGNPATH_ENABLED` and the SignPath variables/secrets exist; see
+  [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md).
 - **Diagnostics** for bug reports: `POST /api/diagnostics` and `/api/diagnostics/copy`, `bun run cli
   diagnostics [--print]`, and a **DIAGNOSTICS** button in the portal footer (browser and game).
   It writes one sanitized text file (doctor report + `[DailyPortal]` log lines + `companion.log`)
@@ -43,6 +59,17 @@ version, so add one before tagging.
 
 ### Changed
 
+- Automatic updates are no longer Windows-only: a packaged Linux build stages the release
+  for its platform and swaps it in on quit. The `update.json` state, `SHA256SUMS.txt`
+  verification and `.bak` recovery are unchanged.
+- `DailyPortal.exe --steam-launch`, `./DailyPortal-linux-x64 --steam-launch --write`,
+  `--version` and `--help` work without a Bun install; `cli steam-launch` remains for source
+  checkouts. `--login` now writes `companion.log` like `--steam` does.
+- `--no-startup` now removes the launch-at-login entry and exits, so it works while the
+  companion is already running; `--startup` still adds it on the next start.
+- The data folder is platform-correct: `%LOCALAPPDATA%\ACE Daily Portal` on Windows,
+  `~/.local/share/ACE Daily Portal` (or `$XDG_DATA_HOME`) on Linux, and
+  `~/Library/Application Support/ACE Daily Portal` on macOS.
 - ACE UI App Loader downloads are verified against the release asset's published SHA-256
   (with a size check when an older release has no digest) before anything is unpacked.
 - The README documents a single in-game integration (ACE UI App Loader) and describes diagnostics,
