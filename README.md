@@ -229,18 +229,31 @@ bun run cli mcp                         # Print MCP endpoint info
 
 ## Releasing
 
-Releases are cut from tags; `.github/workflows/release.yml` does the rest.
+The workflow builds and publishes the companions; the Releases page only hosts the result.
+There are two ways to start it.
+
+**From the Actions UI (recommended: draft + review).**
 
 1. Bump `package.json` and `src/ui/ingame/app.json` together (the manifest test enforces this).
 2. Add a `## [x.y.z] - YYYY-MM-DD` section to `CHANGELOG.md`; it becomes the release body.
-3. Check it: `bun run release:check v0.8.0` (and preview the notes with `bun run release:notes v0.8.0`).
-4. Tag and push: `git tag v0.8.0 && git push origin v0.8.0`.
+3. Check it locally if you like: `bun run release:check v0.8.0` (preview notes with
+   `bun run release:notes v0.8.0`).
+4. GitHub → **Actions → Release → Run workflow**, enter `v0.8.0`, keep **draft** on.
+5. The workflow runs the full check, builds the Windows exe, the Linux tarballs and updater
+   assets, packages `ACEUIAppLoader-dailyportal.zip`, writes `SHA256SUMS.txt` and creates a
+   **draft** release. Review the assets and notes, then click **Publish release**.
 
-The workflow runs the full check, cross-compiles `DailyPortal.exe`, packages the in-game app as
-`ACEUIAppLoader-dailyportal.zip` (its contents merge into `Saved Games\ACE`, exactly like the
-loader's own releases), writes `SHA256SUMS.txt` and publishes the release with the changelog
-section as its notes. Verify a download with
-`Get-FileHash .\DailyPortal.exe -Algorithm SHA256` (or `sha256sum`).
+The tag is created at the dispatched commit if it does not exist; if it does exist, it must
+point at that commit or the check fails. The release body starts as the CHANGELOG section;
+you can edit the draft in the UI, but re-running the workflow replaces the body again. If
+SignPath is enabled, the Windows job waits for signing approval before the draft appears.
+
+**From a tag (publishes immediately).** `git tag v0.8.0 && git push origin v0.8.0` runs the
+same build and publishes the release without a review step.
+
+The in-game app zip's contents merge into `Saved Games\ACE`, exactly like the loader's own
+releases. Verify a download with `Get-FileHash .\DailyPortal.exe -Algorithm SHA256` (or
+`sha256sum`).
 
 A published release is also what makes the update prompt appear: `/api/update` reads this
 repository's newest release. The check refuses a tag that disagrees with `package.json` or has

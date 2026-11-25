@@ -60,6 +60,11 @@ version, so add one before tagging.
 
 ### Changed
 
+- Releases can be started from the GitHub UI (**Actions → Release → Run workflow**,
+  `tag` + `draft` inputs). The default is a **draft** release: the workflow builds the
+  companions, checks `SHA256SUMS.txt`, creates the draft, and leaves publishing to the
+  Releases page. A tag push still publishes immediately, and the workflow refuses a
+  dispatch whose tag points at a different commit.
 - Automatic updates are no longer Windows-only: a packaged Linux build stages the release
   for its platform and swaps it in on quit. The `update.json` state, `SHA256SUMS.txt`
   verification and `.bak` recovery are unchanged.

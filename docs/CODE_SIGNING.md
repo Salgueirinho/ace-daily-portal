@@ -93,6 +93,8 @@ the same bytes.
    is a repository secret.
 3. The SignPath artifact configuration restricts product name and version; the version
    matches `package.json`.
-4. Tag and push; approve the signing request in SignPath when it appears.
+4. Start the release workflow — **Actions → Release → Run workflow** with the tag and
+   **draft** on (or push the tag). Approve the signing request in SignPath when it appears;
+   the draft release is created only after the signed exe passes verification.
 5. Confirm the release job's `Get-AuthenticodeSignature` step passed and that
-   `SHA256SUMS.txt` lists the signed exe.
+   `SHA256SUMS.txt` lists the signed exe. Review the draft in the Releases UI and publish.

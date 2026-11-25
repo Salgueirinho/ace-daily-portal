@@ -1,19 +1,38 @@
 name: Release
 
-# Tags only: `git tag v0.7.0 && git push origin v0.7.0` publishes the companions, checksums
-# and the CHANGELOG section as the release body. The update check reads the newest release,
-# so a version bump must land (with a changelog section) before the tag exists.
+# Start it with a tag push (`git tag v0.7.0 && git push origin v0.7.0`) or from the Actions
+# UI (workflow_dispatch), which defaults to a draft release for review. Either way it builds
+# the companions, writes SHA256SUMS.txt and uses the CHANGELOG section as the release body.
+# The update check reads the newest published release, so the version bump has to land first.
 on:
   push:
     tags:
       - "v*"
+  # The normal way to release from the GitHub UI: Actions -> Release -> Run workflow.
+  # It builds everything and creates a draft release; publish it from the Releases page
+  # after reviewing the assets and notes. A tag push still releases automatically.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to release, e.g. v0.9.0 (created at the selected commit if missing)"
+        required: true
+        type: string
+      draft:
+        description: "Create a draft release for review (recommended)"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
   actions: read
 
+env:
+  TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  DRAFT: ${{ github.event_name == 'workflow_dispatch' && inputs.draft && 'true' || 'false' }}
+
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -23,6 +42,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          fetch-tags: true
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
@@ -30,9 +50,25 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Check
         run: bun run check
+      - name: Verify the tag and commit
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::TAG must look like v0.9.0 (got '$TAG')"
+            exit 1
+          fi
+          if git rev-parse --verify "refs/tags/$TAG" >/dev/null 2>&1; then
+            existing="$(git rev-parse "refs/tags/$TAG^{commit}")"
+            if [ "$existing" != "$GITHUB_SHA" ]; then
+              echo "::error::Tag $TAG points at $existing, but this run builds $GITHUB_SHA."
+              echo "Dispatch the workflow from that commit, or delete the tag first."
+              exit 1
+            fi
+          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            echo "::error::Tag $TAG should exist for a tag push."
+            exit 1
+          fi
       - name: Verify version, tag and changelog
-        env:
-          TAG: ${{ github.ref_name }}
         run: bun run release:check "$TAG"
 
   build-linux:
@@ -164,20 +200,29 @@ jobs:
             ACEUIAppLoader-dailyportal.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Release notes
-        env:
-          TAG: ${{ github.ref_name }}
         run: bun run release:notes "$TAG" > RELEASE_NOTES.md
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           assets="release/DailyPortal.exe release/DailyPortal-linux-x64.tar.gz release/DailyPortal-linux-arm64.tar.gz release/DailyPortal-linux-x64.gz release/DailyPortal-linux-arm64.gz release/ACEUIAppLoader-dailyportal.zip release/SHA256SUMS.txt"
+          # Tag pushes publish immediately; a UI dispatch is a draft unless draft=false.
+          target=""
+          if [ "${GITHUB_EVENT_NAME:-}" = "workflow_dispatch" ]; then
+            target="--target $GITHUB_SHA"
+          fi
           if gh release view "$TAG" > /dev/null 2>&1; then
             # A re-run after a partial upload refreshes the assets and notes.
             gh release upload "$TAG" $assets --clobber
-            gh release edit "$TAG" --title "ACE Daily Portal $TAG" --notes-file RELEASE_NOTES.md --latest
+            if [ "$DRAFT" = "true" ]; then
+              gh release edit "$TAG" --title "ACE Daily Portal $TAG" --notes-file RELEASE_NOTES.md
+            else
+              gh release edit "$TAG" --title "ACE Daily Portal $TAG" --notes-file RELEASE_NOTES.md --draft=false
+              gh release edit "$TAG" --latest
+            fi
+          elif [ "$DRAFT" = "true" ]; then
+            gh release create "$TAG" $assets --title "ACE Daily Portal $TAG" --notes-file RELEASE_NOTES.md $target --draft
           else
-            gh release create "$TAG" $assets --title "ACE Daily Portal $TAG" --notes-file RELEASE_NOTES.md --latest
+            gh release create "$TAG" $assets --title "ACE Daily Portal $TAG" --notes-file RELEASE_NOTES.md $target --latest
           fi
