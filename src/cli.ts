@@ -25,7 +25,7 @@ import { appDir, appMarkerPath, installApp, loaderInstalled, uninstallApp } from
 import { IS_COMPILED } from "./server/paths.ts";
 import { loadSettings, settingsFile, updateSettings } from "./server/settings.ts";
 import { disableStartup, enableStartup, startupStatus } from "./server/startup.ts";
-import { printSteamLaunch } from "./server/steam-launch.ts";
+import { steamLaunchCommand } from "./server/steam-launch.ts";
 import { readStaged } from "./server/update-apply.ts";
 import { checkForUpdate, RELEASES_URL } from "./server/update-check.ts";
 
@@ -48,7 +48,7 @@ function printUsage() {
   console.log("  startup [on|off]            Launch the companion when you log in");
   console.log("  update                      Check GitHub for a newer companion");
   console.log("  auto-update [on|off]        Install updates automatically (default on)");
-  console.log("  steam-launch [--write]      Print the Steam launch-option line");
+  console.log("  steam-launch [--write|--remove]  Show, add or remove the Steam launch option");
   console.log("  diagnostics [--print]       Save a sanitized support bundle");
   console.log("  build app-loader            Package the ACE UI App Loader app");
   console.log("  races list                  List upcoming daily races");
@@ -178,7 +178,7 @@ async function main() {
     }
 
     case "steam-launch":
-      printSteamLaunch(args.includes("--write"));
+      process.exitCode = steamLaunchCommand(args.slice(1));
       break;
 
     case "diagnostics": {

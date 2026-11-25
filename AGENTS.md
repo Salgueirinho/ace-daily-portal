@@ -26,7 +26,7 @@ bun run cli install             # install/update the in-game app
 bun run cli uninstall --yes     # remove the app folder + marker (keeps the loader)
 bun run cli startup on|off      # launch-at-login entry (Startup shortcut / LaunchAgent / autostart)
 bun run cli auto-update on|off  # automatic updates (settings.json), default on
-bun run cli steam-launch        # print the Steam launch-option line (--write for the Proton wrapper)
+bun run cli steam-launch         # show the Steam launch option (--write adds it or writes the Proton wrapper, --remove)
 bun run cli diagnostics         # save a sanitized support bundle (--print to stdout)
 bun run cli update              # check GitHub releases for a newer companion
 bun run build:app-loader --install
@@ -71,6 +71,7 @@ bun run discover
 - In-game UI must stay Gameface-safe (see the header of `portal.js` and `CSS_PITFALLS` in `build-app-loader.ts`): flexbox only, no grid/`gap`/`text-transform`/`:disabled`/`overflow: auto` scrolling/`Intl`; function expressions, no classes, no `this`.
 - Source edits to `src/ui` do not reach the game until you run `bun run build:app-loader --install` (or `bun run start`). In-game logs: search `[DailyPortal]` in `Saved Games\ACE\Logs`.
 - **Windows helpers**: spawn console tools with `windowsHide: true`, and never pass PowerShell `-WindowStyle Hidden` (the child shares the companion's console, so it hides our window). `install.cmd` gets its paths through `DP_UPDATE_*` environment variables (cmd reads batch files in the OEM code page) and calls System32 tools by full path. `pendingUpdate()`, not `readStaged()`, decides what may be installed. In Bun, `proc.killed` is true after any exit; use `signalCode`.
+- **Steam's `localconfig.vdf`** is another program's file: only `src/server/steam-config.ts` may write it, only after a player's yes, never with Steam running, and every byte except AC EVO's `LaunchOptions` must survive. Test with `ACE_STEAM_DIR` pointing at a copy; never against the real folder. `src/server/installed-exe.ts` owns the exe's fixed place; launch options and shortcuts must use `companionExe()`/`ensureInstalledExe()`, not `process.execPath`.
 - `.gitattributes` forces LF; Biome and the workflow test fail on CRLF.
 - Mutating HTTP routes reject non-allowlisted `Origin`s (`ALLOWED_ORIGINS` in `index.ts`); requests without `Origin` (CLI, MCP, bridge) pass.
 
@@ -96,7 +97,7 @@ bun run discover
 - `tests/ui.test.ts` drives the real `portal.js`/`dailyportal.js` in happy-dom: filters, detail selection, the car picker (prefetch, confirmation and controller input), withdraw and grid lock, results/classification/standings/pagination, sign-in prompts, error toasts and offline/reconnect.
 - `tests/manifest.test.ts` guards the three-place UI registration and the `app.json`/`package.json` version.
 - `tests/notifications.test.ts` covers the transition rules and platform command shapes without spawning a real toast.
-- `tests/settings.test.ts`, `tests/update-apply.test.ts` (checksums, per-platform staging, the Windows batch script and the POSIX `install.sh` swap, with injected platform/fs) and `tests/presence.test.ts` (the quit decision, not a real process) cover the companion lifecycle; `tests/install.test.ts` covers the zip reader (`src/server/zip.ts`); `test.if(win32)` tests run the real swap script, process probe and Startup shortcut; `tests/release-assets.test.ts` guards the asset table and Windows build flags; `tests/release-workflow.test.ts` guards the tag-push and draft-dispatch triggers; `tests/launch-options.test.ts` covers the Steam quoting; `tests/diagnostics.test.ts` covers the redaction rules.
+- `tests/settings.test.ts`, `tests/update-apply.test.ts` (checksums, per-platform staging, the Windows batch script and the POSIX `install.sh` swap, with injected platform/fs) and `tests/presence.test.ts` (the quit decision, not a real process) cover the companion lifecycle; `tests/install.test.ts` covers the zip reader (`src/server/zip.ts`); `test.if(win32)` tests run the real swap script, process probe and Startup shortcut; `tests/release-assets.test.ts` guards the asset table and Windows build flags; `tests/release-workflow.test.ts` guards the tag-push and draft-dispatch triggers; `tests/launch-options.test.ts` covers the Steam quoting and merging, `tests/steam-launch.test.ts` the VDF edit, setup's question, undo and the exe's fixed place; `tests/diagnostics.test.ts` covers the redaction rules.
 - `bun run coverage` writes `coverage/lcov.info` and enforces `COVERAGE_BUDGET` in `src/scripts/coverage.ts` (line coverage for `acevo.ts`, `bridge.ts`, `diagnostics.ts`, `notifications.ts`, `update-apply.ts`). Raise a floor when tests land; lower one only with a reason in the same commit.
 - Add parser coverage for any new selector rather than only manual `debug-*.ts` dumps, including a stale-markup case (rename the class) so a silent empty list fails CI.
 

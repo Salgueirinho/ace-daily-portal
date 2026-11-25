@@ -58,6 +58,15 @@ version, so add one before tagging.
   `diagnostics.ts`, `notifications.ts` and `update-apply.ts`, run in CI. It is not a
   project-wide percentage.
 
+### Added (Windows setup)
+
+- **Start with AC EVO from setup.** The exe offers to add itself to Steam's launch options and
+  keeps whatever is already there (another starter, game arguments). It shows the change first,
+  never runs while Steam is open, changes only that one value, keeps a backup, and
+  `--steam-launch --remove` restores the previous text. No Bun or command line needed.
+- **A fixed place for the exe.** Steam and launch at login start the copy in
+  `%LOCALAPPDATA%\ACE Daily Portal`, so the download can be moved or deleted.
+
 ### Fixed
 
 - **Windows updates install reliably.** The swap script did not wait for the companion to close

@@ -24,10 +24,11 @@ import {
   loaderInstalled,
   otherPackages,
 } from "./install.ts";
+import { ensureInstalledExe, refreshInstalledExe } from "./installed-exe.ts";
 import { dataDir, IS_COMPILED } from "./paths.ts";
 import { hasSettingsFile, loadSettings, type Settings, saveSettings, updateSettings } from "./settings.ts";
 import { disableStartup, enableStartup, startupStatus } from "./startup.ts";
-import { printSteamLaunch } from "./steam-launch.ts";
+import { offerSteamLaunch, steamLaunchCommand } from "./steam-launch.ts";
 import { startTray } from "./tray.ts";
 import { applyOnStartup, autoUpdateSupported, cleanupOldExe, pendingUpdate, stageFromRelease } from "./update-apply.ts";
 import { cachedRelease, checkForUpdate, compareVersions, currentVersion } from "./update-check.ts";
@@ -47,8 +48,7 @@ if (process.argv.includes("--version")) {
 }
 
 if (process.argv.includes("--steam-launch")) {
-  printSteamLaunch(process.argv.includes("--write"));
-  process.exit(0);
+  process.exit(steamLaunchCommand(process.argv.slice(2)));
 }
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
@@ -58,8 +58,10 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
   console.log("  --startup              add the launch-at-login entry");
   console.log("  --no-startup           remove the launch-at-login entry");
   console.log("  --steam                quiet launch for the Steam launch option");
-  console.log("  --steam-launch         print the Steam launch-option line");
-  console.log("  --steam-launch --write write the Linux wrapper script first");
+  console.log("  --steam-launch         show the Steam launch option");
+  console.log("  --steam-launch --write add it to Steam (Linux: write the wrapper script)");
+  console.log("  --steam-launch --remove");
+  console.log("                         take it out of Steam again");
   console.log("  --no-tray              do not start the tray icon");
   console.log("  --yes                  answer first-run questions with yes");
   console.log("  --version              print the version");
@@ -212,6 +214,19 @@ async function setup(firstRun: boolean): Promise<Settings> {
   // 3. First-run choices (before the update check says what happens to a new release).
   const settings = firstRun ? firstRunSettings() : loadSettings();
 
+  // Starting with the game: a packaged exe, a player at the keyboard, and only with their yes.
+  // "--yes" does not count as one, because this edits another program's settings.
+  if (IS_COMPILED && process.platform === "win32") {
+    refreshInstalledExe();
+    if (!QUIET && process.stdin.isTTY && !process.argv.includes("--yes")) {
+      const result = offerSteamLaunch({
+        ask,
+        wait: (message) => !/^s/i.test((prompt(message) ?? "s").trim()),
+      });
+      if (result === "added" || result === "done") console.log(green("  ✓ ") + "Steam starts it with AC EVO");
+    }
+  }
+
   // 4. A newer companion (best effort: silent when offline or GitHub has no release).
   const update = await checkForUpdate({ timeoutMs: 2500 });
   if (update && update.available) {
@@ -225,6 +240,7 @@ async function setup(firstRun: boolean): Promise<Settings> {
 
   // 5. Optional launch-at-login.
   if (process.argv.includes("--startup")) {
+    ensureInstalledExe();
     const result = enableStartup();
     console.log(
       result.ok
