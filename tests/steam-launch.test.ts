@@ -18,6 +18,7 @@ import {
   writeLaunchOptions,
 } from "../src/server/steam-config.ts";
 import {
+  isSkip,
   offerSteamLaunch,
   readState,
   removeSteamLaunch,
@@ -216,14 +217,15 @@ function environment(dir: string | null, running = () => false): SteamEnvironmen
   return { dir, dataDir: tempDir(), running, log: (line) => lines.push(line), lines };
 }
 
-function offer(env: SteamEnvironment, answer: boolean, wait: () => boolean = () => false) {
+function offer(env: SteamEnvironment, answer: boolean, readLine: () => string | null = () => "s") {
   let asked = 0;
   const result = offerSteamLaunch({
     ask: () => {
       asked += 1;
       return answer;
     },
-    wait,
+    readLine,
+    sleep: () => undefined,
     env,
     install: () => EXE,
     context,
@@ -260,16 +262,48 @@ describe("setup's question", () => {
     const { result } = offer(env, true, () => {
       running = false;
       writeFileSync(configFile(dir), vdf(`${VITA} -late`));
-      return true;
+      return null; // what Bun's prompt() returns for a plain Enter
     });
     expect(result).toBe("added");
     expect(optionsIn(dir)).toBe(`${PREFIX}${VITA} -late`);
   });
 
+  test("Enter goes on, only s skips", () => {
+    for (const answer of [null, "", " ", "y", "ok"]) expect(isSkip(answer)).toBe(false);
+    for (const answer of ["s", "S", " skip"]) expect(isSkip(answer)).toBe(true);
+  });
+
+  test("Enter pressed while Steam is still closing waits for it", () => {
+    const dir = steam({ "100": vdf(VITA) });
+    let checks = 0;
+    let prompts = 0;
+    const env = environment(dir, () => ++checks < 8);
+    const { result } = offer(env, true, () => {
+      prompts += 1;
+      return null;
+    });
+    expect(result).toBe("added");
+    expect(prompts).toBe(1);
+    expect(env.lines.join("\n")).toContain("Waiting for Steam to close");
+    expect(optionsIn(dir)).toBe(PREFIX + VITA);
+  });
+
+  test("a Steam that never closes, with nobody answering, does not hang setup", () => {
+    const dir = steam({ "100": vdf(VITA) });
+    expect(
+      offer(
+        environment(dir, () => true),
+        true,
+        () => null,
+      ).result,
+    ).toBe("postponed");
+    expect(readFileSync(configFile(dir), "utf-8")).toBe(vdf(VITA));
+  });
+
   test("skipping the wait shows the line and asks again next time", () => {
     const dir = steam({ "100": vdf(VITA) });
     const env = environment(dir, () => true);
-    expect(offer(env, true).result).toBe("skipped");
+    expect(offer(env, true).result).toBe("postponed");
     expect(readFileSync(configFile(dir), "utf-8")).toBe(vdf(VITA));
     expect(env.lines.at(-1)).toContain(PREFIX + VITA);
     expect(offer(env, true).asked).toBe(1);
@@ -287,7 +321,7 @@ describe("setup's question", () => {
     const env = environment(dir);
     const result = offerSteamLaunch({
       ask: () => true,
-      wait: () => false,
+      readLine: () => "s",
       env,
       install: () => {
         throw new Error("disk full");

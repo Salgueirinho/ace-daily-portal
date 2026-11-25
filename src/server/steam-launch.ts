@@ -144,8 +144,10 @@ export function removeSteamLaunch(env: SteamEnvironment = environment()): {
 export interface OfferOptions {
   /** Ask a yes/no question. */
   ask: (question: string, yesByDefault: boolean) => boolean;
-  /** Wait for Enter; false means "skip". */
-  wait: (message: string) => boolean;
+  /** Show a message and read one line. Bun's prompt() returns null for a plain Enter. */
+  readLine: (message: string) => string | null;
+  /** Pause between checks while Steam closes. */
+  sleep?: (ms: number) => void;
   env?: SteamEnvironment;
   /** Copies the exe to its fixed place and returns that path. */
   install?: () => string;
@@ -154,13 +156,41 @@ export interface OfferOptions {
   program?: string;
 }
 
+const STEAM_EXIT_MS = 20_000;
+const MAX_WAIT_PROMPTS = 20;
+
+/** Enter (an empty line, or null from prompt()) means "go on"; only an explicit s skips. */
+export function isSkip(answer: string | null): boolean {
+  return /^\s*s/i.test(answer ?? "");
+}
+
+/** Ask for Steam to be closed and wait until it is. False when the player skips. */
+function waitForSteamExit(env: SteamEnvironment, options: OfferOptions): boolean {
+  const sleep = options.sleep ?? Bun.sleepSync;
+  // The cap only matters when no one can answer (a closed input returns at once, every time).
+  for (let i = 0; env.running(); i += 1) {
+    if (i >= MAX_WAIT_PROMPTS) return false;
+    env.log(
+      i === 0
+        ? "    Steam is running and would overwrite the change. Nothing has been changed yet."
+        : "    Steam is still running.",
+    );
+    if (isSkip(options.readLine("    Close Steam (Steam > Exit), then press Enter. Or type s to skip:"))) return false;
+    // Steam needs several seconds to save and go away after "Exit".
+    if (!env.running()) return true;
+    env.log("    Waiting for Steam to close...");
+    for (let waited = 0; waited < STEAM_EXIT_MS && env.running(); waited += 1000) sleep(1000);
+  }
+  return true;
+}
+
 function showLine(env: SteamEnvironment, value: string): void {
   env.log("    To do it yourself: Steam > AC EVO > Properties > General > Launch Options:");
   env.log(`    ${value}`);
 }
 
 /** Setup's question. Changes nothing without a yes, and never closes Steam. */
-export function offerSteamLaunch(options: OfferOptions): "done" | "skipped" | "added" | "failed" {
+export function offerSteamLaunch(options: OfferOptions): "done" | "skipped" | "postponed" | "added" | "failed" {
   const env = options.env ?? environment();
   const makeContext = options.context ?? launchContext;
   if (readState(env.dataDir).declined) return "skipped";
@@ -188,12 +218,9 @@ export function offerSteamLaunch(options: OfferOptions): "done" | "skipped" | "a
 
   try {
     const program = install();
-    while (env.running()) {
-      env.log("    Steam is running and would overwrite the change. Nothing has been changed yet.");
-      if (!options.wait("    Close Steam (Steam > Exit) and press Enter, or type s to skip:")) {
-        showLine(env, plan.value);
-        return "skipped";
-      }
+    if (!waitForSteamExit(env, options)) {
+      showLine(env, plan.value);
+      return "postponed";
     }
     // Steam may have saved other options while closing: plan again from the file on disk.
     const fresh = planSteamLaunch(makeContext(program), env.dir);

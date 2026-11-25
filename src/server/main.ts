@@ -219,11 +219,11 @@ async function setup(firstRun: boolean): Promise<Settings> {
   if (IS_COMPILED && process.platform === "win32") {
     refreshInstalledExe();
     if (!QUIET && process.stdin.isTTY && !process.argv.includes("--yes")) {
-      const result = offerSteamLaunch({
-        ask,
-        wait: (message) => !/^s/i.test((prompt(message) ?? "s").trim()),
-      });
+      const result = offerSteamLaunch({ ask, readLine: (message) => prompt(message) });
       if (result === "added" || result === "done") console.log(green("  ✓ ") + "Steam starts it with AC EVO");
+      if (result === "postponed" || result === "failed") {
+        console.log(yellow("  ! ") + "Steam's launch options were not changed. The next start asks again.");
+      }
     }
   }
 
