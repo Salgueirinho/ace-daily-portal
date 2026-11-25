@@ -1121,13 +1121,24 @@ export async function withdrawFromRace(
   eventId: string,
   raceId: string,
 ): Promise<{ success: boolean; error?: string }> {
-  const discovery = await discoverRaceEndpoints(session, eventId, raceId);
+  let discovery = await discoverRaceEndpoints(session, eventId, raceId);
   if (discovery.error) return { success: false, error: discovery.error };
   if (!discovery.registered) return { success: false, error: "Not registered" };
+  // acevo.gg can take a moment after registering before its confirmation dialog offers
+  // the withdraw action. Two short retries avoid a confusing failure for that race.
+  for (const delay of [700, 1500]) {
+    if (discovery.withdrawUrl) break;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    discovery = await discoverRaceEndpoints(session, eventId, raceId);
+    if (discovery.error) return { success: false, error: discovery.error };
+    if (!discovery.registered) return { success: true };
+  }
   if (!discovery.withdrawUrl) {
     return {
       success: false,
-      error: "acevo.gg did not offer a withdrawal for this race. The grid may already be locked.",
+      error:
+        "acevo.gg has not enabled withdrawal for this race yet. Try again in a moment; " +
+        "if the race has started or the grid is locked, withdrawal is closed.",
     };
   }
 

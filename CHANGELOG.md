@@ -52,8 +52,10 @@ version, so add one before tagging.
 - Race-server passwords are no longer shown in the portal: the join string still carries the
   password to AC EVO, but it is never rendered or repeated in a toast.
 - **WITHDRAW** is hidden once the grid locks (30 seconds before the start, when acevo.gg closes
-  registration), and a withdrawal that acevo.gg does not offer — or a sign-in that expired
-  mid-flow — now says so instead of the old "No withdrawal endpoint found".
+  registration). A withdrawal attempted in the few seconds after registering retries once; if
+  acevo.gg still has not enabled it, the message distinguishes "try again in a moment" from
+  "the grid is locked" instead of the old "No withdrawal endpoint found". The in-flight button
+  now reads **PROCESSING**.
 - The parser selectors moved into `ACEVO_SELECTORS`; behaviour is unchanged.
 
 ### Removed

@@ -1102,7 +1102,7 @@
             const cls = size === "lg" ? " dp-btn--lg dp-btn--block" : "";
             const id = ' data-id="' + esc(race.id) + '"';
             if (s.busy[race.id]) {
-                return '<button class="dp-btn dp-btn--ghost is-disabled' + cls + '"><span class="dp-spinner"></span>WORKING</button>';
+                return '<button class="dp-btn dp-btn--ghost is-disabled' + cls + '"><span class="dp-spinner"></span>PROCESSING</button>';
             }
             // Your race's server is up: joining is the only thing left to do.
             if (raceServerOf(race) && (phase === "registered" || phase === "live")) {

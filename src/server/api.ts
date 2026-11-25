@@ -492,7 +492,15 @@ export async function withdrawFromRace(id: string): Promise<ApiResponse<DailyRac
   if (!acevoIds) return { success: false, error: "Race not found" };
 
   const result = await acevoWithdraw(session, acevoIds.eventId, acevoIds.raceId);
-  if (!result.success) return { success: false, error: result.error };
+  if (!result.success) {
+    // Make the two cases explicit instead of leaving the player to guess.
+    const race = raceCache?.races.find((r) => r.id === id);
+    const closes = race?.registrationCloses ? Date.parse(race.registrationCloses) : 0;
+    if (closes && Date.now() >= closes && result.error?.includes("has not enabled withdrawal")) {
+      return { success: false, error: "The grid is locked, so withdrawal is closed for this race." };
+    }
+    return { success: false, error: result.error };
+  }
   const race = raceCache?.races.find((r) => r.id === id);
   const cached = patchCachedRace(id, {
     status: "open",

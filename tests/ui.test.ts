@@ -421,9 +421,9 @@ describe("portal.js flows", () => {
     await flush();
 
     expect((root.querySelector(".dp-toasts") as unknown as HTMLElement).innerHTML).toContain("Registration closed");
-    // The busy flag is cleared, so the row offers REGISTER again instead of WORKING.
+    // The busy flag is cleared, so the row offers REGISTER again instead of PROCESSING.
     expect(root.querySelector('.dp-row [data-action="register"]')).not.toBeNull();
-    expect((root.querySelector(".dp-list") as unknown as HTMLElement).innerHTML).not.toContain("WORKING");
+    expect((root.querySelector(".dp-list") as unknown as HTMLElement).innerHTML).not.toContain("PROCESSING");
   });
 
   test("registering while signed out opens sign-in instead of the car list", async () => {
