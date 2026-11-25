@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import pkg from "../package.json";
 import { buildArgs } from "../src/scripts/build-binaries.ts";
+import { buildIcon, ICON_SIZES, renderIcon } from "../src/scripts/build-icon.ts";
 import {
   assetName,
   downloadAssetName,
@@ -57,6 +59,36 @@ describe("build arguments", () => {
     expect(args).toContain("--windows-version");
     expect(args).toContain(pkg.version);
     expect(args).toContain("--target=bun-windows-x64");
+  });
+
+  test("builds a windowless exe with the icon", () => {
+    const args = buildArgs(windows, "DailyPortal.exe", "win32");
+    expect(args).toContain("--windows-hide-console");
+    const icon = args[args.indexOf("--windows-icon") + 1];
+    expect(readFileSync(icon).equals(buildIcon())).toBe(true); // committed icon = the drawn one
+    expect(args[1]).toEndWith("entry.ts"); // Steam's wrapper mode is decided there
+    expect(buildArgs(linux).join(" ")).not.toContain("--windows-");
+  });
+
+  test("the icon holds every size Windows asks for", () => {
+    const icon = buildIcon();
+    expect(icon.readUInt16LE(2)).toBe(1);
+    expect(icon.readUInt16LE(4)).toBe(ICON_SIZES.length);
+    for (const size of [16, 32, 48, 256]) expect(ICON_SIZES).toContain(size);
+    ICON_SIZES.forEach((size, i) => {
+      const at = 6 + 16 * i;
+      expect(icon[at]).toBe(size === 256 ? 0 : size);
+      const image = icon.subarray(icon.readUInt32LE(at + 12), icon.readUInt32LE(at + 12) + icon.readUInt32LE(at + 8));
+      expect(image.length).toBe(icon.readUInt32LE(at + 8));
+      if (size === 256) expect(image.subarray(1, 4).toString()).toBe("PNG");
+      else expect(image.readInt32LE(8)).toBe(size * 2);
+    });
+    // Something red in the middle, transparent in the corner.
+    const pixels = renderIcon(32);
+    expect(pixels[3]).toBe(0);
+    let red = 0;
+    for (let i = 0; i < pixels.length; i += 4) if (pixels[i] > 150 && pixels[i + 1] < 40) red += 1;
+    expect(red).toBeGreaterThan(60);
   });
 
   test("skips the Windows-only flags in a cross-build", () => {

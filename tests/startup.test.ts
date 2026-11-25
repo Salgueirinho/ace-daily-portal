@@ -157,7 +157,8 @@ describe("tray", () => {
 
   test("has the menu the companion handles", () => {
     const script = trayScript();
-    for (const label of ["Open portal", "Check for updates", "Update automatically", "Quit"]) {
+    expect(script).toContain("Send-Action 'settings'");
+    for (const label of ["Open portal", "Settings", "Check for updates", "Update automatically", "Quit"]) {
       expect(script).toContain(`$menu.Items.Add('${label}')`);
     }
     expect(script).toContain("Send-Action 'open'");
@@ -172,6 +173,12 @@ describe("tray", () => {
   test("the automatic-update checkbox starts from the saved setting", () => {
     expect(trayScript(undefined, true)).toContain("$auto.Checked = $true");
     expect(trayScript(undefined, false)).toContain("$auto.Checked = $false");
+  });
+
+  test("shows the exe's icon, with a fallback", () => {
+    const script = trayScript(1, true, "C:\\Users\\O'Neil\\DailyPortal.exe");
+    expect(script).toContain("ExtractAssociatedIcon('C:\\Users\\O''Neil\\DailyPortal.exe')");
+    expect(script).toContain("catch { $notify.Icon = [System.Drawing.SystemIcons]::Application }");
   });
 
   test("never hides the console it shares with the companion", () => {

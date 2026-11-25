@@ -1,14 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import {
   addToLaunchOptions,
-  cmdQuote,
   linuxLaunchOption,
   linuxWrapper,
   posixQuote,
   removeFromLaunchOptions,
   windowsLaunchOption,
+  windowsQuote,
   wrapperPath,
 } from "../src/server/launch-options.ts";
+import { parseSteamRun } from "../src/server/steam-run.ts";
 
 describe("quoting", () => {
   test("posixQuote survives spaces and single quotes", () => {
@@ -16,34 +17,40 @@ describe("quoting", () => {
     expect(posixQuote("/home/me/it's")).toBe("'/home/me/it'\\''s'");
   });
 
-  test("cmdQuote drops an unrepresentable quote", () => {
-    expect(cmdQuote("C:\\Program Files\\DailyPortal.exe")).toBe('"C:\\Program Files\\DailyPortal.exe"');
-    expect(cmdQuote('C:\\a"b')).toBe('"C:\\ab"');
+  test("windowsQuote drops an unrepresentable quote", () => {
+    expect(windowsQuote("C:\\Program Files\\DailyPortal.exe")).toBe('"C:\\Program Files\\DailyPortal.exe"');
+    expect(windowsQuote('C:\\a"b')).toBe('"C:\\ab"');
   });
 });
 
 describe("Windows launch option", () => {
-  test("starts the companion minimized, then the game", () => {
+  test("starts the companion and the game without a shell", () => {
     const line = windowsLaunchOption({
       command: ["C:\\Users\\me\\Downloads\\DailyPortal.exe", "--steam"],
     });
-    expect(line).toBe('cmd /c start "" /min "C:\\Users\\me\\Downloads\\DailyPortal.exe" "--steam" & %command%');
+    expect(line).toBe('"C:\\Users\\me\\Downloads\\DailyPortal.exe" --steam-run %command%');
   });
 
   test("carries a non-default port and save folder", () => {
     const line = windowsLaunchOption({
       command: ["C:\\DailyPortal.exe", "--steam"],
       port: 43000,
-      savedGamesDir: "D:\\Saved Games\\ACE",
+      savedGamesDir: "D:\\Saved Games\\ACE\\",
     });
-    expect(line).toContain('set "ACE_DAILY_PORTAL_PORT=43000" && set "ACE_SAVED_GAMES_DIR=D:\\Saved Games\\ACE" &&');
-    expect(line.endsWith("%command%")).toBe(true);
+    expect(line).toBe(
+      '"C:\\DailyPortal.exe" "--env=ACE_DAILY_PORTAL_PORT=43000" "--env=ACE_SAVED_GAMES_DIR=D:\\Saved Games\\ACE" --steam-run %command%',
+    );
+    expect(parseSteamRun(line.replace("%command%", '"C:\\g\\game.exe" -x'))).toEqual({
+      program: "C:\\g\\game.exe",
+      rest: "-x",
+      env: { ACE_DAILY_PORTAL_PORT: "43000", ACE_SAVED_GAMES_DIR: "D:\\Saved Games\\ACE" },
+    });
   });
 });
 
 describe("adding to existing Windows launch options", () => {
   const context = { command: ["C:\\Data\\DailyPortal.exe", "--steam"] };
-  const prefix = 'cmd /c start "" /min "C:\\Data\\DailyPortal.exe" "--steam" & ';
+  const prefix = '"C:\\Data\\DailyPortal.exe" --steam-run ';
   const vita = '"C:\\Users\\me\\AppData\\Local\\Programs\\VitaCorsa\\VitaCorsa.Starter.exe" %command%';
   const add = (existing: string) => {
     const result = addToLaunchOptions(existing, context);
@@ -69,6 +76,9 @@ describe("adding to existing Windows launch options", () => {
     for (const old of [
       'cmd /c start "" /min "C:\\Users\\me\\Downloads\\DailyPortal.exe" --steam && ',
       'cmd /c start "" /min "C:\\b\\bun.exe" "C:\\r\\src\\server\\main.ts" "--steam" & ',
+      '"C:\\Old place\\DailyPortal.exe" --steam-run ',
+      '"C:\\b\\bun.exe" "C:\\r\\src\\server\\entry.ts" --steam-run ',
+      'cmd /c start "" /min "C:\\Data\\DailyPortal.exe" "--steam" & ',
       'cmd /c set "ACE_DAILY_PORTAL_PORT=43000" && start "" /min "D:\\DailyPortal (1).exe" "--steam" & ',
     ]) {
       expect(add(old + vita)).toBe(prefix + vita);
@@ -76,23 +86,31 @@ describe("adding to existing Windows launch options", () => {
     }
   });
 
-  test("leaves alone what cmd would read differently", () => {
+  test("keeps lines a shell would have read differently", () => {
     for (const line of [
       'cmd /c start "" "C:\\Other\\tool.exe" & %command%',
-      "C:\\Windows\\System32\\cmd.exe /c x.bat %command%",
       '"C:\\Windows\\System32\\cmd.exe" /c x.bat %command%',
-      '"C:\\tool.exe %command%',
-      "tool.exe & %command%",
       "tool.exe > log.txt %command%",
       "%USERPROFILE%\\tool.exe %command%",
-      "%command% %command%",
-      "a\nb %command%",
+      '"C:\\A & B (x86)\\t.exe" %command%',
     ]) {
+      expect(add(line)).toBe(prefix + line);
+      expect(removeFromLaunchOptions(add(line))).toBe(line);
+      expect(removeFromLaunchOptions(line)).toBeNull();
+    }
+  });
+
+  test("refuses lines that are not one command", () => {
+    for (const line of ['"C:\\tool.exe %command%', "%command% %command%", "a\nb %command%"]) {
       expect(add(line)).toStartWith("refused: ");
       expect(removeFromLaunchOptions(line)).toBeNull();
     }
-    // Inside quotes the same characters are only a path.
-    expect(add('"C:\\A & B (x86)\\t.exe" %command%')).toBe(`${prefix}"C:\\A & B (x86)\\t.exe" %command%`);
+  });
+
+  test("someone else's --steam-run is not ours", () => {
+    const other = '"C:\\Other\\wrapper.exe" --steam-run %command%';
+    expect(removeFromLaunchOptions(other)).toBeNull();
+    expect(add(other)).toBe(prefix + other);
   });
 });
 

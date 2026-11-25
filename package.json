@@ -4,7 +4,7 @@
   "description": "In-game AC EVO Daily Racing Portal integration for acevo.gg",
   "type": "module",
   "scripts": {
-    "start": "bun run src/server/main.ts",
+    "start": "bun run src/server/entry.ts",
     "dev": "bun run src/scripts/dev.ts",
     "server": "bun run src/server/index.ts",
     "build:exe": "bun run src/scripts/build-binaries.ts windows-x64",

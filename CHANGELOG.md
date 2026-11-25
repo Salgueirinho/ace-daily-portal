@@ -12,6 +12,11 @@ version, so add one before tagging.
 
 ### Added
 
+- **An app icon**: the portal's red bars on the exe, in the tray and in the browser tab.
+- **A settings page** (`/setup`, also in the tray menu): installs the in-game app and the App
+  Loader, adds or removes the Steam launch option, starts with Windows, closes with the game,
+  automatic updates, and quit. It replaces the questions the console used to ask and only
+  answers the page itself, not other programs or websites.
 - **Start with AC EVO from setup.** The exe offers to add itself to Steam's launch options and
   keeps whatever is already there (another starter, game arguments). It shows the change first,
   never runs while Steam is open, changes only that one value, keeps a backup, and
@@ -81,8 +86,6 @@ version, so add one before tagging.
 - **Close with the game** works for the default Steam folder: the process probe compared
   forward slashes with backslashes and never matched. The probe also no longer blocks the
   server and the in-game bridge for about a second every ten seconds.
-- The Windows Steam launch option uses `&`, so AC EVO still starts when the exe was moved or
-  deleted. **Re-paste the line** if you already set it.
 - The App Loader zip is unpacked by the companion itself. It relied on `tar`, which cannot read
   a zip with GNU tar (Linux, Git Bash).
 - A port that is already in use gives a readable message instead of a stack trace and a window
@@ -99,6 +102,13 @@ version, so add one before tagging.
 
 ### Changed
 
+- **No terminal window on Windows.** `DailyPortal.exe` runs in the background with a tray icon.
+  Starting it again opens the portal; problems show a message box, and everything it prints goes
+  to `companion.log`. Linux and source checkouts keep the terminal.
+- **The Steam launch option has no `cmd` window either**: `"DailyPortal.exe" --steam-run <your
+  options>` starts the companion and then your line unchanged, and needs no shell, so every
+  existing option can be kept. Earlier lines are recognised and offered an update.
+- **Quit** in the tray quits; a waiting update installs without starting the companion again.
 - Releases can be started from the GitHub UI (**Actions → Release → Run workflow**,
   `tag` + `draft` inputs). The default is a **draft** release: the workflow builds the
   companions, checks `SHA256SUMS.txt`, creates the draft, and leaves publishing to the

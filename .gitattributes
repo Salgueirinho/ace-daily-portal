@@ -1,3 +1,4 @@
 # A Windows checkout with core.autocrlf=true gets CRLF otherwise, which fails the Biome
 # format check and anything that compares file contents.
 * text=auto eol=lf
+*.ico binary

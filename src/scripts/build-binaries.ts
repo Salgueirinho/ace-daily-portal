@@ -23,7 +23,8 @@ import {
 
 const ROOT = join(import.meta.dir, "..", "..");
 const DIST = join(ROOT, "dist");
-const ENTRY = join(ROOT, "src", "server", "main.ts");
+const ENTRY = join(ROOT, "src", "server", "entry.ts");
+const ICON = join(ROOT, "src", "ui", "app", "icon.ico");
 
 /** `bun build` arguments for one target. Exported so a test can guard the Windows metadata. */
 export function buildArgs(
@@ -32,10 +33,14 @@ export function buildArgs(
   host: NodeJS.Platform = process.platform,
 ): string[] {
   const args = ["build", ENTRY, "--compile", "--minify", `--target=${target.bunTarget}`, "--outfile", outfile];
-  // Bun only accepts the PE version-info flags when it compiles on Windows. Release CI
+  // Bun only accepts the icon, console and PE version-info flags when it compiles on Windows. Release CI
   // builds the exe there; a cross-build here still works, just without the metadata.
   if (target.platform === "win32" && host === "win32") {
     args.push(
+      // A tray app: no terminal on a double click, at login or behind the game.
+      "--windows-hide-console",
+      "--windows-icon",
+      ICON,
       "--windows-title",
       "ACE Daily Portal",
       "--windows-description",
