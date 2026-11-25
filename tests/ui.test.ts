@@ -370,6 +370,10 @@ describe("portal.js flows", () => {
     const { root } = mountPortal(win);
     await flush();
 
+    // Reading the detail panel warmed the form, so opening the picker is instant.
+    const formPath = `/api/daily-races/${race.id}/register-form`;
+    expect(calls.filter((call) => call.url === formPath && call.method === "GET").length).toBe(1);
+
     click(root, '.dp-row [data-action="register"]');
     await flush();
 
@@ -379,6 +383,7 @@ describe("portal.js flows", () => {
     expect(modal.innerHTML).toContain("BMW M4 GT4");
     // Opening the form is a read. Registering is never a side effect of that read.
     expect(calls.some((call) => call.url === registerPath && call.method === "POST")).toBe(false);
+    expect(calls.filter((call) => call.url === formPath && call.method === "GET").length).toBe(1);
 
     click(root, '[data-action="pick-car"][data-id="car-2"]');
     expect(
@@ -474,6 +479,105 @@ describe("portal.js flows", () => {
 
     expect(calls.some((call) => call.url === withdrawPath && call.method === "POST")).toBe(true);
     expect((root.querySelector(".dp-toasts") as unknown as HTMLElement).innerHTML).toContain("Withdrew from");
+  });
+
+  test("the race server shows without its password", async () => {
+    const win = makeWindow();
+    evaluatePortal(win, {
+      "/api/daily-races": {
+        success: true,
+        data: [
+          makeRace({
+            status: "registered",
+            raceServer: { name: "GT4 Race Server", password: "901757", join: "join:31.44.44.14:9623|901757" },
+          }),
+        ],
+        at: Date.now(),
+      },
+      "/auth/status": { success: true, data: { authenticated: true, username: "speedy" } },
+      "/api/update": { success: true, data: null },
+    });
+    const { root } = mountPortal(win);
+    await flush();
+
+    const side = (root.querySelector(".dp-side") as unknown as HTMLElement).innerHTML;
+    expect(side).toContain("GT4 Race Server");
+    expect(side).not.toContain("PASSWORD");
+    expect(side).not.toContain("901757");
+  });
+
+  test("withdrawal is closed once the grid is locked", async () => {
+    const win = makeWindow();
+    evaluatePortal(win, {
+      "/api/daily-races": {
+        success: true,
+        data: [
+          makeRace({
+            status: "registered",
+            registrationCloses: new Date(Date.now() - 60_000).toISOString(),
+          }),
+        ],
+        at: Date.now(),
+      },
+      "/auth/status": { success: true, data: { authenticated: true, username: "speedy" } },
+      "/api/update": { success: true, data: null },
+    });
+    const { root } = mountPortal(win);
+    await flush();
+
+    expect((root.querySelector(".dp-side") as unknown as HTMLElement).innerHTML).toContain("GRID LOCKED");
+    expect(root.querySelector('[data-action="withdraw"]')).toBeNull();
+  });
+
+  test("the car picker moves with a controller and A picks a car", async () => {
+    const win = makeWindow();
+    const calls: FetchCall[] = [];
+    const pad = { id: "test pad", buttons: [] as Array<{ pressed: boolean }>, axes: [0, 0, 0, 0] };
+    for (let i = 0; i < 16; i++) {
+      pad.buttons.push({ pressed: false });
+    }
+    (win.navigator as unknown as { getGamepads: () => unknown[] }).getGamepads = () => [pad];
+
+    evaluatePortal(
+      win,
+      {
+        "/api/daily-races": { success: true, data: [makeRace()], at: Date.now() },
+        "/auth/status": { success: true, data: { authenticated: true, username: "speedy" } },
+        "/api/update": { success: true, data: null },
+        [`/api/daily-races/${race.id}/register-form`]: {
+          success: true,
+          data: {
+            cars: [
+              { id: "car-1", name: "Porsche 718 Cayman GT4" },
+              { id: "car-2", name: "BMW M4 GT4" },
+            ],
+            selectedCarId: "car-1",
+          },
+        },
+      },
+      calls,
+    );
+    const { root } = mountPortal(win, { env: "game" });
+    await flush();
+    click(root, '.dp-row [data-action="register"]');
+    await flush();
+
+    const tap = async (index: number) => {
+      pad.buttons[index].pressed = true;
+      await new Promise((resolve) => setTimeout(resolve, 140));
+      pad.buttons[index].pressed = false;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    };
+
+    await tap(13); // D-pad down
+    const focused = root.querySelector(".dp-car.is-pad-focus") as unknown as HTMLElement;
+    expect(focused).not.toBeNull();
+    expect(focused.getAttribute("data-id")).toBe("car-2");
+
+    await tap(0); // A
+    const picked = root.querySelector('[data-action="pick-car"][data-id="car-2"]') as unknown as HTMLElement;
+    expect(picked.className).toContain("is-selected");
+    expect(root.querySelector(".dp-car.is-pad-focus")).not.toBeNull();
   });
 
   test("results: history, classification, standings and the next page", async () => {
@@ -725,6 +829,7 @@ describe("dailyportal.js with the loader API", () => {
     expect(root.innerHTML).toContain("DAILY PORTAL");
     expect(root.innerHTML).toContain("F7");
     expect((root.querySelector(".dpg-bar") as unknown as HTMLElement).className).toContain("dpg-top-right");
+    expect(adapter.mountOptions().controller).toBe(true);
 
     // Snapshot reads come straight out of bridge.json.
     const res = await adapter.mountOptions().transport.request("GET", "/api/daily-races");
@@ -766,6 +871,7 @@ describe("dailyportal.js with the loader API", () => {
     const bar = root.querySelector(".dpg-bar") as unknown as HTMLElement;
     expect(bar.className).toContain("dpg-bottom-left");
     expect(bar.className).toContain("is-hidden");
+    expect(adapter.mountOptions().controller).toBe(false);
     adapter.detach()!(st);
   });
 });

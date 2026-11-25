@@ -454,6 +454,11 @@ export function parseEventRaces(html: string, meta: EventMeta, now = Date.now())
         status === "registered" || /user_registered/.test(statusClass)
           ? (row.querySelector(EVENT_SELECTORS.registration)?.getAttribute("href") ?? undefined)
           : undefined,
+      acevoRegisterFormPath:
+        status === "registered" || /user_registered/.test(statusClass)
+          ? undefined
+          : (row.querySelector(REGISTRATION_SELECTORS.register)?.getAttribute("data-remote-offcanvas-url") ??
+            undefined),
     });
   }
 
@@ -932,6 +937,28 @@ export function extractRegisterFormDetails(html: string): RegistrationFormDetail
   return { fields, cars, selectedCarId };
 }
 
+/** Fetch one registration offcanvas form (the car list) without reading the event page first. */
+export async function fetchRegisterForm(
+  session: AuthSession,
+  path: string,
+): Promise<{ data?: RegistrationFormDetails; error?: string }> {
+  try {
+    const res = await fetchHtml(path, session, { "X-Requested-With": "XMLHttpRequest" });
+    if (!res.ok) return { error: `acevo.gg answered ${path} with an error` };
+    if (!isSignedInHtml(res.html)) return { error: new SessionExpiredError().message };
+    const data = extractRegisterFormDetails(res.html);
+    return data ? { data } : { error: "Registration is not open for this race." };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** acevo.gg's confirmation modal carries the withdraw link, or nothing when it is closed. */
+export function parseWithdrawUrl(html: string): string | null {
+  const link = parse(html).querySelector(REGISTRATION_SELECTORS.withdraw);
+  return link?.getAttribute("href")?.trim() || null;
+}
+
 export async function discoverRaceEndpoints(
   session: AuthSession,
   eventId: string,
@@ -951,6 +978,9 @@ export async function discoverRaceEndpoints(
 
   try {
     const html = await fetchEventPage(session, eventId);
+    if (!isSignedInHtml(html)) {
+      return { error: new SessionExpiredError().message };
+    }
     const root = parse(html);
 
     const row = root.querySelector(REGISTRATION_SELECTORS.raceRow(raceId));
@@ -976,17 +1006,17 @@ export async function discoverRaceEndpoints(
       const modalHtml = await fetchHtml(`${userChampionshipUrl}/confirm_withdrawal`, session, {
         "X-Requested-With": "XMLHttpRequest",
       });
-      const modalRoot = parse(modalHtml.html);
-      const withdrawLink = modalRoot.querySelector(REGISTRATION_SELECTORS.withdraw);
-      withdrawUrl = withdrawLink?.getAttribute("href") ?? undefined;
+      // A sign-in that expired mid-session returns the login page with a 200.
+      if (!isSignedInHtml(modalHtml.html)) {
+        return { error: new SessionExpiredError().message };
+      }
+      withdrawUrl = parseWithdrawUrl(modalHtml.html) ?? undefined;
     }
 
     let formDetails: RegistrationFormDetails | undefined;
     if (registerFormUrl) {
-      const formRes = await fetchHtml(registerFormUrl, session, {
-        "X-Requested-With": "XMLHttpRequest",
-      });
-      formDetails = extractRegisterFormDetails(formRes.html) ?? undefined;
+      const formRes = await fetchRegisterForm(session, registerFormUrl);
+      formDetails = formRes.data;
     }
 
     return {
@@ -1094,7 +1124,12 @@ export async function withdrawFromRace(
   const discovery = await discoverRaceEndpoints(session, eventId, raceId);
   if (discovery.error) return { success: false, error: discovery.error };
   if (!discovery.registered) return { success: false, error: "Not registered" };
-  if (!discovery.withdrawUrl) return { success: false, error: "No withdrawal endpoint found" };
+  if (!discovery.withdrawUrl) {
+    return {
+      success: false,
+      error: "acevo.gg did not offer a withdrawal for this race. The grid may already be locked.",
+    };
+  }
 
   const result = await deleteResource(session, discovery.withdrawUrl, `${ACEVO_BASE}${discovery.userChampionshipUrl}`);
   invalidateEventPages(eventId);

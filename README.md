@@ -5,7 +5,7 @@ The [acevo.gg](https://acevo.gg) daily races inside Assetto Corsa EVO: every upc
 ## For players: install in two steps
 
 1. **Download `DailyPortal.exe`** from the releases page and run it. It installs the in-game portal into `Saved Games\ACE`, offers to install the [ACE UI App Loader](https://github.com/dreasgrech/ACEUIAppLoader) release that matches your game version (the free community mod the portal runs in, checked against the release's published SHA-256), asks two first-run questions (automatic updates, close with the game), and then stays open as the portal's companion. No other downloads, no command line. Run it before you play; leave its window open.
-2. **Start AC EVO.** Click **DAILY PORTAL** (top right) or press **F7**. You can browse every race straight away. To register, press **SIGN IN WITH STEAM**: a sign-in window opens on your desktop (Alt+Tab), you sign in on Steam's own page, and it closes by itself.
+2. **Start AC EVO.** Click **DAILY PORTAL** (top right) or press **F7**. You can browse every race straight away. To register, press **SIGN IN WITH STEAM**: a sign-in window opens on your desktop (Alt+Tab), you sign in on Steam's own page, and it closes by itself. In the menus, a controller works too: the D-pad or left stick moves through the portal, **A** confirms and **B** goes back (over the HUD the same buttons drive the car, so the mouse stays in charge there).
 
 Windows may show a **SmartScreen** warning because the exe is not code-signed yet: choose **More info → Run anyway**. The release page publishes `SHA256SUMS.txt` if you want to verify the download (`Get-FileHash .\DailyPortal.exe -Algorithm SHA256`).
 

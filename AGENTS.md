@@ -53,6 +53,7 @@ bun run discover
 - `src/server/mcp.ts` creates one `McpServer` + transport per MCP session; tools are registered in `createMcpServer()`.
 - `.github/workflows/release.yml` runs on `v*` tags: `bun run check`, `release:check`, the exe, the app-loader zip, `SHA256SUMS.txt`, then `gh release create` with the CHANGELOG section as notes. `src/scripts/release.ts` implements the checks; `CHANGELOG.md` is the release body and the version-drift guard.
 - `src/ui/app/portal.js` + `portal.css` are shared by browser and game. `src/ui/ingame/dailyportal.js` is the loader adapter (F7 launcher, file bridge). Don't fork the shared portal for in-game fixes.
+- In game, `portal.js` polls `navigator.getGamepads()` while visible (menus only; the adapter passes `controller: false` on the HUD page so the pad cannot also drive the car): the D-pad or left stick moves an `.is-pad-focus` ring over `[data-action]` elements, A clicks and B backs out. A new in-game action must carry `data-action` to be reachable; hidden/disabled ancestors keep it out of the ring. The register form is prefetched when a race detail renders (`FORM_TTL_MS`, 60 s) and the API fetches the offcanvas form directly (`getRegistrationForm`), so keep both when touching that flow. Race-server passwords are never rendered: the join string carries them to AC EVO.
 - In-game pages have no network access. Data flows via `src/server/bridge.ts`: server writes `bridge.json` into the app folder; game writes requests to `ui_storage.uistorage` under `dailyportal.outbox`. `/ingame/` previews this in a browser and posts to `/dev/outbox`.
 
 ## Gotchas
@@ -84,7 +85,7 @@ bun run discover
 
 - `bun test` runs `tests/*.test.ts`. The acevo.gg parser tests use public-page fixtures in `tests/fixtures/acevo/` with a fixed `NOW`; keep fixtures anonymous and never add signed-in captures. Synthetic fixtures (register form, practice lobbies, race server, signed-in rows) are labelled as such and carry fake ids only.
 - `tests/selectors.test.ts` is the markup contract: every selector in `ACEVO_SELECTORS` must match a committed fixture, and `acevo.ts` may not use a raw selector literal. A new selector needs a fixture before it ships.
-- `tests/ui.test.ts` drives the real `portal.js`/`dailyportal.js` in happy-dom: filters, detail selection, the car picker and confirmation, withdraw, results/classification/standings/pagination, sign-in prompts, error toasts and offline/reconnect.
+- `tests/ui.test.ts` drives the real `portal.js`/`dailyportal.js` in happy-dom: filters, detail selection, the car picker (prefetch, confirmation and controller input), withdraw and grid lock, results/classification/standings/pagination, sign-in prompts, error toasts and offline/reconnect.
 - `tests/manifest.test.ts` guards the three-place UI registration and the `app.json`/`package.json` version.
 - `tests/notifications.test.ts` covers the transition rules and platform command shapes without spawning a real toast.
 - `tests/settings.test.ts`, `tests/update-apply.test.ts` (checksums, staging, swap with injected platform/fs) and `tests/presence.test.ts` (the quit decision, not a real process) cover the companion lifecycle; `tests/launch-options.test.ts` covers the Steam quoting; `tests/diagnostics.test.ts` covers the redaction rules.

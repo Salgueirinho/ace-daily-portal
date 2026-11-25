@@ -3,10 +3,10 @@ import { join } from "node:path";
 import {
   registerForRace as acevoRegister,
   withdrawFromRace as acevoWithdraw,
-  discoverRaceEndpoints,
   fetchDailyRaces,
   fetchMyResults,
   fetchRaceClassification,
+  fetchRegisterForm,
   fetchSeriesStandings,
   invalidateEventPages,
 } from "./acevo.ts";
@@ -449,16 +449,24 @@ export async function getRegistrationForm(id: string): Promise<
   const acevoIds = parseAcevoId(id);
   if (!acevoIds) return { success: false, error: "Race not found" };
 
-  const discovery = await discoverRaceEndpoints(session, acevoIds.eventId, acevoIds.raceId);
-  if (discovery.error) return { success: false, error: discovery.error };
-  if (discovery.registered) return { success: false, error: "You are already registered for this race." };
-  if (!discovery.formDetails) return { success: false, error: "Registration is not open for this race." };
+  // The event page already gave us the form's address; fetching it directly skips a
+  // multi-second event-page round trip and makes the car picker open immediately.
+  const cached = raceCache?.races.find((r) => r.id === id);
+  if (cached?.status === "registered") {
+    return { success: false, error: "You are already registered for this race." };
+  }
+  const formPath =
+    cached?.acevoRegisterFormPath ||
+    "/user_championships/new?championship_id=" +
+      encodeURIComponent(acevoIds.eventId) +
+      "&offcanvas=true&registerable_id=" +
+      encodeURIComponent(acevoIds.raceId) +
+      "&registerable_type=Race";
+  const form = await fetchRegisterForm(session, formPath);
+  if (!form.data) return { success: false, error: form.error || "Registration is not open for this race." };
   return {
     success: true,
-    data: {
-      cars: discovery.formDetails.cars,
-      selectedCarId: discovery.formDetails.selectedCarId,
-    },
+    data: { cars: form.data.cars, selectedCarId: form.data.selectedCarId },
   };
 }
 

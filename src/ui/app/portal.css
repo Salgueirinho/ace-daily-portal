@@ -768,6 +768,11 @@
 
 .dp-row:hover { background-color: var(--panel-2); }
 
+/* Controller focus ring; the mouse never applies it. Inset so flex rows keep their box. */
+.dp-shell .is-pad-focus {
+  box-shadow: inset 0 0 0 0.125rem var(--amber);
+}
+
 .dp-row.is-selected {
   background-color: var(--panel-2);
   border-color: var(--line-2);
@@ -1519,15 +1524,6 @@
 }
 
 .dp-server--pending .dp-server-name { color: var(--soft); font-weight: 700; }
-
-.dp-server-pass {
-  font-size: 0.5625rem;
-  font-weight: 800;
-  letter-spacing: 0.1rem;
-  color: var(--dim);
-}
-
-.dp-server-pass b { color: var(--soft); letter-spacing: 0.06rem; }
 
 .dp-server .dp-btn { min-width: 4.5rem; }
 

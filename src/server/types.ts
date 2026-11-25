@@ -35,6 +35,8 @@ export interface DailyRace {
   acevoRaceId?: string;
   /** Your registration's page on acevo.gg (/user_championships/:id), where its server shows. */
   acevoRegistrationPath?: string;
+  /** The offcanvas form used to register, so the car list needs no second event-page fetch. */
+  acevoRegisterFormPath?: string;
 }
 
 /** A multiplayer server as acevo.gg hands it out. */

@@ -10,6 +10,7 @@ import {
   parseEventRaces,
   parsePracticeServers,
   parseRaceServer,
+  parseWithdrawUrl,
 } from "../src/server/acevo.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures", "acevo");
@@ -19,6 +20,8 @@ const registerFormHtml = readFileSync(join(FIXTURES, "register-form.html"), "utf
 const practiceServersHtml = readFileSync(join(FIXTURES, "practice-servers.html"), "utf-8");
 const raceServerCountdownHtml = readFileSync(join(FIXTURES, "race-server-countdown.html"), "utf-8");
 const raceServerLiveHtml = readFileSync(join(FIXTURES, "race-server-live.html"), "utf-8");
+const withdrawModalHtml = readFileSync(join(FIXTURES, "withdraw-modal.html"), "utf-8");
+const registeredRowHtml = readFileSync(join(FIXTURES, "event-registered.html"), "utf-8");
 
 // Fixed instant: the fixtures contain real, absolute session times. Without this the
 // statuses would drift as the capture ages.
@@ -120,6 +123,21 @@ describe("parseEventRaces", () => {
     expect(first.raceServer).toBeNull();
     // Anonymous pages get no practice-server details (login-only), so the list is empty.
     expect(first.practiceServers).toEqual([]);
+  });
+
+  test("keeps the register form address for the car picker", () => {
+    const rows = parseEventRaces(
+      registeredRowHtml,
+      { ...GT4, eventId: "27217", description: "", conditions: "", thumbnail: "" },
+      NOW,
+    );
+    const open = rows.find((r) => r.acevoRaceId === "301167");
+    const mine = rows.find((r) => r.acevoRaceId === "301166");
+
+    expect(open?.status).toBe("open");
+    expect(open?.acevoRegisterFormPath).toContain("/user_championships/new");
+    expect(mine?.status).toBe("registered");
+    expect(mine?.acevoRegistrationPath).toBe("/user_championships/9876");
   });
 
   test("race rows under a schedule table without readable rows are a stale parser", () => {
@@ -237,5 +255,15 @@ describe("parseRaceServer", () => {
 
   test("an empty page reports neither", () => {
     expect(parseRaceServer("<div></div>", NOW)).toEqual({ server: null, opensAt: null });
+  });
+});
+
+describe("parseWithdrawUrl", () => {
+  test("finds the withdraw link in the confirmation modal", () => {
+    expect(parseWithdrawUrl(withdrawModalHtml)).toBe("/user_championships/9876/withdraw");
+  });
+
+  test("a modal without the link (grid locked or signed out) is null", () => {
+    expect(parseWithdrawUrl("<h2>Are you sure?</h2><button>Cancel</button>")).toBeNull();
   });
 });

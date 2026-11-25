@@ -194,6 +194,8 @@ inside AC EVO through the ACE UI App Loader.
         previous exe kept as `.bak`, startup fallback after a hard kill.
   - [x] Steam launch option (`cli steam-launch`, `--steam`) and close-with-the-game via a process probe.
   - [x] Settings (`autoUpdate`, `quitWithGame`) in `settings.json`, the tray, the in-game panel and the CLI.
+  - [x] Controller navigation in the in-game portal: D-pad/stick move a focus ring over the actions, A confirms, B backs out.
+  - [x] Fast register form: prefetched with the race detail and fetched directly from its offcanvas URL; race-server passwords are not displayed.
 - [ ] **Join improvements** — investigate joining without leaving a session; otherwise make the "leave first" flow clearer.
 
 ### Phase 3 — Support and trust

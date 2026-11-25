@@ -28,6 +28,12 @@ version, so add one before tagging.
 - **Deeper UI tests** (`tests/ui.test.ts`): filters and class chips, detail selection, the car
   picker and its confirmation (nothing is posted before it), withdraw, results/classification/
   standings with pagination, signed-out prompts, retry states and offline/reconnect.
+- **Controller navigation** in the in-game menus: the D-pad or left stick moves a focus ring
+  over the available actions, **A** confirms and **B** backs out, including in the car picker.
+  It is off over the HUD (the same pad drives the car there); mouse and keyboard are unchanged.
+- **A faster car picker**: the register form is prefetched when a race's detail is shown, and
+  the companion fetches the offcanvas form directly instead of re-reading the event page
+  (about 400 ms instead of several seconds here).
 - **Selector contract** (`tests/selectors.test.ts`): `ACEVO_SELECTORS` is the single list of
   selectors `acevo.ts` uses, and each one must still match a committed fixture. Synthetic
   fixtures (register form, practice lobbies, race server, signed-in rows) carry fake ids.
@@ -43,6 +49,11 @@ version, so add one before tagging.
   the stale-markup state and the current project layout.
 - **Biome** formats `src/` and `tests/` TypeScript and orders imports (no lint rules);
   `bun run format` rewrites, `bun run check` now fails on unformatted files.
+- Race-server passwords are no longer shown in the portal: the join string still carries the
+  password to AC EVO, but it is never rendered or repeated in a toast.
+- **WITHDRAW** is hidden once the grid locks (30 seconds before the start, when acevo.gg closes
+  registration), and a withdrawal that acevo.gg does not offer — or a sign-in that expired
+  mid-flow — now says so instead of the old "No withdrawal endpoint found".
 - The parser selectors moved into `ACEVO_SELECTORS`; behaviour is unchanged.
 
 ### Removed

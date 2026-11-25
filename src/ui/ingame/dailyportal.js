@@ -581,6 +581,8 @@
         st.portal = DailyPortal.mount(win, {
             transport: st.transport,
             env: "game",
+            // A gamepad driving the car would also drive this menu; in the HUD stay on the mouse.
+            controller: !isHud(),
             log: me.log,
             onClose: function () {
                 setOpen(false);

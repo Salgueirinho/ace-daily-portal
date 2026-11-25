@@ -34,6 +34,11 @@
     const AUTH_REFRESH_MS = 30000;
     const TICK_MS = 1000;
     const TOAST_MS = 3800;
+    const FORM_TTL_MS = 60000;    // eligible cars change slowly; a prefetch this fresh is reused
+    const PAD_POLL_MS = 80;       // controller polling while the portal is visible
+    const PAD_REPEAT_DELAY_MS = 380;
+    const PAD_REPEAT_RATE_MS = 120;
+    const PAD_DEADZONE = 0.55;
     const WIDE_REM = 66;          // below this the detail panel becomes a sheet
     const POPULAR_MIN_DRIVERS = 3;
     const MAX_PIPS = 20;
@@ -183,6 +188,12 @@
             return "scheduled";
         }
         return "open";
+    };
+
+    /** Withdrawal closes when the grid locks (30 seconds before the start on acevo.gg). */
+    const canWithdraw = function (race, now) {
+        const closes = timeOf(race.registrationCloses);
+        return !closes || now < closes;
     };
 
     /** The timeline group a race belongs to. */
@@ -350,6 +361,16 @@
             wide: true,
             busy: {},
             modal: null,
+            forms: {},
+            padIndex: 0,
+            padActive: false,
+            padDown: { up: false, down: false, left: false, right: false },
+            padNext: { up: 0, down: 0, left: 0, right: 0 },
+            padConfirm: false,
+            padBack: false,
+            padSeen: false,
+            padUsed: false,
+            padClicking: false,
             timers: [],
             destroyed: false,
             visible: true,
@@ -559,6 +580,7 @@
             setBusy(race.id, true);
             return api("POST", "/api/daily-races/" + encodeURIComponent(race.id) + "/register", carId ? { carId: carId } : undefined)
                 .then(function () {
+                    delete s.forms[race.id];
                     toast("You're on the grid: " + race.series + " at " + clockText(timeOf(race.startTime)), "success");
                     return loadEvents(true);
                 })
@@ -574,6 +596,7 @@
             setBusy(race.id, true);
             return api("POST", "/api/daily-races/" + encodeURIComponent(race.id) + "/withdraw")
                 .then(function () {
+                    delete s.forms[race.id];
                     toast("Withdrew from " + race.series + " at " + clockText(timeOf(race.startTime)), "info");
                     return loadEvents(true);
                 })
@@ -827,12 +850,16 @@
 
         const closeModal = function () {
             s.modal = null;
+            s.padIndex = 0;
             refs.modal.className = "dp-modal";
             refs.modalBox.innerHTML = "";
         };
 
         const showModal = function (modal, html) {
             s.modal = modal;
+            s.padIndex = 0;
+            // A controller player gets the ring as soon as the dialog opens.
+            s.padActive = s.padUsed;
             refs.modalBox.innerHTML = html;
             refs.modal.className = "dp-modal is-open dp-modal--" + modal.kind;
         };
@@ -847,6 +874,29 @@
                 "</div></div>";
         };
 
+        /** Warm the register form while the player is still reading the race detail. */
+        const prefetchForm = function (race) {
+            if (!authed() || phaseOf(race, Date.now()) !== "open") {
+                return;
+            }
+            const hit = s.forms[race.id];
+            if (hit && Date.now() - hit.at < FORM_TTL_MS) {
+                return;
+            }
+            const entry = { at: Date.now(), promise: null };
+            entry.promise = api("GET", "/api/daily-races/" + encodeURIComponent(race.id) + "/register-form").then(function (res) {
+                return res.data || null;
+            });
+            // A failed prefetch is not an error the player needs yet: opening the modal
+            // asks again and shows the message there.
+            entry.promise.catch(function () {
+                if (s.forms[race.id] === entry) {
+                    delete s.forms[race.id];
+                }
+            });
+            s.forms[race.id] = entry;
+        };
+
         const openRegister = function (race) {
             if (!authed()) {
                 openLogin();
@@ -854,13 +904,23 @@
             }
             showModal({ kind: "car", race: race, cars: null, carId: "" },
                 '<div class="dp-modal-kicker">REGISTER</div>' + raceHeader(race) +
+                '<div class="dp-modal-fine">Looking up eligible cars&hellip;</div>' +
                 '<div class="dp-skeleton-lines"><div></div><div></div><div></div></div>');
 
-            api("GET", "/api/daily-races/" + encodeURIComponent(race.id) + "/register-form").then(function (res) {
+            // The detail panel already asked for this while the player was reading it, so
+            // the usual case is a resolved promise and no visible wait.
+            const cached = s.forms[race.id];
+            const request = cached && Date.now() - cached.at < FORM_TTL_MS
+                ? cached.promise
+                : api("GET", "/api/daily-races/" + encodeURIComponent(race.id) + "/register-form").then(function (res) {
+                    return res.data || null;
+                });
+
+            request.then(function (data) {
                 if (!s.modal || s.modal.race !== race) {
                     return;
                 }
-                const cars = (res.data && res.data.cars) || [];
+                const cars = (data && data.cars) || [];
                 if (cars.length === 0) {
                     closeModal();
                     toast("No eligible cars for this race", "error");
@@ -868,7 +928,7 @@
                 }
                 // Even with one car, the player confirms: registering is never a side effect.
                 s.modal.cars = cars;
-                s.modal.carId = res.data.selectedCarId || cars[0].id;
+                s.modal.carId = data.selectedCarId || cars[0].id;
                 renderCarModal();
             }).catch(function (e) {
                 closeModal();
@@ -891,6 +951,9 @@
                 '<button class="dp-btn dp-btn--ghost" data-action="modal-cancel">CANCEL</button>' +
                 '<button class="dp-btn dp-btn--go" data-action="confirm-register">REGISTER</button>' +
                 "</div>";
+            if (s.padActive) {
+                paintPad();
+            }
         };
 
         const openWithdraw = function (race) {
@@ -1017,7 +1080,7 @@
                 }
                 return viaClipboard(result && result.reason);
             }).catch(function (e) {
-                toast(e.message + " Server " + server.name + ", password " + server.password + ".", "error");
+                toast(e.message + " Server " + server.name + ".", "error");
             });
         };
 
@@ -1047,6 +1110,9 @@
                     (size === "sm" ? "JOIN" : "JOIN RACE SERVER") + "</button>";
             }
             if (phase === "registered") {
+                if (!canWithdraw(race, Date.now())) {
+                    return '<span class="dp-state' + (size === "lg" ? " dp-state--lg" : "") + '">GRID LOCKED</span>';
+                }
                 return '<button class="dp-btn dp-btn--ghost dp-btn--withdraw' + cls + '" data-action="withdraw"' + id + ">WITHDRAW</button>";
             }
             if (phase === "open") {
@@ -1082,7 +1148,6 @@
                 return '<div class="dp-server dp-server--' + kind + '">' +
                     '<div class="dp-server-info"><div class="dp-server-kind">' + label + "</div>" +
                     '<div class="dp-server-name">' + esc(server.name) + "</div>" +
-                    (server.password ? '<div class="dp-server-pass">PASSWORD <b>' + esc(server.password) + "</b></div>" : "") +
                     "</div>" +
                     '<button class="dp-btn ' + (primary ? "dp-btn--join" : "dp-btn--ghost") + '" data-action="' + action + '" data-value="' + esc(value) + '" data-id="' + esc(race.id) + '">JOIN</button>' +
                     "</div>";
@@ -1771,7 +1836,7 @@
                 phasesHtml(race, now) +
                 '<div class="dp-detail-act">' + actionHtml(race, phase, "lg") + "</div>" +
                 serversHtml(race, phase, now) +
-                (raceServerOf(race) && phase !== "live" ? '<div class="dp-detail-act dp-detail-act--sub">' +
+                (raceServerOf(race) && phase !== "live" && canWithdraw(race, now) ? '<div class="dp-detail-act dp-detail-act--sub">' +
                     '<button class="dp-btn dp-btn--ghost dp-btn--withdraw dp-btn--block" data-action="withdraw" data-id="' + esc(race.id) + '">WITHDRAW</button></div>' : "") +
                 (others ? '<div class="dp-detail-label dp-detail-label--others">MORE ' + esc(upper(race.series)) + "</div>" +
                     '<div class="dp-times">' + others + "</div>" : "") +
@@ -1781,6 +1846,9 @@
 
         const renderDetail = function (now) {
             const race = detailRace(now);
+            if (race) {
+                prefetchForm(race);
+            }
             const html = race ? detailHtml(race, now)
                 : '<div class="dp-detail dp-detail--none"><div class="dp-empty-mark"></div><b>PICK A RACE</b><p>Its start, drivers and registration window show up here.</p></div>';
             if (s.wide) {
@@ -1969,6 +2037,9 @@
         };
 
         const onClick = function (event) {
+            if (s.padActive && !s.padClicking) {
+                clearPad();
+            }
             let el = event.target;
             while (el && el !== root && !(el.getAttribute && el.getAttribute("data-action"))) {
                 el = el.parentNode;
@@ -2158,6 +2229,225 @@
             }
         };
 
+        // ---------------------------------------------------- controller input
+        //
+        // AC EVO's own menus move with a controller, but an app page only receives the
+        // pointer. Poll the standard Gamepad API while the portal is visible and drive the
+        // same click handlers the mouse uses. The ring appears only after a pad button has
+        // been pressed, so mouse players never see it; without the API this is a no-op.
+
+        const padClass = function (el, on) {
+            let cls = " " + String(el.className || "").replace(/\s+/g, " ") + " ";
+            if (on) {
+                if (cls.indexOf(" is-pad-focus ") < 0) {
+                    cls += "is-pad-focus ";
+                }
+            } else {
+                cls = cls.replace(" is-pad-focus ", " ");
+            }
+            el.className = cls.replace(/^\s+|\s+$/g, "");
+        };
+
+        const padInsideModal = function (el) {
+            let node = el;
+            while (node && node !== root) {
+                if (node === refs.modal) {
+                    return true;
+                }
+                node = node.parentNode;
+            }
+            return false;
+        };
+
+        const padHidden = function (el) {
+            let node = el;
+            while (node && node !== root) {
+                const cls = " " + String(node.className || "") + " ";
+                if (cls.indexOf(" is-hidden ") >= 0 || cls.indexOf(" is-disabled ") >= 0) {
+                    return true;
+                }
+                node = node.parentNode;
+            }
+            return false;
+        };
+
+        const padHasClass = function (el, name) {
+            return (" " + String(el.className || "") + " ").indexOf(" " + name + " ") >= 0;
+        };
+
+        /** First pad input starts on the race list, not on the sign-in button. */
+        const padStartIndex = function (targets) {
+            for (let i = 0; i < targets.length; i++) {
+                const el = targets[i];
+                const parent = el.parentNode;
+                if (padHasClass(el, "dp-row") || padHasClass(el, "dp-result") ||
+                    (parent && (padHasClass(parent, "dp-row") || padHasClass(parent, "dp-result")))) {
+                    return i;
+                }
+            }
+            return 0;
+        };
+
+        const padTargets = function () {
+            const scope = s.modal ? refs.modalBox : root;
+            const nodes = scope.querySelectorAll("[data-action]");
+            const list = [];
+            for (let i = 0; i < nodes.length; i++) {
+                const el = nodes[i];
+                if (padHidden(el) || (!s.modal && padInsideModal(el))) {
+                    continue;
+                }
+                list.push(el);
+            }
+            return list;
+        };
+
+        const clearPad = function () {
+            const targets = padTargets();
+            for (let i = 0; i < targets.length; i++) {
+                padClass(targets[i], false);
+            }
+            s.padActive = false;
+        };
+
+        const paintPad = function () {
+            const targets = padTargets();
+            let i;
+            for (i = 0; i < targets.length; i++) {
+                padClass(targets[i], false);
+            }
+            if (!targets.length) {
+                s.padIndex = 0;
+                return;
+            }
+            if (s.padIndex >= targets.length) {
+                s.padIndex = 0;
+            }
+            if (s.padIndex < 0) {
+                s.padIndex = targets.length - 1;
+            }
+            padClass(targets[s.padIndex], true);
+        };
+
+        const padMove = function (delta) {
+            const targets = padTargets();
+            if (!targets.length) {
+                return;
+            }
+            s.padUsed = true;
+            if (!s.padActive) {
+                s.padIndex = padStartIndex(targets);
+                s.padActive = true;
+            }
+            s.padIndex = (s.padIndex + delta + targets.length) % targets.length;
+            paintPad();
+        };
+
+        const padPress = function () {
+            const targets = padTargets();
+            if (!targets.length) {
+                return;
+            }
+            s.padUsed = true;
+            if (!s.padActive) {
+                s.padIndex = padStartIndex(targets);
+                s.padActive = true;
+                paintPad();
+                return;
+            }
+            s.padIndex = s.padIndex >= targets.length ? 0 : s.padIndex;
+            // The click handler clears the ring for mouse users; a pad press must keep it.
+            s.padClicking = true;
+            targets[s.padIndex].click();
+            s.padClicking = false;
+        };
+
+        const padBack = function () {
+            s.padUsed = true;
+            s.padActive = true;
+            if (s.modal) {
+                closeModal();
+                s.sheetOpen = false;
+            } else if (s.sheetOpen) {
+                s.sheetOpen = false;
+                renderDetail(Date.now());
+            } else if (opts.onClose) {
+                opts.onClose();
+            }
+        };
+
+        const padConnected = function () {
+            try {
+                if (!window.navigator || typeof window.navigator.getGamepads !== "function") {
+                    return null;
+                }
+                const pads = window.navigator.getGamepads();
+                for (let i = 0; pads && i < pads.length; i++) {
+                    if (pads[i]) {
+                        return pads[i];
+                    }
+                }
+            } catch (e) {
+                // not exposed by this engine
+            }
+            return null;
+        };
+
+        const padButton = function (pad, index) {
+            return Boolean(pad.buttons && pad.buttons[index] && pad.buttons[index].pressed);
+        };
+
+        const padAxis = function (pad, index) {
+            return pad.axes && typeof pad.axes[index] === "number" ? pad.axes[index] : 0;
+        };
+
+        const pollPad = function () {
+            if (s.destroyed || !s.visible) {
+                return;
+            }
+            const pad = padConnected();
+            if (!pad) {
+                return;
+            }
+            if (!s.padSeen) {
+                s.padSeen = true;
+                log("controller navigation on (" + String(pad.id || "gamepad") + ")");
+            }
+            const now = Date.now();
+            const dirs = [
+                ["up", padButton(pad, 12) || padAxis(pad, 1) < -PAD_DEADZONE, -1],
+                ["down", padButton(pad, 13) || padAxis(pad, 1) > PAD_DEADZONE, 1],
+                ["left", padButton(pad, 14) || padAxis(pad, 0) < -PAD_DEADZONE, -1],
+                ["right", padButton(pad, 15) || padAxis(pad, 0) > PAD_DEADZONE, 1]
+            ];
+            for (let i = 0; i < dirs.length; i++) {
+                const name = dirs[i][0];
+                if (dirs[i][1]) {
+                    if (!s.padDown[name] || now >= s.padNext[name]) {
+                        s.padDown[name] = true;
+                        s.padNext[name] = now + (s.padNext[name] ? PAD_REPEAT_RATE_MS : PAD_REPEAT_DELAY_MS);
+                        padMove(dirs[i][2]);
+                    }
+                } else {
+                    s.padDown[name] = false;
+                    s.padNext[name] = 0;
+                }
+            }
+            const confirm = padButton(pad, 0);
+            if (confirm && !s.padConfirm) {
+                padPress();
+            }
+            s.padConfirm = confirm;
+            const back = padButton(pad, 1);
+            if (back && !s.padBack) {
+                padBack();
+            }
+            s.padBack = back;
+            if (s.padActive) {
+                paintPad();
+            }
+        };
+
         listen(root, "click", onClick);
         listen(document, "keydown", onKey);
         if (env === "browser") {
@@ -2203,6 +2493,10 @@
         const cheap = Boolean(transport.cheapReads);
         let authTicks = 0;
         s.timers.push(setInterval(tick, TICK_MS));
+        if (env === "game" && opts.controller !== false) {
+            // Menus only (see the adapter): the same pad also drives the car over the HUD.
+            s.timers.push(setInterval(pollPad, PAD_POLL_MS));
+        }
         s.timers.push(setInterval(function () {
             if (s.visible) {
                 loadEvents(true);
