@@ -14,11 +14,23 @@ export const LATEST_RELEASE_API = `https://api.github.com/repos/${UPDATE_REPO}/r
 /** One network check per session is plenty; the server is long-lived. */
 export const UPDATE_CACHE_MS = 6 * 60 * 60 * 1000;
 
+export interface ReleaseAsset {
+  name: string;
+  url: string;
+  size: number;
+}
+
 export interface ReleaseInfo {
   version: string;
   url: string;
   name: string;
   publishedAt: string;
+  assets: ReleaseAsset[];
+}
+
+/** One release asset by exact name (the updater downloads these by name). */
+export function releaseAsset(release: ReleaseInfo, name: string): ReleaseAsset | null {
+  return release.assets.find((asset) => asset.name === name) ?? null;
 }
 
 export interface UpdateInfo {
@@ -55,6 +67,20 @@ function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+function assetsFromJson(value: unknown): ReleaseAsset[] {
+  if (!Array.isArray(value)) return [];
+  const assets: ReleaseAsset[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") continue;
+    const item = entry as Record<string, unknown>;
+    const name = text(item.name);
+    const url = text(item.browser_download_url);
+    if (!name || !url) continue;
+    assets.push({ name, url, size: typeof item.size === "number" ? item.size : 0 });
+  }
+  return assets;
+}
+
 /** Map GitHub's release JSON to the small shape the portal needs. */
 export function releaseFromJson(json: unknown): ReleaseInfo | null {
   if (!json || typeof json !== "object") return null;
@@ -64,7 +90,13 @@ export function releaseFromJson(json: unknown): ReleaseInfo | null {
   if (!version) return null;
   const url = text(release.html_url) || RELEASES_URL;
   const name = text(release.name) || `v${version.join(".")}`;
-  return { version: version.join("."), url, name, publishedAt: text(release.published_at) };
+  return {
+    version: version.join("."),
+    url,
+    name,
+    publishedAt: text(release.published_at),
+    assets: assetsFromJson(release.assets),
+  };
 }
 
 export function updateFromRelease(release: ReleaseInfo, current = currentVersion(), checkedAt = Date.now()): UpdateInfo {
@@ -81,7 +113,12 @@ export function updateCheckEnabled(): boolean {
   return process.env.ACE_DAILY_PORTAL_UPDATE_CHECK !== "off";
 }
 
-let cache: { at: number; info: UpdateInfo } | null = null;
+let cache: { at: number; info: UpdateInfo; release: ReleaseInfo } | null = null;
+
+/** The release behind the last successful check (the updater needs its asset URLs). */
+export function cachedRelease(): ReleaseInfo | null {
+  return cache ? cache.release : null;
+}
 
 export interface CheckForUpdateOptions {
   force?: boolean;
@@ -107,7 +144,7 @@ export async function checkForUpdate(options: CheckForUpdateOptions = {}): Promi
     const release = releaseFromJson(await response.json());
     if (!release) throw new Error("No published release");
     const info = updateFromRelease(release, options.current ?? currentVersion(), now);
-    cache = { at: now, info };
+    cache = { at: now, info, release };
     return info;
   } catch {
     // Keep a previous answer (it is only a version number) instead of hiding it on a blip.

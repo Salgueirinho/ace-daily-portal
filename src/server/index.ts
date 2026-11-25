@@ -22,7 +22,11 @@ import { startBridge } from "./bridge.ts";
 import { handleMcpRequest } from "./mcp.ts";
 import { NotificationCenter, loadSeen, saveSeen, notificationsEnabled } from "./notifications.ts";
 import { desktopNotify } from "./desktop-notify.ts";
-import { checkForUpdate } from "./update-check.ts";
+import { checkForUpdate, currentVersion, RELEASES_URL } from "./update-check.ts";
+import { installOnQuit, readStaged, autoUpdateSupported } from "./update-apply.ts";
+import { loadSettings, parseSettingsPatch, updateSettings } from "./settings.ts";
+import { aceGameDir } from "./discovery.ts";
+import { gameProbe, startPresence, type PresenceHandle } from "./presence.ts";
 import type { ApiResponse } from "./types.ts";
 
 const MIME_TYPES: Record<string, string> = {
@@ -135,7 +139,35 @@ async function route(path: string, method: string, request: Request): Promise<Re
 
   // "Is there a newer companion?" -- null when GitHub has no answer (offline, no releases).
   if (path === "/api/update" && method === "GET") {
-    return json({ success: true, data: await checkForUpdate() }, 200, request);
+    return json({ success: true, data: await updateStatus() }, 200, request);
+  }
+
+  // The two settings the player can change from the portal, the tray or the CLI.
+  if (path === "/api/settings" && method === "GET") {
+    return json({ success: true, data: loadSettings() }, 200, request);
+  }
+
+  if (path === "/api/settings" && method === "POST") {
+    const patch = parseSettingsPatch(await readJson(request));
+    if (!Object.keys(patch).length) {
+      return json({ success: false, error: "No settings to change" }, 400, request);
+    }
+    const saved = updateSettings(patch);
+    // "Close with the game" applies to the running companion too, not just the next start.
+    if (patch.quitWithGame === true) {
+      watchRequested = true;
+      ensureGameWatch();
+    } else if (patch.quitWithGame === false) {
+      stopGameWatch();
+    }
+    return json({ success: true, data: saved }, 200, request);
+  }
+
+  // The Steam launch option starts the companion; if one is already running (launch at
+  // login), tell it to leave when the game does instead of starting a second copy.
+  if (path === "/api/watch" && method === "POST") {
+    watchRequested = true;
+    return json({ success: true, data: { watching: ensureGameWatch() } }, 200, request);
   }
 
   if (path === "/auth/status" && method === "GET") {
@@ -354,12 +386,75 @@ onSteamLoginChange((state) => {
   bridge?.poke();
 });
 
+// ------------------------------------------------------------------ settings, updates
+
+/** The update check plus whether a verified exe is already waiting for the next quit. */
+async function updateStatus() {
+  const info = await checkForUpdate();
+  const staged = stagedVersionOrNull();
+  if (!info) {
+    return staged
+      ? { current: currentVersion(), latest: staged, available: true, staged: true, url: RELEASES_URL, checkedAt: Date.now() }
+      : null;
+  }
+  return { ...info, staged: staged !== null && staged === info.latest };
+}
+
+function stagedVersionOrNull(): string | null {
+  try {
+    return readStaged()?.version ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Set by POST /api/watch (the Steam launch option) and by --steam at startup. */
+let watchRequested = process.argv.includes("--steam") || process.argv.includes("--quiet");
+
+/** True when the companion is about to quit because the game did (no relaunch then). */
+let stoppedByGame = false;
+
+let gameWatch: PresenceHandle | null = null;
+
+/**
+ * Start watching for AC EVO's exit, once. False when the setting is off or this platform
+ * has no reliable probe -- in both cases the companion simply keeps running.
+ */
+function ensureGameWatch(): boolean {
+  if (gameWatch) return true;
+  if (!watchRequested) return false;
+  if (!loadSettings().quitWithGame) return false;
+  gameWatch = startPresence({
+    probe: gameProbe(process.platform, aceGameDir()),
+    log: (message) => console.log(`[presence] ${message}`),
+    onQuit: () => {
+      stoppedByGame = true;
+      shutdown();
+    },
+  });
+  return gameWatch !== null;
+}
+
+function stopGameWatch(): void {
+  gameWatch?.stop();
+  gameWatch = null;
+}
+
+// Started by the Steam launch option; an already-running companion is told via /api/watch.
+if (watchRequested) ensureGameWatch();
+
 console.log(`ACE Daily Portal companion server running at ${SELF}`);
 console.log(`  Portal:   ${SELF}/            Sign in: ${SELF}/login`);
 console.log(`  Preview:  ${SELF}/ingame/     MCP:     ${SELF}/mcp`);
-console.log(`  API:      /health  /auth/*  /api/daily-races[/:id[/register-form|/register|/withdraw]]  /api/results[/race|/standings]  /api/update  /api/clipboard`);
+console.log(`  API:      /health  /auth/*  /api/daily-races[/:id[/register-form|/register|/withdraw]]  /api/results[/race|/standings]  /api/update  /api/settings  /api/watch  /api/clipboard`);
 console.log(`  In game:  ${bridge ? "file bridge on" : "file bridge off (app not installed)"}`);
 console.log(`  Notify:   ${notificationsEnabled() ? "desktop notifications on" : "off (ACE_DAILY_PORTAL_NOTIFICATIONS=off)"}`);
+const settings = loadSettings();
+console.log(
+  `  Updates:  ${settings.autoUpdate && autoUpdateSupported() ? "automatic" : "manual"}` +
+    (stagedVersionOrNull() ? ` (${stagedVersionOrNull()} ready)` : "")
+);
+if (watchRequested) console.log(`  Lifetime: closes when AC EVO closes (${gameWatch ? "watching" : "no process probe"})`);
 
 let stopping = false;
 
@@ -367,6 +462,7 @@ let stopping = false;
 export function shutdown(): void {
   if (stopping) return;
   stopping = true;
+  stopGameWatch();
   clearInterval(notificationTimer);
   try {
     bridge?.stop();
@@ -377,6 +473,16 @@ export function shutdown(): void {
     server.stop(true);
   } catch {
     // already stopped
+  }
+  // A verified update installs when this process is gone; after a game-triggered quit it
+  // stays closed until the next Steam launch instead of popping back up.
+  try {
+    const staged = readStaged();
+    if (staged && installOnQuit(staged, { relaunch: !stoppedByGame })) {
+      console.log(`[update] ${staged.version} installs when this window closes`);
+    }
+  } catch {
+    // best effort: a failed swap must never block quitting
   }
   process.exit(0);
 }

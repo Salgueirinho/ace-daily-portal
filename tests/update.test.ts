@@ -3,6 +3,7 @@ import {
   checkForUpdate,
   compareVersions,
   parseVersion,
+  releaseAsset,
   releaseFromJson,
   resetUpdateCache,
   updateFromRelease,
@@ -26,6 +27,18 @@ const RELEASE = {
   html_url: "https://github.com/Salgueirinho/ace-daily-portal/releases/tag/v9.9.9",
   name: "Nine point nine",
   published_at: "2026-12-01T00:00:00Z",
+  assets: [
+    {
+      name: "DailyPortal.exe",
+      browser_download_url: "https://github.com/Salgueirinho/ace-daily-portal/releases/download/v9.9.9/DailyPortal.exe",
+      size: 1234,
+    },
+    {
+      name: "SHA256SUMS.txt",
+      browser_download_url: "https://github.com/Salgueirinho/ace-daily-portal/releases/download/v9.9.9/SHA256SUMS.txt",
+      size: 120,
+    },
+  ],
 };
 
 describe("versions", () => {
@@ -52,7 +65,34 @@ describe("release mapping", () => {
       url: RELEASE.html_url,
       name: "Nine point nine",
       publishedAt: RELEASE.published_at,
+      assets: [
+        {
+          name: "DailyPortal.exe",
+          url: "https://github.com/Salgueirinho/ace-daily-portal/releases/download/v9.9.9/DailyPortal.exe",
+          size: 1234,
+        },
+        {
+          name: "SHA256SUMS.txt",
+          url: "https://github.com/Salgueirinho/ace-daily-portal/releases/download/v9.9.9/SHA256SUMS.txt",
+          size: 120,
+        },
+      ],
     });
+  });
+
+  test("picks the exe and the checksum list by name", () => {
+    const release = releaseFromJson(RELEASE)!;
+    expect(releaseAsset(release, "DailyPortal.exe")?.size).toBe(1234);
+    expect(releaseAsset(release, "SHA256SUMS.txt")?.url).toContain("SHA256SUMS.txt");
+    expect(releaseAsset(release, "nope")).toBeNull();
+  });
+
+  test("drops malformed assets", () => {
+    const release = releaseFromJson({
+      tag_name: "v1.0.0",
+      assets: [null, { name: "DailyPortal.exe" }, { name: "", browser_download_url: "https://x" }, { name: "a", browser_download_url: "https://x", size: "big" }],
+    })!;
+    expect(release.assets).toEqual([{ name: "a", url: "https://x", size: 0 }]);
   });
 
   test("ignores drafts, prereleases and untagged entries", () => {

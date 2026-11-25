@@ -18,6 +18,10 @@ import {
 import { IS_COMPILED } from "../server/paths.ts";
 import { startupStatus } from "../server/startup.ts";
 import { SELF } from "../server/config.ts";
+import { loadSettings, settingsFile } from "../server/settings.ts";
+import { autoUpdateSupported, readStaged } from "../server/update-apply.ts";
+import { aceGameDir } from "../server/discovery.ts";
+import { gameProbe } from "../server/presence.ts";
 
 const ok = (label: string, detail = "") => console.log(`  ✓ ${label}${detail ? `  ${detail}` : ""}`);
 const warn = (label: string, detail = "") => console.log(`  ! ${label}${detail ? `  ${detail}` : ""}`);
@@ -160,6 +164,18 @@ export async function runDoctor(): Promise<void> {
   } else {
     console.log(`      Launch at login not supported on ${process.platform}`);
   }
+  console.log("");
+
+  console.log("Companion settings");
+  const settings = loadSettings();
+  ok("Automatic updates", settings.autoUpdate ? (autoUpdateSupported() ? "on" : "on (only the packaged exe can install)") : "off");
+  ok("Close with AC EVO", settings.quitWithGame ? "yes" : "no");
+  console.log(`      File: ${settingsFile()}`);
+  const staged = readStaged();
+  if (staged) ok("Update ready", `${staged.version} installs when the companion closes`);
+  else console.log("      No update staged");
+  const probe = gameProbe(process.platform, aceGameDir());
+  if (!probe) console.log(`      Game process probe: not available on ${process.platform}`);
   console.log("");
 }
 

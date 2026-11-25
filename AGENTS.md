@@ -21,6 +21,8 @@ bun run release:notes v0.7.0    # the CHANGELOG section used as the release body
 bun run cli install             # install/update the in-game app
 bun run cli uninstall --yes     # remove the app folder + marker (keeps the loader)
 bun run cli startup on|off      # launch-at-login entry (Startup shortcut / LaunchAgent / autostart)
+bun run cli auto-update on|off  # automatic updates (settings.json), default on
+bun run cli steam-launch        # print the Steam launch-option line (--write for the Proton wrapper)
 bun run cli update              # check GitHub releases for a newer companion
 bun run build:app-loader --install
 bun run build:exe               # Windows-only single-file dist/DailyPortal.exe
@@ -37,7 +39,7 @@ bun run build:kspkg             # Track B stub; needs the game + vendor tools
 - `src/server/index.ts` is the router and calls `Bun.serve` when imported. Importing it from a script binds port 41920 and keeps the process alive.
 - `src/server/main.ts` is the `DailyPortal.exe` / `bun run start` wrapper: installs the app, offers the ACE UI App Loader, checks for a newer release, then imports `index.ts` and starts the Windows tray. It exits if `/health` says a server is already running.
 - `src/server/startup.ts` writes launch-at-login entries (Startup `.lnk` via PowerShell, macOS LaunchAgent plist, Linux autostart `.desktop`); `--startup`/`--no-startup` and `cli startup` use it. `src/server/tray.ts` keeps a PowerShell NotifyIcon alive and reads `action open|update|quit` from its stdout; failures only disable the tray.
-- `src/server/update-check.ts` queries `Salgueirinho/ace-daily-portal` releases (6 h cache, `null` when unknown) for `/api/update`, the footer badge and the tray.
+- `src/server/update-check.ts` queries `Salgueirinho/ace-daily-portal` releases (6 h cache, `null` when unknown) for `/api/update`, the footer badge and the tray. `src/server/update-apply.ts` stages the exe (SHA-256 against `SHA256SUMS.txt`, GitHub hosts only), writes `update/install.cmd` for the swap on quit, and re-executes after a hard-kill fallback. `src/server/settings.ts` owns `settings.json` (`autoUpdate`, `quitWithGame`). `src/server/presence.ts` watches AC EVO's process for "close with the game"; `src/server/launch-options.ts` builds the Steam lines. `--steam` makes `main.ts` non-interactive (no prompts, exit 0 when already running, `companion.log`) and `POST /api/watch` hands a Steam launch over to a companion started at login.
 - `src/server/acevo.ts` is HTML scraping (CSS classes, CSRF, race status, results/standings); `api.ts` holds the shared race/results caches plus an offline race snapshot; `auth.ts` persists the session (atomic write, 0600 where possible). Result history lives at `/drivers/me/results` (signed in); classifications and standings are public.
 - `src/server/http.ts` is GET-only retry/backoff (429/5xx); never retry register/withdraw POSTs.
 - `src/server/notifications.ts` computes transition events (registration just opened, server appeared, 10-minute warning); `desktop-notify.ts` sends toasts via PowerShell/osascript/notify-send. `index.ts` refreshes them every 15 s; the bridge snapshot carries `notifications.events` for the in-game toasts.
@@ -65,6 +67,7 @@ bun run build:kspkg             # Track B stub; needs the game + vendor tools
 - Test isolation override: `ACE_DAILY_PORTAL_DATA`; sign-in tracing: `DP_SIGNIN_DEBUG`.
 - `ACE_DAILY_PORTAL_UPDATE_CHECK=off` skips the GitHub release lookup; `ACE_DAILY_PORTAL_TRAY=on|off` forces the tray (the packaged exe has it on by default, a source checkout off).
 - `src/server/data/races-cache.json` is the last successful race list (offline start). It is runtime data, gitignored, written 0600, keyed by a hash of the cookies (never the cookies themselves), and may contain server details. Delete it to force a fresh fetch.
+- `src/server/data/settings.json` (or `%LOCALAPPDATA%\ACE Daily Portal`) holds `autoUpdate` and `quitWithGame`; it is gitignored and safe to delete (defaults are both on). The update staging folder is `update/` beside it, and an installed update keeps the previous exe as `<exe>.bak`.
 - `src/server/data/notifications.json` holds seen event ids; it is gitignored and safe to delete (that re-arms current warnings once). Desktop notifications are transition-based, so do not add code that fires on every refresh.
 - Set `ACE_DAILY_PORTAL_NOTIFICATIONS=off` when running the server for development if you do not want real toasts.
 
@@ -73,6 +76,7 @@ bun run build:kspkg             # Track B stub; needs the game + vendor tools
 - `bun test` runs `tests/*.test.ts`. The acevo.gg parser tests use public-page fixtures in `tests/fixtures/acevo/` with a fixed `NOW`; keep fixtures anonymous and never add signed-in captures.
 - `tests/manifest.test.ts` guards the three-place UI registration and the `app.json`/`package.json` version.
 - `tests/notifications.test.ts` covers the transition rules and platform command shapes without spawning a real toast.
+- `tests/settings.test.ts`, `tests/update-apply.test.ts` (checksums, staging, swap with injected platform/fs) and `tests/presence.test.ts` (the quit decision, not a real process) cover the companion lifecycle; `tests/launch-options.test.ts` covers the Steam quoting.
 - Add parser coverage for any new selector rather than only manual `debug-*.ts` dumps.
 
 ## Verify

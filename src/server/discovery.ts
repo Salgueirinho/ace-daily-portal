@@ -139,6 +139,11 @@ export function discoverAll() {
   };
 }
 
+/** The game's install folder, when it exists (the lifetime watcher looks for its processes). */
+export function aceGameDir(): string | null {
+  return gameCandidates().find((candidate) => existsSync(candidate)) ?? null;
+}
+
 export function findExisting(candidates: string[]): string | null {
   for (const candidate of candidates) {
     if (existsSync(candidate)) return candidate;

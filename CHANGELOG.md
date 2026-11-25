@@ -8,6 +8,43 @@ version, so add one before tagging.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-25
+
+### Added
+
+- Automatic updates, on by default (`bun run cli auto-update on|off`, the tray's *Update
+  automatically* and `ACE_DAILY_PORTAL_AUTO_UPDATE`). A newer release is downloaded into
+  `update/`, verified against the release's `SHA256SUMS.txt` (GitHub hosts only, 80 MB cap),
+  and installed by a small script when the companion closes. The previous exe is kept as
+  `<exe>.bak`; after a hard kill the staged exe installs on the next start. The portal footer
+  shows **UPDATE x.y.z READY** while one is waiting. Only the packaged Windows exe replaces
+  itself; a source checkout and Linux still check and show the release.
+- `--steam` / `--quiet`: a non-interactive companion for Steam launch options -- no prompts,
+  no "press Enter" window, output also appended to `companion.log`, and an already-running
+  companion is told to close with the game instead of starting a second copy.
+- `bun run cli steam-launch [--write]`: prints the exact Steam launch option for this PC,
+  for Windows (`cmd /c start "" /min ... && %command%`) and Linux/Proton (a generated
+  `steam-launch.sh`), and carries a non-default port or save folder into it.
+- Close the companion with the game, on by default: a process probe (Windows process paths
+  under the game folder, Linux `pgrep` for Proton's prefix) exits the companion when AC EVO
+  does, without relaunching. It only quits after seeing the game at least once, after a grace
+  period and two consecutive misses; an unavailable probe disables the watch instead of
+  guessing. `POST /api/watch` lets a Steam-launched copy hand over to one started at login.
+- `settings.json` next to the session, edited from the first run, the tray, the in-game
+  settings panel or the CLI: `autoUpdate` and `quitWithGame`, with `GET/POST /api/settings`
+  and the `ACE_DAILY_PORTAL_AUTO_UPDATE` / `ACE_DAILY_PORTAL_QUIT_WITH_GAME` overrides.
+- Two toggles in the in-game App Loader settings panel. The adapter pushes only the key that
+  changed over the bridge, and mirrors the companion's values when the loader exposes a setter.
+
+### Changed
+
+- The tray menu gained *Update automatically* (checkable) and its *Check for updates* now
+  stages the download when automatic updates are on.
+- The first screen asks the two settings questions on a first interactive run and mentions
+  when an update is downloading automatically.
+- `bun run doctor` prints the settings file, both switches, any staged update and whether the
+  game process probe is available.
+
 ## [0.7.0] - 2026-11-23
 
 ### Added

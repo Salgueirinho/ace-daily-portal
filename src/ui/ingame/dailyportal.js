@@ -294,6 +294,20 @@
             label: "Race notifications",
             value: true,
             hint: "Server open, race start and registration opening"
+        },
+        {
+            key: "autoUpdate",
+            type: "toggle",
+            label: "Install updates automatically",
+            value: true,
+            hint: "Downloads in the background; installs when the companion closes"
+        },
+        {
+            key: "quitWithGame",
+            type: "toggle",
+            label: "Close companion with the game",
+            value: true,
+            hint: "Applies when the Steam launch option started it"
         }
     ]);
 
@@ -363,6 +377,65 @@
             toastTimers: [],
             offs: [],
             lastConn: ""
+        };
+
+        // ------------------------------------------------------- companion settings
+        //
+        // autoUpdate and quitWithGame live in settings.json on the PC (the tray and the CLI
+        // edit the same two flags). The game's settings panel is a third editor, so a change
+        // is pushed over the bridge. Only keys that actually changed are sent: toggling one
+        // must never overwrite the other with a stale value.
+
+        const SERVER_SETTINGS = ["autoUpdate", "quitWithGame"];
+
+        const storeValues = function () {
+            const values = {};
+            SERVER_SETTINGS.forEach(function (key) {
+                values[key] = Boolean(setting(key));
+            });
+            return values;
+        };
+
+        let lastStoreValues = storeValues();
+
+        const pushChangedSettings = function () {
+            const current = storeValues();
+            const patch = {};
+            let changed = false;
+            SERVER_SETTINGS.forEach(function (key) {
+                if (current[key] !== lastStoreValues[key]) {
+                    patch[key] = current[key];
+                    changed = true;
+                }
+            });
+            lastStoreValues = current;
+            if (!changed || !st.transport) {
+                return;
+            }
+            st.transport.request("POST", "/api/settings", patch).catch(function () {
+                // the companion is offline; the next change tries again
+            });
+        };
+
+        // Newer loaders expose a setter, so the panel can show what the companion really
+        // has after a tray/CLI change. Without one, the panel keeps its own value and the
+        // diff push above still keeps the server in step with what the player sees.
+        const mirrorCompanionSettings = function () {
+            const settingsApi = ACEUIAppLoader.settings;
+            if (!st.transport || !settingsApi || typeof settingsApi.set !== "function" || settingsApi.set.length < 3) {
+                return;
+            }
+            st.transport.request("GET", "/api/settings").then(function (res) {
+                const data = (res && res.data) || {};
+                SERVER_SETTINGS.forEach(function (key) {
+                    if (typeof data[key] === "boolean" && Boolean(setting(key)) !== data[key]) {
+                        settingsApi.set(me.name, key, data[key]);
+                    }
+                });
+                lastStoreValues = storeValues();
+            }).catch(function () {
+                // no answer: keep the game's values
+            });
         };
 
         root.innerHTML =
@@ -503,6 +576,7 @@
         };
 
         st.transport = createBridge(showNotification);
+        mirrorCompanionSettings();
 
         st.portal = DailyPortal.mount(win, {
             transport: st.transport,
@@ -545,6 +619,7 @@
 
         st.offs.push(ACEUIAppLoader.settings.onChange(me.name, function () {
             layoutLauncher();
+            pushChangedSettings();
         }));
 
         st.timer = setInterval(renderLauncher, TICK_MS);

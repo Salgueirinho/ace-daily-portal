@@ -100,8 +100,9 @@ inside AC EVO through the ACE UI App Loader.
 | Native main-menu `.kspkg` injection (Track B) | 🚧 stub |
 | MCP `build_kspkg` | 🚧 stub |
 | Uninstall/repair command | ✅ uninstall; install is idempotent repair |
-| Auto-update + release workflow | ✅ tag → exe + app-loader zip + SHA256SUMS; `/api/update` |
+| Auto-update + release workflow | ✅ tag → exe + app-loader zip + SHA256SUMS; `/api/update`; verified download + install on quit |
 | Tray icon + launch at login (Windows; plist/autostart elsewhere) | ✅ |
+| Steam launch option + close with the game (`--steam`, `cli steam-launch`) | ✅ |
 | Proton/Linux save-path auto-detection | ✅ |
 | Clipboard join outside Windows | ✅ pbcopy / wl-copy / xclip / xsel |
 
@@ -110,7 +111,7 @@ inside AC EVO through the ACE UI App Loader.
 | Feature | State |
 |---|---|
 | Typecheck (`bun run typecheck`) | ✅ |
-| Parser/bridge/auth/manifest/results/startup/update/release tests (`bun test`) | ✅ 14 suites |
+| Parser/bridge/auth/manifest/results/startup/update/release tests (`bun test`) | ✅ 18 suites |
 | CI on push/PR | ✅ GitHub Actions |
 | Manifest/version drift guard | ✅ `tests/manifest.test.ts` |
 | Release workflow + changelog/version guard | ✅ `release.yml`, `release:check` |
@@ -160,6 +161,10 @@ inside AC EVO through the ACE UI App Loader.
   - [x] `startup on|off` / `--startup`: Startup-folder shortcut, LaunchAgent, autostart entry.
   - [x] Update check against GitHub releases: footer badge, companion line, tray toast, `/api/update`.
   - [x] Published releases: the tag workflow ships the exe, the app-loader zip and checksums.
+  - [x] Automatic updates: verified download in the background, install when the companion closes,
+        previous exe kept as `.bak`, startup fallback after a hard kill.
+  - [x] Steam launch option (`cli steam-launch`, `--steam`) and close-with-the-game via a process probe.
+  - [x] Settings (`autoUpdate`, `quitWithGame`) in `settings.json`, the tray, the in-game panel and the CLI.
 - [ ] **Join improvements** — investigate joining without leaving a session; otherwise make the "leave first" flow clearer.
 
 ### Phase 3 — Platform decisions

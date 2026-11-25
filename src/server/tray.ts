@@ -2,8 +2,11 @@
  * Optional tray icon for the companion (Windows only).
  *
  * Bun has no tray API, so this keeps a small PowerShell helper alive and talks to it over
- * stdout: the helper prints `ready`, then one `action open|update|quit` line per menu click.
- * If PowerShell or WinForms is unavailable the companion simply runs without a tray icon.
+ * stdout: the helper prints `ready`, then one `action <name>` line per menu click. If
+ * PowerShell or WinForms is unavailable the companion simply runs without a tray icon.
+ *
+ * The checkable "Update automatically" item is the desktop way to change settings.json;
+ * the in-game settings panel and `bun run cli auto-update` are the other two.
  *
  * Off by default in a source checkout (`ACE_DAILY_PORTAL_TRAY=on` enables it for testing);
  * the packaged exe gets it automatically. `--no-tray` or `ACE_DAILY_PORTAL_TRAY=off` disables.
@@ -12,7 +15,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { IS_COMPILED, dataDir } from "./paths.ts";
 
-export type TrayAction = "open" | "update" | "quit";
+export type TrayAction = "open" | "update" | "quit" | "auto-update on" | "auto-update off";
 
 export interface TrayHandle {
   stop: () => void;
@@ -28,7 +31,7 @@ export function trayEnabled(
   return compiled || env.ACE_DAILY_PORTAL_TRAY === "on";
 }
 
-export function trayScript(parentId?: number): string {
+export function trayScript(parentId?: number, autoUpdate = true): string {
   const lines = [
     "$ErrorActionPreference = 'Stop'",
     "Add-Type -AssemblyName System.Windows.Forms",
@@ -45,6 +48,10 @@ export function trayScript(parentId?: number): string {
     "$open.add_Click({ Send-Action 'open' })",
     "$check = $menu.Items.Add('Check for updates')",
     "$check.add_Click({ Send-Action 'update' })",
+    "$auto = $menu.Items.Add('Update automatically')",
+    "$auto.CheckOnClick = $true",
+    `$auto.Checked = $${autoUpdate ? "true" : "false"}`,
+    "$auto.add_Click({ if ($auto.Checked) { Send-Action 'auto-update on' } else { Send-Action 'auto-update off' } })",
     "$null = $menu.Items.Add('-')",
     "$quit = $menu.Items.Add('Quit')",
     "$quit.add_Click({ Send-Action 'quit'; [System.Windows.Forms.Application]::ExitThread() })",
@@ -75,6 +82,8 @@ export function trayScript(parentId?: number): string {
 
 export interface StartTrayOptions {
   onAction: (action: TrayAction) => void;
+  /** Initial state of the "Update automatically" checkbox. */
+  autoUpdate?: boolean;
   /** Called for "icon ready" and for failures; failures are not fatal. */
   log?: (message: string) => void;
 }
@@ -88,7 +97,7 @@ export function startTray(options: StartTrayOptions): TrayHandle | null {
   let spawned: ReturnType<typeof Bun.spawn>;
   try {
     scriptPath = join(dataDir(), "tray.ps1");
-    writeFileSync(scriptPath, trayScript(process.pid));
+    writeFileSync(scriptPath, trayScript(process.pid, options.autoUpdate));
     spawned = Bun.spawn(
       [
         "powershell.exe",

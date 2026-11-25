@@ -1771,9 +1771,13 @@
                 : "";
             refs.updated.innerHTML = s.updatedAt ? "UPDATED " + clockText(s.updatedAt) + (env === "game" ? " &middot; " + upper(transport.name) : "") : "&nbsp;";
             refs.update.innerHTML = s.update
-                ? (env === "browser"
-                    ? '<a href="' + esc(s.update.url) + '" target="_blank" rel="noopener">UPDATE ' + esc(s.update.latest) + " AVAILABLE</a>"
-                    : "UPDATE " + esc(s.update.latest))
+                ? (s.update.staged
+                    ? (env === "browser"
+                        ? '<a href="' + esc(s.update.url) + '" target="_blank" rel="noopener">UPDATE ' + esc(s.update.latest) + " READY</a>"
+                        : "UPDATE " + esc(s.update.latest) + " READY")
+                    : env === "browser"
+                        ? '<a href="' + esc(s.update.url) + '" target="_blank" rel="noopener">UPDATE ' + esc(s.update.latest) + " AVAILABLE</a>"
+                        : "UPDATE " + esc(s.update.latest))
                 : "&nbsp;";
         };
 

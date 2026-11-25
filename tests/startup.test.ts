@@ -120,14 +120,21 @@ describe("tray", () => {
 
   test("has the menu the companion handles", () => {
     const script = trayScript();
-    for (const label of ["Open portal", "Check for updates", "Quit"]) {
+    for (const label of ["Open portal", "Check for updates", "Update automatically", "Quit"]) {
       expect(script).toContain(`$menu.Items.Add('${label}')`);
     }
     expect(script).toContain("Send-Action 'open'");
     expect(script).toContain("Send-Action 'update'");
     expect(script).toContain("Send-Action 'quit'");
+    expect(script).toContain("Send-Action 'auto-update on'");
+    expect(script).toContain("Send-Action 'auto-update off'");
     expect(script).toContain("System.Windows.Forms.NotifyIcon");
     expect(script).toContain("Application]::Run");
+  });
+
+  test("the automatic-update checkbox starts from the saved setting", () => {
+    expect(trayScript(undefined, true)).toContain("$auto.Checked = $true");
+    expect(trayScript(undefined, false)).toContain("$auto.Checked = $false");
   });
 
   test("watches the companion process when given its id", () => {

@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { existsSync, chmodSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { loadSession } from "./server/auth.ts";
 import { getAuthStatus, setCookies, clearSession, initiateLogin, parseCookieInput } from "./server/auth.ts";
 import {
@@ -15,6 +16,16 @@ import { aceSavedGamesDir, discoverAll } from "./server/discovery.ts";
 import { appDir, appMarkerPath, installApp, loaderInstalled, uninstallApp } from "./server/install.ts";
 import { disableStartup, enableStartup, startupStatus } from "./server/startup.ts";
 import { checkForUpdate, RELEASES_URL } from "./server/update-check.ts";
+import { loadSettings, settingsFile, updateSettings } from "./server/settings.ts";
+import { readStaged } from "./server/update-apply.ts";
+import { IS_COMPILED, dataDir } from "./server/paths.ts";
+import {
+  linuxLaunchOption,
+  linuxWrapper,
+  windowsLaunchOption,
+  wrapperPath,
+  type LaunchContext,
+} from "./server/launch-options.ts";
 import { buildAppLoaderPackage } from "./scripts/build-app-loader.ts";
 
 const args = process.argv.slice(2);
@@ -35,6 +46,8 @@ function printUsage() {
   console.log("  doctor                      Diagnose paths, install, bridge and auth");
   console.log("  startup [on|off]            Launch the companion when you log in");
   console.log("  update                      Check GitHub for a newer companion");
+  console.log("  auto-update [on|off]        Install updates automatically (default on)");
+  console.log("  steam-launch [--write]      Print the Steam launch-option line");
   console.log("  build kspkg                 Build DailyPortal.kspkg");
   console.log("  build app-loader            Package the ACE UI App Loader app");
   console.log("  races list                  List upcoming daily races");
@@ -53,6 +66,43 @@ function printUsage() {
   console.log("");
   console.log("Environment:");
   console.log("  ACE_DAILY_PORTAL_ALLOW_AGENT_MUTATIONS=true  Allow agent register/withdraw");
+}
+
+/** What the Steam launch option should start: this exe, or Bun plus this checkout. */
+function launchContext(): LaunchContext {
+  const command = IS_COMPILED
+    ? [process.execPath, "--steam"]
+    : [process.execPath, join(import.meta.dir, "server", "main.ts"), "--steam"];
+  const port = Number(process.env.ACE_DAILY_PORTAL_PORT) || undefined;
+  return { command, port, savedGamesDir: process.env.ACE_SAVED_GAMES_DIR || null };
+}
+
+/** `bun run cli steam-launch`: print (and optionally write) the launch-option line. */
+function printSteamLaunch(write: boolean): void {
+  const context = launchContext();
+  if (process.platform === "win32") {
+    console.log("Steam > right-click AC EVO > Properties > General > Launch Options:\n");
+    console.log(windowsLaunchOption(context));
+    console.log("\nSteam replaces %command% with the game's own launch command.");
+    if (!IS_COMPILED) console.log("Start it from the same checkout you want to use.");
+    return;
+  }
+
+  const file = wrapperPath(dataDir());
+  if (write) {
+    writeFileSync(file, linuxWrapper(context), { mode: 0o755 });
+    try {
+      chmodSync(file, 0o755);
+    } catch {
+      // the mode flag above already covers it where supported
+    }
+    console.log(`Wrote ${file}\n`);
+  }
+  console.log("Steam > right-click AC EVO > Properties > General > Launch Options:\n");
+  console.log(linuxLaunchOption(file));
+  if (!existsSync(file)) {
+    console.log(`\nRun "bun run cli steam-launch --write" first to create the wrapper.`);
+  }
 }
 
 async function main() {
@@ -142,6 +192,28 @@ async function main() {
       }
       break;
     }
+
+    case "auto-update": {
+      if (subcommand === "on" || subcommand === "off") {
+        const saved = updateSettings({ autoUpdate: subcommand === "on" });
+        console.log(`Automatic updates ${saved.autoUpdate ? "on" : "off"}.`);
+        if (saved.autoUpdate && !IS_COMPILED) {
+          console.log("A source checkout checks for updates but never replaces itself; the exe does.");
+        }
+        break;
+      }
+      const settings = loadSettings();
+      console.log(`Automatic updates: ${settings.autoUpdate ? "on" : "off"}`);
+      console.log(`Close with AC EVO: ${settings.quitWithGame ? "yes" : "no"}`);
+      console.log(`  Settings: ${settingsFile()}`);
+      const staged = readStaged();
+      if (staged) console.log(`  Ready:    ${staged.version} installs when the companion closes`);
+      break;
+    }
+
+    case "steam-launch":
+      printSteamLaunch(args.includes("--write"));
+      break;
 
     case "build":
       if (subcommand === "kspkg") {
