@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Bun + TypeScript companion app: scrapes acevo.gg into a local API/UI at `127.0.0.1:41920`, and ships a vanilla-JS portal that runs both in a browser and inside Assetto Corsa EVO (Coherent Gameface). Use Bun (`bun.lock`); there is no bundler, framework, or lint. Tests are `bun:test` files in `tests/`, and CI (`.github/workflows/ci.yml`) runs `bun run check`. Feature status and current priorities live in `ROADMAP.md`.
+Bun + TypeScript companion app: scrapes acevo.gg into a local API/UI at `127.0.0.1:41920`, and ships a vanilla-JS portal that runs both in a browser and inside Assetto Corsa EVO (Coherent Gameface). Use Bun (`bun.lock`); there is no bundler or framework. Biome formats `src`/`tests` TypeScript and orders imports (`biome.json`; no lint rules). Tests are `bun:test` files in `tests/`, and CI (`.github/workflows/ci.yml`) runs `bun run check` and the coverage ratchet. Feature status and current priorities live in `ROADMAP.md`.
 
 ## Commands
 
@@ -11,8 +11,10 @@ git submodule update --init     # vendor/ACEUIAppLoader (loader reference; optio
 bun run server                  # HTTP server only
 bun run start                   # setup + install into Saved Games\ACE, then server (side effects)
 bun run dev                     # same server (imports src/server/index.ts) + vendor/verification banner; no watch/reload
-bun run check                   # typecheck + bun test; run this after any parser/UI-manifest change
-bun run test:coverage           # bun test --coverage (report only; no thresholds yet)
+bun run check                   # typecheck + format check + bun test; run after any parser/UI-manifest change
+bun run format                  # Biome formats src/ and tests/ in place
+bun run coverage                # lcov + line-coverage ratchet on decision-heavy modules; CI runs it
+bun run test:coverage           # just the lcov report (`bun test --coverage` for the text table)
 bun run typecheck               # bunx tsc --noEmit (covers src and tests)
 
 bun run src/scripts/test-mcp.ts # MCP smoke test; server must already be running
@@ -80,19 +82,23 @@ bun run discover
 
 ## Tests
 
-- `bun test` runs `tests/*.test.ts`. The acevo.gg parser tests use public-page fixtures in `tests/fixtures/acevo/` with a fixed `NOW`; keep fixtures anonymous and never add signed-in captures.
+- `bun test` runs `tests/*.test.ts`. The acevo.gg parser tests use public-page fixtures in `tests/fixtures/acevo/` with a fixed `NOW`; keep fixtures anonymous and never add signed-in captures. Synthetic fixtures (register form, practice lobbies, race server, signed-in rows) are labelled as such and carry fake ids only.
+- `tests/selectors.test.ts` is the markup contract: every selector in `ACEVO_SELECTORS` must match a committed fixture, and `acevo.ts` may not use a raw selector literal. A new selector needs a fixture before it ships.
+- `tests/ui.test.ts` drives the real `portal.js`/`dailyportal.js` in happy-dom: filters, detail selection, the car picker and confirmation, withdraw, results/classification/standings/pagination, sign-in prompts, error toasts and offline/reconnect.
 - `tests/manifest.test.ts` guards the three-place UI registration and the `app.json`/`package.json` version.
 - `tests/notifications.test.ts` covers the transition rules and platform command shapes without spawning a real toast.
 - `tests/settings.test.ts`, `tests/update-apply.test.ts` (checksums, staging, swap with injected platform/fs) and `tests/presence.test.ts` (the quit decision, not a real process) cover the companion lifecycle; `tests/launch-options.test.ts` covers the Steam quoting; `tests/diagnostics.test.ts` covers the redaction rules.
+- `bun run coverage` writes `coverage/lcov.info` and enforces `COVERAGE_BUDGET` in `src/scripts/coverage.ts` (line coverage for `acevo.ts`, `bridge.ts`, `diagnostics.ts`, `notifications.ts`, `update-apply.ts`). Raise a floor when tests land; lower one only with a reason in the same commit.
 - Add parser coverage for any new selector rather than only manual `debug-*.ts` dumps, including a stale-markup case (rename the class) so a silent empty list fails CI.
 
 ## Verify
 
 1. `bun run check`
-2. `bun run doctor` (read-only; no cookies printed)
-3. Start `bun run server`, then `curl http://127.0.0.1:41920/health` and `/api/daily-races`
-4. Check `/` and `/ingame/` (F7 preview) in a browser
-5. `bun run src/scripts/test-mcp.ts` for MCP
-6. For the game: rebuild/install, launch AC EVO, check the `[DailyPortal]` log lines
+2. `bun run coverage`
+3. `bun run doctor` (read-only; no cookies printed)
+4. Start `bun run server`, then `curl http://127.0.0.1:41920/health` and `/api/daily-races`
+5. Check `/` and `/ingame/` (F7 preview) in a browser
+6. `bun run src/scripts/test-mcp.ts` for MCP
+7. For the game: rebuild/install, launch AC EVO, check the `[DailyPortal]` log lines
 
 `src/scripts/debug-*.ts` fetch live acevo.gg pages for selector work; they need a stored session and write HTML dumps.

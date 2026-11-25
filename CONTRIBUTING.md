@@ -16,18 +16,21 @@ The in-game app can be previewed at `http://127.0.0.1:41920/ingame/` without lau
 ## Before opening a pull request
 
 ```bash
-bun run check                 # typecheck + bun test
+bun run check                 # typecheck + format check + bun test
+bun run coverage              # lcov + the coverage ratchet on decision-heavy modules
 bun run doctor                # read-only install/bridge/auth check, if the game is installed
 ```
 
-`bun run check` must pass. If you touched the UI or the manifest, also run
-`bun run build:app-loader --install` and glance at the game (or at `/ingame/`).
+`bun run check` must pass. Run `bun run format` instead of hand-fighting whitespace. If you
+touched the UI or the manifest, also run `bun run build:app-loader --install` and glance at
+the game (or at `/ingame/`).
 
 ## Rules that save reviewers time
 
 - **Parser changes need fixtures.** Add a case to `tests/fixtures/acevo/` only from public
   pages, with names/ids scrubbed. Never commit a signed-in capture or a real cookie.
-  A new selector needs a test; a renamed selector needs a stale-markup test too.
+  A new selector needs a test; a renamed selector needs a stale-markup test too. Selectors
+  live in `ACEVO_SELECTORS` and `tests/selectors.test.ts` checks each one against a fixture.
 - **Keep the in-game UI Gameface-safe.** Flexbox only (no grid, `gap`, `text-transform`,
   `:disabled`, `overflow: auto` scrolling or `Intl`), function expressions, no classes, no
   `this`. See the header of `src/ui/app/portal.js` and `CSS_PITFALLS` in

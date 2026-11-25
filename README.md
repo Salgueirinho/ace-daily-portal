@@ -400,10 +400,12 @@ There is no in-game WebView. **SIGN IN WITH STEAM** asks the companion to open t
 
 ## Debugging
 
-Run the checks (typecheck + parser/bridge tests, also run in CI):
+Run the checks (typecheck, formatting and the parser/bridge tests; also run in CI):
 
 ```bash
 bun run check
+bun run coverage    # lcov report + the line-coverage ratchet on the decision-heavy modules
+bun run format      # Biome formats src/ and tests/
 ```
 
 `bun run doctor` prints the detected save folder, install state, game build, bridge freshness, auth state (never cookies), and whether the companion server is running. Add `--live` to fetch the public acevo.gg pages once and confirm the parser still matches them. `bun run cli diagnostics` saves the same information plus the recent `[DailyPortal]` log lines as one redacted file; the in-game and browser footers have the same button.

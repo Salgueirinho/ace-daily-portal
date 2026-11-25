@@ -25,6 +25,15 @@ version, so add one before tagging.
   in `loader.json` and shown by `doctor`/diagnostics, so a support report carries the pair.
   `docs/COMPATIBILITY.md` starts the game-build ↔ loader matrix from it.
 - `LICENSE` (MIT).
+- **Deeper UI tests** (`tests/ui.test.ts`): filters and class chips, detail selection, the car
+  picker and its confirmation (nothing is posted before it), withdraw, results/classification/
+  standings with pagination, signed-out prompts, retry states and offline/reconnect.
+- **Selector contract** (`tests/selectors.test.ts`): `ACEVO_SELECTORS` is the single list of
+  selectors `acevo.ts` uses, and each one must still match a committed fixture. Synthetic
+  fixtures (register form, practice lobbies, race server, signed-in rows) carry fake ids.
+- **Coverage ratchet** (`bun run coverage`): line-coverage floors for `acevo.ts`, `bridge.ts`,
+  `diagnostics.ts`, `notifications.ts` and `update-apply.ts`, run in CI. It is not a
+  project-wide percentage.
 
 ### Changed
 
@@ -32,6 +41,9 @@ version, so add one before tagging.
   (with a size check when an older release has no digest) before anything is unpacked.
 - The README documents a single in-game integration (ACE UI App Loader) and describes diagnostics,
   the stale-markup state and the current project layout.
+- **Biome** formats `src/` and `tests/` TypeScript and orders imports (no lint rules);
+  `bun run format` rewrites, `bun run check` now fails on unformatted files.
+- The parser selectors moved into `ACEVO_SELECTORS`; behaviour is unchanged.
 
 ### Removed
 

@@ -132,15 +132,16 @@ inside AC EVO through the ACE UI App Loader.
 | Feature | State |
 |---|---|
 | Typecheck (`bun run typecheck`) | ✅ |
-| Parser/bridge/auth/manifest/results/startup/update/release/diagnostics tests (`bun test`) | ✅ 21 suites |
+| Parser/bridge/auth/manifest/results/startup/update/release/diagnostics tests (`bun test`) | ✅ 23 suites |
 | Stale-markup tests for the race list, schedule, classification and standings parsers | ✅ |
-| CI on push/PR | ✅ GitHub Actions |
+| CI on push/PR | ✅ GitHub Actions (check + coverage ratchet) |
 | Manifest/version drift guard | ✅ `tests/manifest.test.ts` |
 | Release workflow + changelog/version guard | ✅ `release.yml`, `release:check` |
 | `CONTRIBUTING.md`, `SECURITY.md`, issue/PR templates | ✅ bug template; no PR template yet |
-| Headless UI tests for `portal.js` / `dailyportal.js` | ⚠️ smoke: list, diagnostics, stale banner, launcher/key/bridge/notifications |
-| Coverage report (`bun test --coverage`) | ❌ |
-| Lint/formatter | ❌ |
+| Headless UI tests for `portal.js` / `dailyportal.js` | ✅ flows in `tests/ui.test.ts`: filters, detail, register/withdraw, results, offline/reconnect, errors, launcher/key/bridge/notifications |
+| Coverage ratchet (`bun run coverage`) | ✅ line floors on `acevo`, `bridge`, `diagnostics`, `notifications`, `update-apply`; CI runs it |
+| Formatter (`bun run format`, enforced by `check`) | ✅ Biome, formatting + import order, no lint rules |
+| Selector contract (`tests/selectors.test.ts`) | ✅ every `ACEVO_SELECTORS` entry matches a fixture; no raw literals in `acevo.ts` |
 | Fixture coverage for login-only markup | ⚠️ synthetic only |
 
 ---
@@ -208,13 +209,13 @@ inside AC EVO through the ACE UI App Loader.
   - [x] Seed [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md), with expected/tested/reported statuses.
 - [ ] **Survive the next game patch** — keep the Loader-version matrix current; make the stale-markup message point at the exact panel that changed.
 
-### Phase 4 — Quality bar
+### Phase 4 — Quality bar ✅
 
 - [x] **UI smoke tests** — happy-dom evaluates the real `portal.js` and `dailyportal.js`: race list render, footer diagnostics copy, stale banner, launcher/key toggle, bridge snapshot reads and notification toasts (`tests/ui.test.ts`).
-- [ ] **Useful UI coverage (remaining)** — register/withdraw modals, filters, results view, offline/reconnect and error states; keep the flows behavioural, not snapshot tests.
-- [ ] **Coverage report** — `bun test --coverage` in CI, thresholds only on decision-heavy modules (`acevo.ts`, `bridge.ts`, `update-apply.ts`, `notifications.ts`, `diagnostics.ts`), not on markup.
-- [ ] **Selector contract test** — every selector used by `acevo.ts` matches at least one node in the committed fixtures.
-- [ ] **Lint/format** — one fast tool (Biome is the current candidate) applied once, then enforced in `bun run check`.
+- [x] **Useful UI coverage** — filters and class chips, detail selection, the car picker and confirmation (no POST before it), withdraw, results/classification/standings/pagination, signed-out prompts, failed-registration and failed-classification retries, and offline/reconnect (`tests/ui.test.ts`).
+- [x] **Coverage report** — `bun run coverage` writes lcov and enforces line floors on the decision-heavy modules (`acevo.ts`, `bridge.ts`, `update-apply.ts`, `notifications.ts`, `diagnostics.ts`); CI runs it after `check`.
+- [x] **Selector contract test** — selectors live in `ACEVO_SELECTORS`; `tests/selectors.test.ts` checks each against a committed fixture and rejects raw selector literals in `acevo.ts`.
+- [x] **Lint/format** — Biome (formatting only, no lint rules) applied once and enforced by `bun run check`; `bun run format` rewrites in place.
 
 ### Phase 5 — Open-source launch
 
@@ -242,7 +243,7 @@ inside AC EVO through the ACE UI App Loader.
 6. Release workflow (done — tag `v*` publishes the exe and feeds the update prompt).
 7. Track B retirement, diagnostics, stale-markup signal (done).
 8. Parser canary + distribution trust (canary and matrix done; code signing open).
-9. UI coverage, coverage report, lint.
+9. UI coverage, coverage ratchet, selector contract, Biome (done).
 10. Open-source launch (screenshots, history audit; community files are in).
 11. Linux/macOS parity and no-Bun installs.
 
