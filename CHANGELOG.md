@@ -8,8 +8,16 @@ version, so add one before tagging.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-25
+
 ### Added
 
+- **Start with AC EVO from setup.** The exe offers to add itself to Steam's launch options and
+  keeps whatever is already there (another starter, game arguments). It shows the change first,
+  never runs while Steam is open, changes only that one value, keeps a backup, and
+  `--steam-launch --remove` restores the previous text. No Bun or command line needed.
+- **A fixed place for the exe.** Steam and launch at login start the copy in
+  `%LOCALAPPDATA%\ACE Daily Portal`, so the download can be moved or deleted.
 - **Prebuilt Linux companion** (`DailyPortal-linux-x64` / `-arm64`, no Bun needed): the same
   single-file setup, Proton save-folder detection, in-game app install, portal, bridge,
   notifications, autostart entry and 1:1 self-update as Windows. The tarball is the
@@ -57,15 +65,6 @@ version, so add one before tagging.
 - **Coverage ratchet** (`bun run coverage`): line-coverage floors for `acevo.ts`, `bridge.ts`,
   `diagnostics.ts`, `notifications.ts` and `update-apply.ts`, run in CI. It is not a
   project-wide percentage.
-
-### Added (Windows setup)
-
-- **Start with AC EVO from setup.** The exe offers to add itself to Steam's launch options and
-  keeps whatever is already there (another starter, game arguments). It shows the change first,
-  never runs while Steam is open, changes only that one value, keeps a backup, and
-  `--steam-launch --remove` restores the previous text. No Bun or command line needed.
-- **A fixed place for the exe.** Steam and launch at login start the copy in
-  `%LOCALAPPDATA%\ACE Daily Portal`, so the download can be moved or deleted.
 
 ### Fixed
 

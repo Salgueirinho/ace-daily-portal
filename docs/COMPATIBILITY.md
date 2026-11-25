@@ -5,8 +5,8 @@ moving parts: the companion can be fine while the loader needs a build that matc
 
 | Companion | AC EVO build | ACE UI App Loader | Status | Notes |
 |---|---|---|---|---|
-| 0.8.x | `0.9.1+release.6` | `v0.27.0` | ⚠️ expected | The versions the file-bridge notes and Gameface CSS checks were written against. Confirm on your PC with `bun run doctor --live` and a diagnostics report. |
-| 0.8.x | another build | the loader release for that build | ❓ reported | Open an issue with the diagnostics report; it records both versions. |
+| 0.9.x | `0.9.1+release.6` | `v0.27.0` | ⚠️ expected | The versions the file-bridge notes and Gameface CSS checks were written against. Confirm on your PC with `bun run doctor --live` and a diagnostics report. |
+| 0.9.x | another build | the loader release for that build | ❓ reported | Open an issue with the diagnostics report; it records both versions. |
 
 **Status**
 
