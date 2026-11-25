@@ -7,6 +7,8 @@ The [acevo.gg](https://acevo.gg) daily races inside Assetto Corsa EVO: every upc
 1. **Download `DailyPortal.exe`** from the releases page and run it. It installs the in-game portal into `Saved Games\ACE`, offers to install the [ACE UI App Loader](https://github.com/dreasgrech/ACEUIAppLoader) release that matches your game version (the free community mod the portal runs in, checked against the release's published SHA-256), asks two first-run questions (automatic updates, close with the game), and then stays open as the portal's companion. No other downloads, no command line. Run it before you play; leave its window open.
 2. **Start AC EVO.** Click **DAILY PORTAL** (top right) or press **F7**. You can browse every race straight away. To register, press **SIGN IN WITH STEAM**: a sign-in window opens on your desktop (Alt+Tab), you sign in on Steam's own page, and it closes by itself.
 
+Windows may show a **SmartScreen** warning because the exe is not code-signed yet: choose **More info → Run anyway**. The release page publishes `SHA256SUMS.txt` if you want to verify the download (`Get-FileHash .\DailyPortal.exe -Algorithm SHA256`).
+
 Once you are booked, the portal warns you in game and on the desktop 10 minutes before the race and when your server opens. Registration openings are announced once per series. **MY RESULTS** keeps your finished races, shows the full classification of any of them, and opens the series standings for that class.
 
 On Windows the companion also puts a tray icon next to the clock: right-click for **Open portal**, **Check for updates**, **Update automatically** (on by default) or **Quit**. To have it start with your PC, run `DailyPortal.exe --startup` once (`--no-startup` undoes it, or simply delete the shortcut in your Startup folder). Newer releases download in the background and install when you close the companion; the footer shows **UPDATE x.y.z READY** while one is waiting. Both switches are also in the in-game settings panel.
@@ -119,6 +121,7 @@ ace-daily-portal/
 │       ├── build-app-loader.ts # Packages the ACE UI App Loader app
 │       ├── discover-ace.ts     # Locates AC EVO paths on this PC
 │       └── test-mcp.ts         # Quick MCP client smoke test
+├── docs/COMPATIBILITY.md       # Tested game build ↔ App Loader pairs
 ├── vendor/                     # Third-party tools, as git submodules
 │   └── ACEUIAppLoader/         # github.com/dreasgrech/ACEUIAppLoader
 └── dist/                       # Built packages and DailyPortal.exe (gitignored)```
@@ -331,7 +334,7 @@ The app loads on every UI page (`"pages": ["*"]` in `app.json`), so the same lau
 
 A register/withdraw makes the round trip in well under a second. If the server is not running, the portal says so and picks it up again as soon as `bridge.json` is fresh. `src/server/bridge.ts` has the details; `/ingame/` previews the same transport in a browser.
 
-**Troubleshooting.** Search the newest file in `Saved Games\ACE\Logs` for `[DailyPortal]`: it logs the page it loaded on and every change in the server connection. No `ACEUIAppLoader` lines at all means the loader itself did not load (see its README). When acevo.gg changes its markup, the portal shows **ACEVO.GG CHANGED** instead of an empty list, and its **DIAGNOSTICS** button copies a report to paste into an issue.
+**Troubleshooting.** Search the newest file in `Saved Games\ACE\Logs` for `[DailyPortal]`: it logs the page it loaded on and every change in the server connection. No `ACEUIAppLoader` lines at all means the loader itself did not load (see its README). When acevo.gg changes its markup, the portal shows **ACEVO.GG CHANGED** instead of an empty list, and its **DIAGNOSTICS** button copies a report to paste into an issue. `bun run doctor --live` checks the parser against the live page without needing the game. Known-good game/loader pairs are in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 > **Other UI mods.** The App Loader overrides the stock `hud.html` and `cohtml.js`. A mod that also patches `hud.html` (for example VitaCorsa) competes with it for that file, and only one copy wins. The loader still gets in through `cohtml.js` if it loses `hud.html`, but if it wins, the other mod's in-car scripts may stop loading. Removing `mods\ACEUIAppLoader.kspkg` undoes it.
 
@@ -403,7 +406,7 @@ Run the checks (typecheck + parser/bridge tests, also run in CI):
 bun run check
 ```
 
-`bun run doctor` prints the detected save folder, install state, game build, bridge freshness, auth state (never cookies), and whether the companion server is running. `bun run cli diagnostics` saves the same information plus the recent `[DailyPortal]` log lines as one redacted file; the in-game and browser footers have the same button.
+`bun run doctor` prints the detected save folder, install state, game build, bridge freshness, auth state (never cookies), and whether the companion server is running. Add `--live` to fetch the public acevo.gg pages once and confirm the parser still matches them. `bun run cli diagnostics` saves the same information plus the recent `[DailyPortal]` log lines as one redacted file; the in-game and browser footers have the same button.
 
 AC EVO's embedded Chromium logs can be found in:
 

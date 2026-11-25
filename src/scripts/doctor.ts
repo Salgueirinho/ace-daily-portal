@@ -1,6 +1,7 @@
 /**
  * `bun run doctor` — one screen of facts for "why is the portal not working?".
- * Read-only: it never writes, signs in, or calls acevo.gg. Cookies are never printed.
+ * Read-only: it never writes or signs in, and cookies are never printed. Without `--live` it
+ * never calls acevo.gg either; `--live` makes two anonymous GETs to check the parser.
  */
 import { closeSync, existsSync, openSync, readdirSync, readSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -14,6 +15,7 @@ import {
   detectGameBuild,
   loaderInstalled,
   otherPackages,
+  readLoaderMeta,
 } from "../server/install.ts";
 import { IS_COMPILED } from "../server/paths.ts";
 import { startupStatus } from "../server/startup.ts";
@@ -22,6 +24,7 @@ import { loadSettings, settingsFile } from "../server/settings.ts";
 import { autoUpdateSupported, readStaged } from "../server/update-apply.ts";
 import { aceGameDir } from "../server/discovery.ts";
 import { gameProbe } from "../server/presence.ts";
+import { checkParserLive } from "../server/acevo.ts";
 
 const ok = (label: string, detail = "") => console.log(`  ✓ ${label}${detail ? `  ${detail}` : ""}`);
 const warn = (label: string, detail = "") => console.log(`  ! ${label}${detail ? `  ${detail}` : ""}`);
@@ -50,9 +53,9 @@ function newestLog(aceDir: string): string | null {
   return files[0] ? join(logs, files[0].file) : null;
 }
 
-export async function runDoctor(): Promise<void> {
+export async function runDoctor(options: { live?: boolean } = {}): Promise<void> {
   console.log("");
-  console.log(`ACE Daily Portal doctor (${IS_COMPILED ? "packaged" : "source"})`);
+  console.log(`ACE Daily Portal doctor (${IS_COMPILED ? "packaged" : "source"}${options.live ? ", live parser check" : ""})`);
   console.log("");
 
   console.log("Runtime");
@@ -88,8 +91,19 @@ export async function runDoctor(): Promise<void> {
     if (existsSync(marker)) ok("Video marker", `${statSync(marker).size} bytes`);
     else bad("Video marker missing", marker);
 
-    if (loaderInstalled(ace)) ok("ACE UI App Loader", "installed");
-    else warn("ACE UI App Loader", "not installed (mods\\ACEUIAppLoader.kspkg missing)");
+    if (loaderInstalled(ace)) {
+      const meta = readLoaderMeta();
+      if (meta) {
+        ok(
+          "ACE UI App Loader",
+          `${meta.tag} for ${meta.gameBuild} (${meta.verified === "sha256" ? "checksum verified" : "size checked"}, installed ${meta.installedAt.slice(0, 10)})`
+        );
+      } else {
+        ok("ACE UI App Loader", "installed (version unknown; run the companion installer to record it)");
+      }
+    } else {
+      warn("ACE UI App Loader", "not installed (mods\\ACEUIAppLoader.kspkg missing)");
+    }
 
     const others = otherPackages(ace);
     if (others.length) warn("Other .kspkg mods", others.join(", "));
@@ -157,6 +171,31 @@ export async function runDoctor(): Promise<void> {
   }
   console.log("");
 
+  console.log("Parser (live)");
+  if (!options.live) {
+    console.log("      Skipped; run 'bun run doctor --live' to fetch the public pages (two anonymous GETs).");
+  } else {
+    const health = await checkParserLive();
+    if (!health.ok) {
+      if (health.stale) {
+        bad("acevo.gg changed", health.error || "the selectors no longer match");
+        console.log("      Copy diagnostics from the portal footer and open an issue.");
+      } else {
+        bad("Could not check", health.error || "acevo.gg did not answer");
+      }
+    } else if (health.events === 0) {
+      ok("Daily races", "the page parsed, but no events are published today");
+    } else {
+      ok(
+        "Daily races",
+        `${health.events} events` +
+          (health.races ? `, ${health.races} upcoming rows in event ${health.eventId}` : "")
+      );
+      if (health.warning) warn("Event page", health.warning);
+    }
+  }
+  console.log("");
+
   const startup = startupStatus();
   if (startup.supported) {
     if (startup.enabled) ok("Launch at login", startup.path || "");
@@ -180,5 +219,5 @@ export async function runDoctor(): Promise<void> {
 }
 
 if (import.meta.main) {
-  await runDoctor();
+  await runDoctor({ live: process.argv.includes("--live") });
 }

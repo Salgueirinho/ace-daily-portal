@@ -101,9 +101,10 @@ inside AC EVO through the ACE UI App Loader.
 | **DIAGNOSTICS** in the portal footer: copies it in game, saves it in the browser | ✅ |
 | Redaction: cookies, tokens, join strings, server addresses, passwords, account paths | ✅ tested |
 | Stale-markup error surfaces the diagnostics action in the UI | ✅ |
-| `doctor --live` parser canary against one public page | ❌ |
-| Tested game build ↔ ACE UI App Loader matrix | ❌ |
+| `doctor --live` parser canary (two anonymous GETs; plain doctor stays offline) | ✅ |
+| Tested game build ↔ ACE UI App Loader matrix ([docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)) | ✅ seeded; rows marked expected until confirmed |
 | Loader check before install (SHA-256 from the release asset digest; size when absent) | ✅ |
+| Installed loader + game build recorded (`loader.json`) and shown by doctor/diagnostics | ✅ |
 
 ### Packaging, distribution and trust (`install.ts`, `build-*.ts`, `main.ts`)
 
@@ -131,7 +132,7 @@ inside AC EVO through the ACE UI App Loader.
 | Feature | State |
 |---|---|
 | Typecheck (`bun run typecheck`) | ✅ |
-| Parser/bridge/auth/manifest/results/startup/update/release/diagnostics tests (`bun test`) | ✅ 20 suites |
+| Parser/bridge/auth/manifest/results/startup/update/release/diagnostics tests (`bun test`) | ✅ 21 suites |
 | Stale-markup tests for the race list, schedule, classification and standings parsers | ✅ |
 | CI on push/PR | ✅ GitHub Actions |
 | Manifest/version drift guard | ✅ `tests/manifest.test.ts` |
@@ -163,7 +164,7 @@ inside AC EVO through the ACE UI App Loader.
 - [x] **Proton/Linux paths** — detect Steam libraries (incl. Flatpak/Snap) and their `compatdata/3058630` prefixes; `ACE_SAVED_GAMES_DIR` is honored by the server and both build scripts.
 - [x] **Network resilience** — GET-only retries with jittered backoff, 429/5xx and `Retry-After`; the last race list is saved for offline starts (6 h).
 - [x] **Stale-markup detection** — event links with no cards, schedule tables with unreadable rows, missing result/standings tables. The API carries `stale: true`, the portal shows **ACEVO.GG CHANGED** with diagnostics, and cached data still renders.
-- [ ] **Parser canary** — `doctor --live` fetches one public page and reports whether the selectors still match (keep plain `doctor` offline and read-only).
+- [x] **Parser canary** — `doctor --live` fetches the public daily page and one event page, reports event/row counts or the `ParserStaleError`, and keeps plain `doctor` offline and read-only. `checkParserHtml()` is fixture-tested.
 - [ ] **Session lifecycle (remaining)** — `expiresAt` is still reactive (acevo.gg rejection); no OS credential store.
   - [x] Atomic session write; `0600` where the platform supports it.
   - [x] Offline race cache keyed by a cookie hash (cookies never duplicated), written `0600`.
@@ -201,8 +202,10 @@ inside AC EVO through the ACE UI App Loader.
   - [x] Portal footer **DIAGNOSTICS** for browser and game; the stale-markup banner offers it too.
   - [x] Redaction tests for cookies, tokens, join strings, server addresses, passwords and account paths.
   - [x] `bun run cli diagnostics [--print]`.
-- [ ] **Distribution trust** — publish a game-build ↔ App Loader compatibility matrix, document the SmartScreen warning, evaluate code signing.
+- [ ] **Distribution trust** — keep the compatibility matrix current, evaluate code signing (SignPath/Trusted Signing); the SmartScreen warning is documented.
   - [x] Verify the App Loader download against GitHub's published SHA-256 before unpacking.
+  - [x] Record the installed loader tag + game build (`loader.json`) and show it in doctor/diagnostics.
+  - [x] Seed [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md), with expected/tested/reported statuses.
 - [ ] **Survive the next game patch** — keep the Loader-version matrix current; make the stale-markup message point at the exact panel that changed.
 
 ### Phase 4 — Quality bar
@@ -238,7 +241,7 @@ inside AC EVO through the ACE UI App Loader.
 5. Companion UX — tray, startup, update prompt (done).
 6. Release workflow (done — tag `v*` publishes the exe and feeds the update prompt).
 7. Track B retirement, diagnostics, stale-markup signal (done).
-8. Parser canary + distribution trust (loader matrix, SmartScreen/code signing).
+8. Parser canary + distribution trust (canary and matrix done; code signing open).
 9. UI coverage, coverage report, lint.
 10. Open-source launch (screenshots, history audit; community files are in).
 11. Linux/macOS parity and no-Bun installs.

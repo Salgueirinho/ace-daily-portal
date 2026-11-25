@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import manifest from "../src/ui/ingame/app.json";
-import { appDir, installApp, isSafeZipEntry, otherPackages, sha256Hex, uninstallApp, verifyLoaderDownload } from "../src/server/install.ts";
+import { appDir, installApp, isSafeZipEntry, loaderMetaPath, otherPackages, readLoaderMeta, sha256Hex, uninstallApp, verifyLoaderDownload, writeLoaderMeta } from "../src/server/install.ts";
 
 const tempDirs: string[] = [];
 
@@ -103,5 +103,45 @@ describe("verifyLoaderDownload", () => {
   test("rejects a truncated download even without a digest", () => {
     expect(verifyLoaderDownload({ ...base, size: bytes.length + 10 }, bytes)).toContain("expected");
     expect(verifyLoaderDownload({ ...base, size: 0 }, bytes)).toBeNull();
+  });
+});
+
+describe("loader metadata", () => {
+  test("records and reads the installed release", () => {
+    const dir = tempAce();
+    const release = {
+      tag: "v0.27.0",
+      asset: "ACEUIAppLoader-0.27.0-0.9.1+release.6.zip",
+      url: "https://example/loader.zip",
+      size: 1234,
+      gameBuild: "0.9.1+release.6",
+      sha256: "a".repeat(64),
+    };
+
+    const meta = writeLoaderMeta(release, dir);
+    const saved = readLoaderMeta(loaderMetaPath(dir));
+
+    expect(saved).toEqual(meta);
+    expect(saved!.tag).toBe("v0.27.0");
+    expect(saved!.gameBuild).toBe("0.9.1+release.6");
+    expect(saved!.verified).toBe("sha256");
+    expect(statSync(loaderMetaPath(dir)).size).toBeGreaterThan(0);
+  });
+
+  test("a release without a digest is recorded as size-checked", () => {
+    const dir = tempAce();
+    writeLoaderMeta({ tag: "v0.1", asset: "x.zip", url: "https://example/x.zip", size: 1, gameBuild: "0.9.1" }, dir);
+
+    expect(readLoaderMeta(loaderMetaPath(dir))!.verified).toBe("size");
+  });
+
+  test("a missing or malformed file is null, not an error", () => {
+    const dir = tempAce();
+
+    expect(readLoaderMeta(loaderMetaPath(dir))).toBeNull();
+    writeFileSync(loaderMetaPath(dir), "{ not json");
+    expect(readLoaderMeta(loaderMetaPath(dir))).toBeNull();
+    writeFileSync(loaderMetaPath(dir), JSON.stringify({ tag: "v1" }));
+    expect(readLoaderMeta(loaderMetaPath(dir))).toBeNull();
   });
 });

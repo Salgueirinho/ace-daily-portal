@@ -23,6 +23,7 @@ assignees: ""
 Please attach the report from the portal footer's **DIAGNOSTICS** button (or
 `bun run cli diagnostics`). It is generated on your PC and never uploaded; it redacts
 cookies, tokens, server addresses and passwords, but give it a quick read before posting.
+If the race list is empty or looks wrong, also paste `bun run doctor --live`.
 
 **Environment**
 

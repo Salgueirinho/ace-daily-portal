@@ -406,6 +406,69 @@ export async function fetchDailyRaces(
   }
 }
 
+/**
+ * The shape of a parser health check, for `doctor --live`. Counts only; no race data.
+ */
+export interface ParserHealth {
+  ok: boolean;
+  events: number;
+  races: number;
+  eventId?: string;
+  error?: string;
+  warning?: string;
+  stale?: boolean;
+}
+
+/**
+ * Check the selectors against page HTML without touching the network. The daily page is
+ * enough to catch card markup changes; pass an event page to check the schedule rows.
+ */
+export function checkParserHtml(dailyHtml: string, eventHtml?: string): ParserHealth {
+  try {
+    const events = parseEventCards(dailyHtml);
+    if (!events.length) return { ok: true, events: 0, races: 0 };
+    const first = events[0];
+    const races = eventHtml === undefined ? 0 : parseEventRaces(eventHtml, first).length;
+    return { ok: true, events: events.length, races, eventId: first.eventId };
+  } catch (err) {
+    return {
+      ok: false,
+      events: 0,
+      races: 0,
+      stale: err instanceof ParserStaleError,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+/**
+ * The same check against the real public pages, for `doctor --live`. Anonymous only: no
+ * cookies, no account, two GETs. This is the one doctor path that talks to acevo.gg.
+ */
+export async function checkParserLive(): Promise<ParserHealth> {
+  try {
+    const daily = await fetchHtml("/daily-races", ANONYMOUS);
+    if (!daily.ok) {
+      return { ok: false, events: 0, races: 0, error: "acevo.gg did not answer /daily-races normally" };
+    }
+    const parsed = checkParserHtml(daily.html);
+    if (!parsed.ok || parsed.events === 0) return parsed;
+
+    const event = await fetchHtml(`/events/${parsed.eventId}`, ANONYMOUS);
+    if (!event.ok) {
+      return { ...parsed, warning: `event ${parsed.eventId} did not answer normally; card markup is OK` };
+    }
+    return checkParserHtml(daily.html, event.html);
+  } catch (err) {
+    return {
+      ok: false,
+      events: 0,
+      races: 0,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 /** Your races' server details: the next few hours of registrations only. */
 async function attachRaceServers(session: AuthSession, races: DailyRace[], now = Date.now()): Promise<void> {
   const mine = races.filter(

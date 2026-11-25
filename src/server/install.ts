@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { APP_FILES } from "./assets.ts";
 import { aceSavedGamesDir } from "./discovery.ts";
 import { fetchWithRetry } from "./http.ts";
+import { dataDir, dataDirPath } from "./paths.ts";
 
 export const APP_NAME = "dailyportal";
 const LOADER_REPO = "dreasgrech/ACEUIAppLoader";
@@ -145,6 +146,66 @@ export function verifyLoaderDownload(release: LoaderRelease, bytes: Uint8Array):
   return null;
 }
 
+/** What the companion installed, for doctor, diagnostics and the compatibility matrix. */
+export interface LoaderMeta {
+  tag: string;
+  asset: string;
+  sha256?: string;
+  gameBuild: string;
+  installedAt: string;
+  verified: "sha256" | "size";
+}
+
+export function loaderMetaPath(dir = dataDirPath()): string {
+  return join(dir, "loader.json");
+}
+
+/** A missing or unreadable file is normal (a loader installed by hand predates the file). */
+export function readLoaderMeta(file?: string): LoaderMeta | null {
+  try {
+    const doc = JSON.parse(readFileSync(file ?? loaderMetaPath(), "utf-8")) as Partial<LoaderMeta>;
+    if (
+      typeof doc.tag !== "string" ||
+      typeof doc.asset !== "string" ||
+      typeof doc.gameBuild !== "string" ||
+      typeof doc.installedAt !== "string" ||
+      (doc.verified !== "sha256" && doc.verified !== "size")
+    ) {
+      return null;
+    }
+    return {
+      tag: doc.tag,
+      asset: doc.asset,
+      sha256: typeof doc.sha256 === "string" ? doc.sha256 : undefined,
+      gameBuild: doc.gameBuild,
+      installedAt: doc.installedAt,
+      verified: doc.verified,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Record the installed loader release; never throws, so a read-only data folder cannot block an install. */
+export function writeLoaderMeta(release: LoaderRelease, dir?: string): LoaderMeta {
+  const meta: LoaderMeta = {
+    tag: release.tag,
+    asset: release.asset,
+    sha256: release.sha256,
+    gameBuild: release.gameBuild,
+    installedAt: new Date().toISOString(),
+    verified: release.sha256 ? "sha256" : "size",
+  };
+  try {
+    const target = dir ?? dataDir();
+    mkdirSync(target, { recursive: true });
+    writeFileSync(loaderMetaPath(target), JSON.stringify(meta, null, 2), { mode: 0o600 });
+  } catch {
+    // metadata is a convenience for support; the install itself already succeeded
+  }
+  return meta;
+}
+
 /** Reject absolute paths, drive letters and `..` in a release zip before extracting it. */
 export function isSafeZipEntry(entry: string): boolean {
   const normalized = entry.replace(/\\/g, "/");
@@ -187,6 +248,7 @@ export async function installLoader(release: LoaderRelease, aceDir = aceSavedGam
     if (!existsSync(pkg)) throw new Error("the release zip does not contain mods\\ACEUIAppLoader.kspkg");
     mkdirSync(join(aceDir, "mods", "uiresources", "ACEUIAppLoader"), { recursive: true });
     copyFileSync(pkg, join(aceDir, "mods", "ACEUIAppLoader.kspkg"));
+    writeLoaderMeta(release);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

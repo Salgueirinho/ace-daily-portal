@@ -17,6 +17,7 @@ bun run typecheck               # bunx tsc --noEmit (covers src and tests)
 
 bun run src/scripts/test-mcp.ts # MCP smoke test; server must already be running
 bun run doctor                  # read-only: paths, install, bridge, logs, auth, server, startup
+bun run doctor --live           # + two anonymous acevo.gg GETs to check the parser (opt-in network)
 bun run release:check v0.7.0    # tag/version/CHANGELOG consistency (CI runs this on a tag)
 bun run release:notes v0.7.0    # the CHANGELOG section used as the release body
 bun run cli install             # install/update the in-game app
@@ -42,7 +43,9 @@ bun run discover
 - `src/server/startup.ts` writes launch-at-login entries (Startup `.lnk` via PowerShell, macOS LaunchAgent plist, Linux autostart `.desktop`); `--startup`/`--no-startup` and `cli startup` use it. `src/server/tray.ts` keeps a PowerShell NotifyIcon alive and reads `action open|update|quit` from its stdout; failures only disable the tray.
 - `src/server/update-check.ts` queries `Salgueirinho/ace-daily-portal` releases (6 h cache, `null` when unknown) for `/api/update`, the footer badge and the tray. `src/server/update-apply.ts` stages the exe (SHA-256 against `SHA256SUMS.txt`, GitHub hosts only), writes `update/install.cmd` for the swap on quit, and re-executes after a hard-kill fallback. `src/server/settings.ts` owns `settings.json` (`autoUpdate`, `quitWithGame`). `src/server/presence.ts` watches AC EVO's process for "close with the game"; `src/server/launch-options.ts` builds the Steam lines. `--steam` makes `main.ts` non-interactive (no prompts, exit 0 when already running, `companion.log`) and `POST /api/watch` hands a Steam launch over to a companion started at login.
 - `src/server/acevo.ts` is HTML scraping (CSS classes, CSRF, race status, results/standings); `api.ts` holds the shared race/results caches plus an offline race snapshot; `auth.ts` persists the session (atomic write, 0600 where possible). Result history lives at `/drivers/me/results` (signed in); classifications and standings are public. A parse that finds event links/race rows but no readable cards/rows raises `ParserStaleError`; `listDailyRaces` turns that into `stale: true` and the portal shows **ACEVO.GG CHANGED** instead of an empty list. Do not swallow it into `[]`.
-- `src/server/diagnostics.ts` builds the local support bundle (`/api/diagnostics`, `/api/diagnostics/copy`, `cli diagnostics`, footer button): doctor output + game log `[DailyPortal]` lines + `companion.log`, all passed through `redactDiagnostics()`. Never add `session.json`, cookies, join strings or server addresses to it.
+- `src/server/diagnostics.ts` builds the local support bundle (`/api/diagnostics`, `/api/diagnostics/copy`, `cli diagnostics`, footer button): doctor output + game log `[DailyPortal]` lines + `companion.log`, all passed through `redactDiagnostics()`. Never add `session.json`, cookies, join strings or server addresses to it. Diagnostics always runs the offline doctor; `--live` is opt-in only.
+- `src/server/install.ts` verifies the App Loader zip against GitHub's published SHA-256 and records the installed release in `loader.json` (tag, game build, digest, date). `doctor`/diagnostics print that pair; `docs/COMPATIBILITY.md` is seeded from it. Keep the metadata write best-effort: it must never fail an install.
+- `src/server/acevo.ts` exposes `checkParserHtml()` (pure, fixture-tested) and `checkParserLive()` (anonymous) for `doctor --live`; do not put a live check on the diagnostics path.
 - `src/server/http.ts` is GET-only retry/backoff (429/5xx); never retry register/withdraw POSTs.
 - `src/server/notifications.ts` computes transition events (registration just opened, server appeared, 10-minute warning); `desktop-notify.ts` sends toasts via PowerShell/osascript/notify-send. `index.ts` refreshes them every 15 s; the bridge snapshot carries `notifications.events` for the in-game toasts.
 - `src/server/mcp.ts` creates one `McpServer` + transport per MCP session; tools are registered in `createMcpServer()`.
@@ -71,6 +74,7 @@ bun run discover
 - `ACE_DAILY_PORTAL_UPDATE_CHECK=off` skips the GitHub release lookup; `ACE_DAILY_PORTAL_TRAY=on|off` forces the tray (the packaged exe has it on by default, a source checkout off).
 - `src/server/data/races-cache.json` is the last successful race list (offline start). It is runtime data, gitignored, written 0600, keyed by a hash of the cookies (never the cookies themselves), and may contain server details. Delete it to force a fresh fetch.
 - `src/server/data/settings.json` (or `%LOCALAPPDATA%\ACE Daily Portal`) holds `autoUpdate` and `quitWithGame`; it is gitignored and safe to delete (defaults are both on). The update staging folder is `update/` beside it, and an installed update keeps the previous exe as `<exe>.bak`.
+- `loader.json` (same folder) records the installed App Loader release and game build for doctor/diagnostics; gitignored and safe to delete (it is rewritten on the next loader install).
 - `src/server/data/notifications.json` holds seen event ids; it is gitignored and safe to delete (that re-arms current warnings once). Desktop notifications are transition-based, so do not add code that fires on every refresh.
 - Set `ACE_DAILY_PORTAL_NOTIFICATIONS=off` when running the server for development if you do not want real toasts.
 

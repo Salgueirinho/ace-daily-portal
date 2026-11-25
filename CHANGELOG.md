@@ -18,6 +18,12 @@ version, so add one before tagging.
 - **Stale-markup detection.** When acevo.gg keeps its event links/race rows but changes the markup
   the portal reads, the API reports `stale: true` and the portal shows **ACEVO.GG CHANGED** with a
   diagnostics button instead of an empty race list. Cached data still renders.
+- `bun run doctor --live` checks the parser against the live public pages (two anonymous
+  GETs) and reports event/row counts or the exact stale-markup error. Plain `doctor` stays
+  offline and read-only.
+- The installed ACE UI App Loader release (tag, game build, checksum kind, date) is recorded
+  in `loader.json` and shown by `doctor`/diagnostics, so a support report carries the pair.
+  `docs/COMPATIBILITY.md` starts the game-build ↔ loader matrix from it.
 - `LICENSE` (MIT).
 
 ### Changed

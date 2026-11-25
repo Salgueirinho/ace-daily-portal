@@ -45,7 +45,7 @@ function printUsage() {
   console.log("  discover                    Find AC EVO paths on this PC");
   console.log("  install                     Install/update the in-game app");
   console.log("  uninstall --yes             Remove the in-game app (keeps the loader)");
-  console.log("  doctor                      Diagnose paths, install, bridge and auth");
+  console.log("  doctor [--live]              Diagnose paths, install, bridge and auth");
   console.log("  startup [on|off]            Launch the companion when you log in");
   console.log("  update                      Check GitHub for a newer companion");
   console.log("  auto-update [on|off]        Install updates automatically (default on)");
@@ -155,7 +155,7 @@ async function main() {
     }
 
     case "doctor":
-      await import("./scripts/doctor.ts").then((module) => module.runDoctor());
+      await import("./scripts/doctor.ts").then((module) => module.runDoctor({ live: args.includes("--live") }));
       break;
 
     case "startup": {
