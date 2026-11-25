@@ -11,7 +11,7 @@ Windows may show a **SmartScreen** warning because the exe is not code-signed ye
 
 ### Linux (Steam/Proton)
 
-1. Download `DailyPortal-linux-x64.tar.gz` (or `DailyPortal-linux-arm64.tar.gz` on ARM) from the same release, extract it and run `./DailyPortal-linux-x64`. It finds AC EVO's Proton prefix automatically — set `ACE_SAVED_GAMES_DIR` if your library is somewhere unusual — and installs the same in-game app into `Saved Games\ACE`.
+1. Download `DailyPortal-linux-x64.tar.gz` (or `DailyPortal-linux-arm64.tar.gz` on ARM) from the same release, extract it and run `./DailyPortal-linux-x64`. It finds AC EVO's Proton prefix automatically — set `ACE_SAVED_GAMES_DIR` if your library is somewhere unusual — and installs the same in-game app into `Saved Games\ACE`. The `.gz` file on the release is the updater's copy; you only need the tarball for the first install.
 2. Start it before the game, or let Steam start it: `./DailyPortal-linux-x64 --steam-launch --write` writes the wrapper and prints the launch-option line. `--startup` adds a freedesktop autostart entry, and `--no-tray` is unnecessary (the tray is Windows-only).
 3. The portal is at http://127.0.0.1:41920, and the same **DAILY PORTAL** button / **F7** works in the game. Session, settings and `companion.log` live in `~/.local/share/ACE Daily Portal`.
 

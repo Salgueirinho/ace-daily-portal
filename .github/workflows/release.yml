@@ -49,8 +49,12 @@ jobs:
       - name: Package Linux companions
         run: |
           set -euo pipefail
+          # Tarballs are for first installs (they keep the executable bit); the .gz files
+          # are what the self-updater downloads (one file, much smaller than the runtime).
           tar -czf DailyPortal-linux-x64.tar.gz -C dist DailyPortal-linux-x64
           tar -czf DailyPortal-linux-arm64.tar.gz -C dist DailyPortal-linux-arm64
+          gzip -c dist/DailyPortal-linux-x64 > DailyPortal-linux-x64.gz
+          gzip -c dist/DailyPortal-linux-arm64 > DailyPortal-linux-arm64.gz
       - name: Package the ACE UI App Loader app
         run: |
           set -euo pipefail
@@ -64,6 +68,8 @@ jobs:
           path: |
             DailyPortal-linux-x64.tar.gz
             DailyPortal-linux-arm64.tar.gz
+            DailyPortal-linux-x64.gz
+            DailyPortal-linux-arm64.gz
           if-no-files-found: error
       - name: Upload app loader artifact
         uses: actions/upload-artifact@v4
@@ -153,6 +159,8 @@ jobs:
             DailyPortal.exe \
             DailyPortal-linux-x64.tar.gz \
             DailyPortal-linux-arm64.tar.gz \
+            DailyPortal-linux-x64.gz \
+            DailyPortal-linux-arm64.gz \
             ACEUIAppLoader-dailyportal.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Release notes
@@ -165,7 +173,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          assets="release/DailyPortal.exe release/DailyPortal-linux-x64.tar.gz release/DailyPortal-linux-arm64.tar.gz release/ACEUIAppLoader-dailyportal.zip release/SHA256SUMS.txt"
+          assets="release/DailyPortal.exe release/DailyPortal-linux-x64.tar.gz release/DailyPortal-linux-arm64.tar.gz release/DailyPortal-linux-x64.gz release/DailyPortal-linux-arm64.gz release/ACEUIAppLoader-dailyportal.zip release/SHA256SUMS.txt"
           if gh release view "$TAG" > /dev/null 2>&1; then
             # A re-run after a partial upload refreshes the assets and notes.
             gh release upload "$TAG" $assets --clobber

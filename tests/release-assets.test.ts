@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import pkg from "../package.json";
 import { buildArgs } from "../src/scripts/build-binaries.ts";
-import { assetName, RELEASE_TARGETS, releaseTarget, targetByName, targetName } from "../src/server/release-assets.ts";
+import {
+  assetName,
+  downloadAssetName,
+  RELEASE_TARGETS,
+  releaseTarget,
+  targetByName,
+  targetName,
+} from "../src/server/release-assets.ts";
 
 describe("release assets", () => {
   test("maps each platform and architecture to the published name", () => {
@@ -11,6 +18,13 @@ describe("release assets", () => {
     expect(assetName("linux", "arm64")).toBe("DailyPortal-linux-arm64");
     expect(assetName("darwin", "arm64")).toBe("DailyPortal-darwin-arm64");
     expect(assetName("darwin", "x64")).toBe("DailyPortal-darwin-x64");
+  });
+
+  test("the updater downloads a gzip off Windows", () => {
+    expect(downloadAssetName("win32", "x64")).toBe("DailyPortal.exe");
+    expect(downloadAssetName("linux", "x64")).toBe("DailyPortal-linux-x64.gz");
+    expect(downloadAssetName("darwin", "arm64")).toBe("DailyPortal-darwin-arm64.gz");
+    expect(downloadAssetName("freebsd", "x64")).toBeNull();
   });
 
   test("has no build for unsupported platforms or architectures", () => {

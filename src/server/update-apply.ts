@@ -32,14 +32,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { dataDir, IS_COMPILED } from "./paths.ts";
-import { assetName } from "./release-assets.ts";
+import { assetName, downloadAssetName } from "./release-assets.ts";
 import { type ReleaseInfo, releaseAsset } from "./update-check.ts";
 
 export const SUMS_ASSET = "SHA256SUMS.txt";
 export const UPDATE_DIR = "update";
 export const STATE_FILE = "update.json";
-export const MAX_UPDATE_BYTES = 80 * 1024 * 1024;
+// The Bun runtime makes the compiled Windows exe ~110 MB; Linux/macOS downloads are gzipped.
+export const MAX_UPDATE_BYTES = 200 * 1024 * 1024;
 
 /** Only GitHub may answer an update download, redirects included. */
 const DOWNLOAD_HOSTS = ["github.com", "objects.githubusercontent.com", "githubusercontent.com"];
@@ -170,24 +172,27 @@ export async function stageFromRelease(release: ReleaseInfo, options: StageOptio
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
   const asset = assetName(platform, arch);
-  if (!asset) throw new Error(`no companion build for ${platform} ${arch}`);
-  const exe = releaseAsset(release, asset);
+  const downloadName = downloadAssetName(platform, arch);
+  if (!asset || !downloadName) throw new Error(`no companion build for ${platform} ${arch}`);
+  const download = releaseAsset(release, downloadName);
   const sums = releaseAsset(release, SUMS_ASSET);
-  if (!exe) throw new Error(`release ${release.version} has no ${asset}`);
+  if (!download) throw new Error(`release ${release.version} has no ${downloadName}`);
   if (!sums) throw new Error(`release ${release.version} has no ${SUMS_ASSET}`);
 
-  const expected = parseChecksums(await fetchText(sums.url, fetchImpl))[asset];
-  if (!expected) throw new Error(`${SUMS_ASSET} has no entry for ${asset}`);
+  const expected = parseChecksums(await fetchText(sums.url, fetchImpl))[downloadName];
+  if (!expected) throw new Error(`${SUMS_ASSET} has no entry for ${downloadName}`);
 
   const maxBytes = options.maxBytes ?? MAX_UPDATE_BYTES;
-  const bytes = await fetchBytes(exe.url, fetchImpl, maxBytes);
+  const bytes = await fetchBytes(download.url, fetchImpl, maxBytes);
   const sha256 = sha256Hex(bytes);
-  if (sha256 !== expected) throw new Error(`checksum mismatch for ${asset}`);
+  if (sha256 !== expected) throw new Error(`checksum mismatch for ${downloadName}`);
+  // Windows ships the exe raw; the POSIX assets are gzipped to keep the update small.
+  const binary = downloadName.endsWith(".gz") ? new Uint8Array(gunzipSync(bytes)) : bytes;
 
   const target = stagedFile(release.version, options.dir, platform, arch);
   mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
   const part = `${target}.part`;
-  writeFileSync(part, bytes, { mode: 0o600 });
+  writeFileSync(part, binary, { mode: 0o600 });
   renameSync(part, target);
   try {
     chmodSync(target, 0o700);

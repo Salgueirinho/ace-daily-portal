@@ -40,6 +40,20 @@ export function assetName(platform: NodeJS.Platform = process.platform, arch: st
   return releaseTarget(platform, arch)?.asset ?? null;
 }
 
+/**
+ * The file the updater downloads. Windows ships the exe raw; Linux/macOS publish a gzip of
+ * the same binary, because the tarball is for first installs and the updater only needs one
+ * file. The checksum list covers this download, not the unpacked binary.
+ */
+export function downloadAssetName(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): string | null {
+  const asset = assetName(platform, arch);
+  if (!asset) return null;
+  return platform === "win32" ? asset : `${asset}.gz`;
+}
+
 /** CLI name for a target (`windows-x64`, `linux-arm64`, ...). */
 export function targetName(target: ReleaseTarget): string {
   return `${target.platform === "win32" ? "windows" : target.platform}-${target.arch}`;

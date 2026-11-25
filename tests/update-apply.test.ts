@@ -33,22 +33,27 @@ afterEach(() => {
 
 const BASE = "https://github.com/Salgueirinho/ace-daily-portal/releases/download/v9.9.9";
 const SUMS_URL = `${BASE}/SHA256SUMS.txt`;
-const ASSETS: Record<string, string> = {
-  "DailyPortal.exe": "DailyPortal.exe",
-  "DailyPortal-linux-x64": "DailyPortal-linux-x64",
-};
 
 const BYTES = new TextEncoder().encode("fake-binary");
+const GZ = new Uint8Array(Bun.gzipSync(BYTES));
 const HASH = sha256Hex(BYTES);
+const GZ_HASH = sha256Hex(GZ);
+
+/** The asset on the release: the exe raw, everything else gzipped. */
+function downloadName(asset: string): string {
+  return asset.endsWith(".exe") ? asset : `${asset}.gz`;
+}
 
 function release(asset = "DailyPortal-linux-x64"): ReleaseInfo {
+  const download = downloadName(asset);
+  const bytes = download.endsWith(".gz") ? GZ : BYTES;
   return {
     version: "9.9.9",
     url: "https://github.com/Salgueirinho/ace-daily-portal/releases/tag/v9.9.9",
     name: "Nine point nine",
     publishedAt: "2026-12-01T00:00:00Z",
     assets: [
-      { name: asset, url: `${BASE}/${ASSETS[asset] ?? asset}`, size: BYTES.length },
+      { name: download, url: `${BASE}/${download}`, size: bytes.length },
       { name: "SHA256SUMS.txt", url: SUMS_URL, size: 80 },
     ],
   };
@@ -57,19 +62,21 @@ function release(asset = "DailyPortal-linux-x64"): ReleaseInfo {
 function updaterFetch(
   options: { asset?: string; sums?: string; bytes?: Uint8Array; status?: number } = {},
 ): typeof fetch {
-  const asset = options.asset ?? "DailyPortal-linux-x64";
-  const assetUrl = `${BASE}/${ASSETS[asset] ?? asset}`;
+  const download = downloadName(options.asset ?? "DailyPortal-linux-x64");
+  const bytes = options.bytes ?? (download.endsWith(".gz") ? GZ : BYTES);
+  const assetUrl = `${BASE}/${download}`;
+  const hash = options.bytes ? sha256Hex(options.bytes) : download.endsWith(".gz") ? GZ_HASH : HASH;
   return (async (input: RequestInfo | URL) => {
     const url = String(input);
     const status = options.status ?? 200;
     if (url === SUMS_URL) {
-      return new Response(options.sums ?? `${HASH}  ${asset}\n`, { status });
+      return new Response(options.sums ?? `${hash}  ${download}\n`, { status });
     }
     if (url === assetUrl) {
-      const body = (options.bytes ?? BYTES) as unknown as BodyInit;
+      const body = bytes as unknown as BodyInit;
       return new Response(body, {
         status,
-        headers: { "content-length": String((options.bytes ?? BYTES).length) },
+        headers: { "content-length": String(bytes.length) },
       });
     }
     return new Response("nope", { status: 404 });
@@ -120,7 +127,7 @@ describe("stageFromRelease", () => {
 
     expect(staged).toEqual({
       version: "9.9.9",
-      sha256: HASH,
+      sha256: GZ_HASH,
       file: stagedFile("9.9.9", dir, "linux", "x64"),
       stagedAt: 1234,
     });
@@ -139,11 +146,12 @@ describe("stageFromRelease", () => {
     });
     expect(staged.file).toBe(stagedFile("9.9.9", dir, "win32", "x64"));
     expect(staged.file.endsWith(".exe")).toBe(true);
+    expect(readFileSync(staged.file)).toEqual(Buffer.from(BYTES));
   });
 
   test("refuses a download that does not match the published hash", async () => {
     const dir = tempDir();
-    const wrong = `${"a".repeat(64)}  DailyPortal-linux-x64\n`;
+    const wrong = `${"a".repeat(64)}  DailyPortal-linux-x64.gz\n`;
     await expect(
       stageFromRelease(release(), {
         dir,
@@ -163,11 +171,11 @@ describe("stageFromRelease", () => {
     };
     await expect(
       stageFromRelease(noBinary, { dir, fetchImpl: updaterFetch(), platform: "linux", arch: "x64" }),
-    ).rejects.toThrow("has no DailyPortal-linux-x64");
+    ).rejects.toThrow("has no DailyPortal-linux-x64.gz");
 
     const noSums: ReleaseInfo = {
       ...release(),
-      assets: [{ name: "DailyPortal-linux-x64", url: `${BASE}/DailyPortal-linux-x64`, size: BYTES.length }],
+      assets: [{ name: "DailyPortal-linux-x64.gz", url: `${BASE}/DailyPortal-linux-x64.gz`, size: GZ.length }],
     };
     await expect(
       stageFromRelease(noSums, { dir, fetchImpl: updaterFetch(), platform: "linux", arch: "x64" }),
@@ -184,7 +192,7 @@ describe("stageFromRelease", () => {
     const evil: ReleaseInfo = {
       ...release(),
       assets: [
-        { name: "DailyPortal-linux-x64", url: "https://evil.example/DailyPortal", size: 8 },
+        { name: "DailyPortal-linux-x64.gz", url: "https://evil.example/DailyPortal", size: 8 },
         { name: "SHA256SUMS.txt", url: SUMS_URL, size: 80 },
       ],
     };

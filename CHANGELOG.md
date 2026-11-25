@@ -12,10 +12,11 @@ version, so add one before tagging.
 
 - **Prebuilt Linux companion** (`DailyPortal-linux-x64` / `-arm64`, no Bun needed): the same
   single-file setup, Proton save-folder detection, in-game app install, portal, bridge,
-  notifications, autostart entry and 1:1 self-update as Windows. `--steam-launch --write`
-  prints the Steam launch option and writes the wrapper; `--version` reports the build.
-  See [docs/INSTALL-LINUX.md](docs/INSTALL-LINUX.md). macOS is not shipped: AC EVO has no
-  native macOS build.
+  notifications, autostart entry and 1:1 self-update as Windows. The tarball is the
+  first-install package; updates download the smaller gzipped binary. `--steam-launch
+  --write` prints the Steam launch option and writes the wrapper; `--version` reports the
+  build. See [docs/INSTALL-LINUX.md](docs/INSTALL-LINUX.md). macOS is not shipped: AC EVO
+  has no native macOS build.
 - **Platform-aware self-update**: release assets are named in `src/server/release-assets.ts`,
   shared by the build script, the release workflow and the updater. Linux/macOS use
   `install.sh` (wait for the PID, swap, keep `.bak`, relaunch) instead of the batch script.
