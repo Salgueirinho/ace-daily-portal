@@ -34,7 +34,9 @@ function appleScript(value: string): string {
 export function notificationCommand(platform: NodeJS.Platform, title: string, body: string): string[] | null {
   if (platform === "win32") {
     const encoded = Buffer.from(windowsToastScript(title, body), "utf16le").toString("base64");
-    return ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded];
+    // No -WindowStyle Hidden: the helper shares the companion's console, so that switch hides
+    // the companion's own window. desktopNotify() spawns it with windowsHide instead.
+    return ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded];
   }
   if (platform === "darwin") {
     return ["osascript", "-e", `display notification "${appleScript(body)}" with title "${appleScript(title)}"`];
@@ -51,7 +53,7 @@ export function desktopNotify(title: string, body: string, force = false): boole
   const command = notificationCommand(process.platform, title, body);
   if (!command) return false;
   try {
-    Bun.spawn(command, { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+    Bun.spawn(command, { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true });
     return true;
   } catch {
     return false;

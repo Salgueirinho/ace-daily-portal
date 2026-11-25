@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  addToLaunchOptions,
   cmdQuote,
   linuxLaunchOption,
   linuxWrapper,
   posixQuote,
+  removeFromLaunchOptions,
   windowsLaunchOption,
   wrapperPath,
 } from "../src/server/launch-options.ts";
@@ -25,7 +27,7 @@ describe("Windows launch option", () => {
     const line = windowsLaunchOption({
       command: ["C:\\Users\\me\\Downloads\\DailyPortal.exe", "--steam"],
     });
-    expect(line).toBe('cmd /c start "" /min "C:\\Users\\me\\Downloads\\DailyPortal.exe" "--steam" && %command%');
+    expect(line).toBe('cmd /c start "" /min "C:\\Users\\me\\Downloads\\DailyPortal.exe" "--steam" & %command%');
   });
 
   test("carries a non-default port and save folder", () => {
@@ -36,6 +38,61 @@ describe("Windows launch option", () => {
     });
     expect(line).toContain('set "ACE_DAILY_PORTAL_PORT=43000" && set "ACE_SAVED_GAMES_DIR=D:\\Saved Games\\ACE" &&');
     expect(line.endsWith("%command%")).toBe(true);
+  });
+});
+
+describe("adding to existing Windows launch options", () => {
+  const context = { command: ["C:\\Data\\DailyPortal.exe", "--steam"] };
+  const prefix = 'cmd /c start "" /min "C:\\Data\\DailyPortal.exe" "--steam" & ';
+  const vita = '"C:\\Users\\me\\AppData\\Local\\Programs\\VitaCorsa\\VitaCorsa.Starter.exe" %command%';
+  const add = (existing: string) => {
+    const result = addToLaunchOptions(existing, context);
+    return result.ok ? result.value : `refused: ${result.reason}`;
+  };
+
+  test("keeps another starter exactly as it was", () => {
+    expect(add(vita)).toBe(prefix + vita);
+    expect(removeFromLaunchOptions(add(vita))).toBe(vita);
+  });
+
+  test("empty options and plain game arguments", () => {
+    expect(add("")).toBe(`${prefix}%command%`);
+    expect(add("  ")).toBe(`${prefix}%command%`);
+    expect(add("-novid -x 1")).toBe(`${prefix}%command% -novid -x 1`);
+    expect(add("%command% -novid")).toBe(`${prefix}%command% -novid`);
+    expect(removeFromLaunchOptions(add(""))).toBe("");
+  });
+
+  test("is idempotent and replaces only its own part", () => {
+    const once = add(vita);
+    expect(add(once)).toBe(once);
+    for (const old of [
+      'cmd /c start "" /min "C:\\Users\\me\\Downloads\\DailyPortal.exe" --steam && ',
+      'cmd /c start "" /min "C:\\b\\bun.exe" "C:\\r\\src\\server\\main.ts" "--steam" & ',
+      'cmd /c set "ACE_DAILY_PORTAL_PORT=43000" && start "" /min "D:\\DailyPortal (1).exe" "--steam" & ',
+    ]) {
+      expect(add(old + vita)).toBe(prefix + vita);
+      expect(removeFromLaunchOptions(old + vita)).toBe(vita);
+    }
+  });
+
+  test("leaves alone what cmd would read differently", () => {
+    for (const line of [
+      'cmd /c start "" "C:\\Other\\tool.exe" & %command%',
+      "C:\\Windows\\System32\\cmd.exe /c x.bat %command%",
+      '"C:\\Windows\\System32\\cmd.exe" /c x.bat %command%',
+      '"C:\\tool.exe %command%',
+      "tool.exe & %command%",
+      "tool.exe > log.txt %command%",
+      "%USERPROFILE%\\tool.exe %command%",
+      "%command% %command%",
+      "a\nb %command%",
+    ]) {
+      expect(add(line)).toStartWith("refused: ");
+      expect(removeFromLaunchOptions(line)).toBeNull();
+    }
+    // Inside quotes the same characters are only a path.
+    expect(add('"C:\\A & B (x86)\\t.exe" %command%')).toBe(`${prefix}"C:\\A & B (x86)\\t.exe" %command%`);
   });
 });
 

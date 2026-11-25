@@ -23,22 +23,24 @@ Once you are booked, the portal warns you in game and on the desktop 10 minutes 
 
 On Windows the companion also puts a tray icon next to the clock: right-click for **Open portal**, **Check for updates**, **Update automatically** (on by default) or **Quit**. To have it start with your PC, run `DailyPortal.exe --startup` once (`--no-startup` undoes it, or simply delete the shortcut in your Startup folder). Newer releases download in the background and install when you close the companion; the footer shows **UPDATE x.y.z READY** while one is waiting. Both switches are also in the in-game settings panel.
 
-Needs Windows 10 or 11, or a Linux desktop (including Steam Deck in Desktop Mode) with Proton. The sign-in window needs one of Edge, Chrome, Brave, Vivaldi, Opera or Firefox. Your acevo.gg session is kept in `%LOCALAPPDATA%\ACE Daily Portal` on Windows and `~/.local/share/ACE Daily Portal` on Linux, and is only ever sent to acevo.gg. To uninstall, delete `Saved Games\ACE\mods\ACEUIAppLoader.kspkg` and the `mods\uiresources\ACEUIAppLoader\dailyportal` folder.
+Needs Windows 10 or 11, or a Linux desktop (including Steam Deck in Desktop Mode) with Proton. The sign-in window needs one of Edge, Chrome, Brave, Vivaldi, Opera or Firefox. Your acevo.gg session is kept in `%LOCALAPPDATA%\ACE Daily Portal` on Windows and `~/.local/share/ACE Daily Portal` on Linux, and is only ever sent to acevo.gg. To uninstall, run `DailyPortal.exe --steam-launch --remove` if Steam starts it, then delete `%LOCALAPPDATA%\ACE Daily Portal`, `Saved Games\ACE\mods\ACEUIAppLoader.kspkg` and the `mods\uiresources\ACEUIAppLoader\dailyportal` folder.
 
 ### Start it with the game (optional)
 
 The companion has to be running before AC EVO loads its UI. You can either leave it to launch at login (above) or let Steam start it with the game:
 
-1. Run `DailyPortal.exe --steam-launch` on Windows, `./DailyPortal-linux-x64 --steam-launch --write` on Linux, or `bun run cli steam-launch` from a checkout. It prints the exact launch option for this PC.
-2. In Steam, right-click **Assetto Corsa EVO** → **Properties** → **General** → **Launch Options** and paste it.
-
-**Windows** (the printed line looks like this):
+**Windows.** `DailyPortal.exe` offers this during setup: it shows your current launch options and what they would become, and changes nothing without a yes. Options you already have (another starter, game arguments) stay exactly as they are, behind the companion:
 
 ```
-cmd /c start "" /min "C:\Users\you\Downloads\DailyPortal.exe" --steam && %command%
+cmd /c start "" /min "C:\Users\you\AppData\Local\ACE Daily Portal\DailyPortal.exe" "--steam" & "C:\Other\Starter.exe" %command%
 ```
 
-**Linux/Proton** (`--steam-launch --write` creates the wrapper first):
+- **Steam has to be closed** while it is saved, because a running Steam writes its own copy back. Setup never closes it for you: it waits, or prints the line to paste under Steam → AC EVO → **Properties** → **General** → **Launch Options**.
+- Saying yes copies the exe to `%LOCALAPPDATA%\ACE Daily Portal`, so the download can be deleted. Launch at login uses the same copy, and updates replace it.
+- `DailyPortal.exe --steam-launch` shows the line, `--steam-launch --write` adds it and `--steam-launch --remove` restores what you had. A backup of Steam's file is kept beside it (`localconfig.vdf.dailyportal.bak`).
+- Options that cmd would read differently (they already use `cmd`, or contain `&`, `>` or `%VAR%` outside quotes) are left alone.
+
+**Linux/Proton.** `./DailyPortal-linux-x64 --steam-launch --write` creates the wrapper and prints the line to paste:
 
 ```
 '/home/you/.local/share/ACE Daily Portal/steam-launch.sh' %command%
@@ -211,7 +213,7 @@ bun run cli doctor                      # Diagnose paths, install, bridge and au
 bun run cli startup [on|off]            # Launch the companion when you log in
 bun run cli update                      # Check GitHub for a newer companion
 bun run cli auto-update [on|off]        # Install updates automatically (default on)
-bun run cli steam-launch [--write]      # Print the Steam launch-option line
+bun run cli steam-launch [--write|--remove]  # Show, add or remove the Steam launch option
 bun run cli diagnostics [--print]       # Save a sanitized support bundle
 bun run cli build app-loader            # Package the ACE UI App Loader app
 bun run cli races list                  # List upcoming daily races

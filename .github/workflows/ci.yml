@@ -9,6 +9,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The exe ships for Windows: run the same checks there (paths, PowerShell, cmd, line endings).
+  check-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - name: Smoke-build the Windows companion
+        shell: pwsh
+        run: |
+          bun run build:exe
+          ./dist/DailyPortal.exe --version
+
   check:
     runs-on: ubuntu-latest
     steps:

@@ -14,7 +14,7 @@
 import { appendFileSync, existsSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { aceSavedGamesDir } from "./bridge.ts";
-import { SELF } from "./config.ts";
+import { PORT, SELF } from "./config.ts";
 import { desktopNotify } from "./desktop-notify.ts";
 import {
   detectGameBuild,
@@ -24,12 +24,13 @@ import {
   loaderInstalled,
   otherPackages,
 } from "./install.ts";
+import { ensureInstalledExe, refreshInstalledExe } from "./installed-exe.ts";
 import { dataDir, IS_COMPILED } from "./paths.ts";
 import { hasSettingsFile, loadSettings, type Settings, saveSettings, updateSettings } from "./settings.ts";
 import { disableStartup, enableStartup, startupStatus } from "./startup.ts";
-import { printSteamLaunch } from "./steam-launch.ts";
+import { offerSteamLaunch, steamLaunchCommand } from "./steam-launch.ts";
 import { startTray } from "./tray.ts";
-import { applyOnStartup, autoUpdateSupported, cleanupOldExe, readStaged, stageFromRelease } from "./update-apply.ts";
+import { applyOnStartup, autoUpdateSupported, cleanupOldExe, pendingUpdate, stageFromRelease } from "./update-apply.ts";
 import { cachedRelease, checkForUpdate, compareVersions, currentVersion } from "./update-check.ts";
 
 const bold = (s: string) => `\x1b[1m${s}\x1b[0m`;
@@ -47,8 +48,7 @@ if (process.argv.includes("--version")) {
 }
 
 if (process.argv.includes("--steam-launch")) {
-  printSteamLaunch(process.argv.includes("--write"));
-  process.exit(0);
+  process.exit(steamLaunchCommand(process.argv.slice(2)));
 }
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
@@ -58,8 +58,10 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
   console.log("  --startup              add the launch-at-login entry");
   console.log("  --no-startup           remove the launch-at-login entry");
   console.log("  --steam                quiet launch for the Steam launch option");
-  console.log("  --steam-launch         print the Steam launch-option line");
-  console.log("  --steam-launch --write write the Linux wrapper script first");
+  console.log("  --steam-launch         show the Steam launch option");
+  console.log("  --steam-launch --write add it to Steam (Linux: write the wrapper script)");
+  console.log("  --steam-launch --remove");
+  console.log("                         take it out of Steam again");
   console.log("  --no-tray              do not start the tray icon");
   console.log("  --yes                  answer first-run questions with yes");
   console.log("  --version              print the version");
@@ -212,6 +214,19 @@ async function setup(firstRun: boolean): Promise<Settings> {
   // 3. First-run choices (before the update check says what happens to a new release).
   const settings = firstRun ? firstRunSettings() : loadSettings();
 
+  // Starting with the game: a packaged exe, a player at the keyboard, and only with their yes.
+  // "--yes" does not count as one, because this edits another program's settings.
+  if (IS_COMPILED && process.platform === "win32") {
+    refreshInstalledExe();
+    if (!QUIET && process.stdin.isTTY && !process.argv.includes("--yes")) {
+      const result = offerSteamLaunch({ ask, readLine: (message) => prompt(message) });
+      if (result === "added" || result === "done") console.log(green("  ✓ ") + "Steam starts it with AC EVO");
+      if (result === "postponed" || result === "failed") {
+        console.log(yellow("  ! ") + "Steam's launch options were not changed. The next start asks again.");
+      }
+    }
+  }
+
   // 4. A newer companion (best effort: silent when offline or GitHub has no release).
   const update = await checkForUpdate({ timeoutMs: 2500 });
   if (update && update.available) {
@@ -225,6 +240,7 @@ async function setup(firstRun: boolean): Promise<Settings> {
 
   // 5. Optional launch-at-login.
   if (process.argv.includes("--startup")) {
+    ensureInstalledExe();
     const result = enableStartup();
     console.log(
       result.ok
@@ -247,14 +263,31 @@ async function setup(firstRun: boolean): Promise<Settings> {
   return settings;
 }
 
-/** Download and verify a newer release so it can install when the companion closes. */
-async function stageUpdate(settings: Settings): Promise<void> {
+let staging: Promise<void> | null = null;
+
+/**
+ * Download and verify a newer release so it can install when the companion closes. One
+ * download at a time: the tray's items and the startup check would share the same file.
+ */
+function stageUpdate(settings: Settings, announce = false): Promise<void> {
+  staging ??= stageNow(settings, announce).finally(() => {
+    staging = null;
+  });
+  return staging;
+}
+
+async function stageNow(settings: Settings, announce: boolean): Promise<void> {
   if (!settings.autoUpdate || !autoUpdateSupported()) return;
   const update = await checkForUpdate();
   if (!update || !update.available) return;
 
-  const staged = readStaged();
-  if (staged && compareVersions(staged.version, update.latest) >= 0) return;
+  const staged = pendingUpdate();
+  if (staged && compareVersions(staged.version, update.latest) >= 0) {
+    if (announce) {
+      desktopNotify("ACE Daily Portal update", `${staged.version} installs when the companion closes.`, true);
+    }
+    return;
+  }
 
   const release = cachedRelease();
   if (!release) return;
@@ -264,7 +297,9 @@ async function stageUpdate(settings: Settings): Promise<void> {
     console.log(green("  ✓ ") + `Update ${result.version} ready; it installs when you close the companion.`);
     desktopNotify("ACE Daily Portal update", `${result.version} downloaded. It installs when the companion closes.`);
   } catch (err) {
-    console.log(yellow("  ! ") + `Could not download ${update.latest}: ${err instanceof Error ? err.message : err}`);
+    const reason = err instanceof Error ? err.message : String(err);
+    console.log(yellow("  ! ") + `Could not download ${update.latest}: ${reason}`);
+    if (announce) desktopNotify("ACE Daily Portal update", `Could not download ${update.latest}: ${reason}`, true);
   }
 }
 
@@ -281,7 +316,7 @@ async function checkNow(): Promise<void> {
     return;
   }
   if (settings.autoUpdate && autoUpdateSupported()) {
-    await stageUpdate(settings);
+    await stageUpdate(settings, true);
     return;
   }
   desktopNotify(
@@ -306,8 +341,8 @@ if (await alreadyRunning()) {
 // A staged update means the previous quit could not install it (hard kill, power loss).
 if (autoUpdateSupported()) {
   cleanupOldExe();
-  const staged = readStaged();
-  if (staged && applyOnStartup(staged)) {
+  const staged = loadSettings().autoUpdate ? pendingUpdate() : null;
+  if (staged && applyOnStartup(staged, { minimized: QUIET })) {
     console.log(`[update] ${staged.version} installed; restarting the companion.`);
     process.exit(0);
   }
@@ -323,7 +358,15 @@ try {
 }
 
 console.log("");
-const { shutdown, openInBrowser } = await import("./index.ts");
+const { shutdown, openInBrowser } = await import("./index.ts").catch((err: unknown) => {
+  if ((err as { code?: string } | null)?.code === "EADDRINUSE") {
+    console.log(red(`  ✗ Port ${PORT} is already used by another program.`));
+    console.log("    Close that program, or set ACE_DAILY_PORTAL_PORT to a free port, then run this again.");
+  } else {
+    console.log(red(`  ✗ The companion server did not start: ${err instanceof Error ? err.message : err}`));
+  }
+  return holdWindow();
+});
 
 // The tray is Windows-only and best effort; the companion works without it.
 const tray = process.argv.includes("--no-tray")

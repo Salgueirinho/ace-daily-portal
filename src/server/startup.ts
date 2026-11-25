@@ -5,12 +5,13 @@
  * steal focus), macOS a LaunchAgent plist and Linux a freedesktop autostart entry. A source
  * checkout works too: the entry re-runs Bun on this checkout's `main.ts`.
  *
- * Both the exe and the shortcut point at where the app lived when `startup on` ran, so
- * moving the exe or the checkout means running `bun run cli startup on` again.
+ * The Windows exe is copied to its fixed place first (installed-exe.ts), so the download can
+ * move or go away. A checkout or Linux binary that moves needs `startup on` again.
  */
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { companionExe } from "./installed-exe.ts";
 import { IS_COMPILED } from "./paths.ts";
 
 export type StartupPlatform = "windows" | "macos" | "linux" | "unsupported";
@@ -54,7 +55,7 @@ export function launchTarget(): LaunchTarget {
   // `--login` tells main.ts it was started by the startup entry, so a failure must not wait
   // for an invisible "press Enter" in a minimized window.
   return IS_COMPILED
-    ? { program: process.execPath, args: ["--login"] }
+    ? { program: companionExe(), args: ["--login"] }
     : { program: process.execPath, args: [join(import.meta.dir, "main.ts"), "--login"] };
 }
 
@@ -196,14 +197,21 @@ export function enableStartup(
   try {
     mkdirSync(dirname(entry.path), { recursive: true });
     if (entry.platform === "windows") {
-      const encoded = Buffer.from(windowsShortcutScript(entry.path, target), "utf16le").toString("base64");
+      // PowerShell reports -EncodedCommand errors as CLIXML; print the plain message instead.
+      const script = [
+        "try {",
+        windowsShortcutScript(entry.path, target),
+        "} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }",
+      ].join("\n");
+      const encoded = Buffer.from(script, "utf16le").toString("base64");
       const result = Bun.spawnSync(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
-        { stdout: "pipe", stderr: "pipe" },
+        { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true },
       );
       if (result.exitCode !== 0) {
-        const detail = result.stderr.toString().trim().split(/\r?\n/)[0] || "PowerShell failed";
-        return { ok: false, path: entry.path, error: detail };
+        const lines = result.stderr.toString().split(/\r?\n/);
+        const detail = lines.find((line) => line.trim() && !/^(#< CLIXML|<Objs)/.test(line))?.trim();
+        return { ok: false, path: entry.path, error: detail || "PowerShell could not write the shortcut" };
       }
     } else if (entry.platform === "macos") {
       writeFileSync(entry.path, launchAgentPlist(target), { mode: 0o644 });

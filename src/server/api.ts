@@ -326,6 +326,11 @@ export function clipboardCommands(platform: NodeJS.Platform = process.platform):
   return [["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]];
 }
 
+/** clip.exe reads its input in the console code page unless it is UTF-16 (✓ and ç would break). */
+export function clipboardBytes(text: string, platform: NodeJS.Platform = process.platform): Uint8Array {
+  return Buffer.from(text, platform === "win32" ? "utf16le" : "utf-8");
+}
+
 /**
  * Put text on the system clipboard. Diagnostics reuse this with text the server itself
  * generated; nothing arbitrary from a request reaches it (see copyJoinString).
@@ -333,8 +338,8 @@ export function clipboardCommands(platform: NodeJS.Platform = process.platform):
 export async function copyText(text: string): Promise<{ success: boolean; error?: string }> {
   for (const command of clipboardCommands()) {
     try {
-      const proc = Bun.spawn(command, { stdin: "pipe", stdout: "ignore", stderr: "ignore" });
-      proc.stdin.write(text);
+      const proc = Bun.spawn(command, { stdin: "pipe", stdout: "ignore", stderr: "ignore", windowsHide: true });
+      proc.stdin.write(clipboardBytes(text));
       proc.stdin.end();
       if ((await proc.exited) === 0) return { success: true };
     } catch {

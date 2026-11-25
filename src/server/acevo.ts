@@ -493,6 +493,7 @@ export async function fetchDailyRaces(
 
     const events = parseEventCards(html);
     const stale: { message: string | null } = { message: null };
+    const failed: string[] = [];
     const pages = await Promise.all(
       events.map((meta) =>
         fetchEventPage(who, meta.eventId)
@@ -501,11 +502,14 @@ export async function fetchDailyRaces(
             // A changed schedule is worth telling the player about; a single failed page
             // (network hiccup) only costs that event this refresh.
             if (err instanceof ParserStaleError) stale.message = stale.message ?? err.message;
+            failed.push(err instanceof Error ? err.message : String(err));
             return [] as DailyRace[];
           }),
       ),
     );
     if (stale.message) return { success: false, error: stale.message, stale: true };
+    // Every page failing is an outage, not a day without races: keep the cached list instead.
+    if (events.length && failed.length === events.length) return { success: false, error: failed[0] };
 
     const races = pages.flat().sort((a, b) => a.startTime.localeCompare(b.startTime));
     if (who !== ANONYMOUS) await attachRaceServers(who, races);

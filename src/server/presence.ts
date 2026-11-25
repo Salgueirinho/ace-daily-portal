@@ -14,8 +14,6 @@
  *   - a grace period and several consecutive misses are required;
  *   - a probe that cannot run at all disables the watcher instead of guessing.
  */
-import { spawnSync } from "node:child_process";
-
 export interface PresenceProbe {
   command: string[];
   running: (exitCode: number, stdout: string) => boolean;
@@ -50,7 +48,10 @@ function powershellLiteral(value: string): string {
 export function gameProbe(platform: NodeJS.Platform, gameDir: string | null): PresenceProbe | null {
   if (platform === "win32") {
     if (!gameDir) return null;
-    const prefix = powershellLiteral(gameDir);
+    // Process paths always use backslashes, and the trailing one keeps a sibling folder
+    // ("Assetto Corsa EVO Dedicated Server") from looking like the game.
+    const folder = gameDir.replace(/\//g, "\\").replace(/\\+$/, "");
+    const prefix = powershellLiteral(`${folder}\\`);
     return {
       command: [
         "powershell.exe",
@@ -79,17 +80,29 @@ export function gameProbe(platform: NodeJS.Platform, gameDir: string | null): Pr
   return null;
 }
 
-/** Run a probe synchronously; a timeout or missing binary is "unknown" (-1). */
-export function runProbe(probe: PresenceProbe): { code: number; stdout: string } {
+export interface ProbeResult {
+  code: number;
+  stdout: string;
+}
+
+export const PROBE_TIMEOUT_MS = 8000;
+
+/**
+ * Run a probe; a timeout or missing binary is "unknown" (-1). Asynchronous on purpose: the
+ * Windows probe takes about a second, and the server and the in-game bridge share this thread.
+ */
+export async function runProbe(probe: PresenceProbe, timeoutMs = PROBE_TIMEOUT_MS): Promise<ProbeResult> {
   try {
-    const result = spawnSync(probe.command[0], probe.command.slice(1), {
-      encoding: "utf-8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 5000,
+    const proc = Bun.spawn(probe.command, {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
       windowsHide: true,
+      timeout: timeoutMs,
     });
-    if (result.error || result.status === null) return { code: -1, stdout: "" };
-    return { code: result.status, stdout: result.stdout || "" };
+    const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    if (proc.signalCode) return { code: -1, stdout: "" }; // timed out
+    return { code, stdout };
   } catch {
     return { code: -1, stdout: "" };
   }
@@ -126,7 +139,7 @@ export interface StartPresenceOptions {
   graceMs?: number;
   missesBeforeQuit?: number;
   now?: () => number;
-  run?: (probe: PresenceProbe) => { code: number; stdout: string };
+  run?: (probe: PresenceProbe) => ProbeResult | Promise<ProbeResult>;
 }
 
 export interface PresenceHandle {
@@ -151,15 +164,20 @@ export function startPresence(options: StartPresenceOptions): PresenceHandle | n
   const missesBeforeQuit = options.missesBeforeQuit ?? PRESENCE_MISSES;
   let state: PresenceState = { startedAt: now(), seen: false, misses: 0 };
   let done = false;
+  let polling = false;
 
-  const poll = () => {
-    if (done) return;
-    let result: { code: number; stdout: string };
+  const poll = async () => {
+    if (done || polling) return;
+    polling = true;
+    let result: ProbeResult;
     try {
-      result = run(options.probe as PresenceProbe);
+      result = await run(options.probe as PresenceProbe);
     } catch {
       result = { code: -1, stdout: "" };
+    } finally {
+      polling = false;
     }
+    if (done) return; // stopped while the probe was running
     const running = result.code === -1 ? null : options.probe!.running(result.code, result.stdout);
     const decision = observePresence(state, running, now(), { graceMs, missesBeforeQuit });
     state = decision.state;
@@ -171,10 +189,10 @@ export function startPresence(options: StartPresenceOptions): PresenceHandle | n
     }
   };
 
-  const timer = setInterval(poll, pollMs);
+  const timer = setInterval(() => void poll(), pollMs);
   // The first probe runs after the current tick: PowerShell takes a moment on Windows and
   // starting the server should not wait for it.
-  const first = setTimeout(poll, 0);
+  const first = setTimeout(() => void poll(), 0);
 
   return {
     stop: () => {

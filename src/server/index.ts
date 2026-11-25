@@ -28,7 +28,7 @@ import { gameProbe, type PresenceHandle, startPresence } from "./presence.ts";
 import { loadSettings, parseSettingsPatch, updateSettings } from "./settings.ts";
 import { cancelSteamLogin, onSteamLoginChange, startSteamLogin, steamLoginState } from "./steam-login.ts";
 import type { ApiResponse } from "./types.ts";
-import { autoUpdateSupported, installOnQuit, readStaged } from "./update-apply.ts";
+import { autoUpdateSupported, installOnQuit, pendingUpdate } from "./update-apply.ts";
 import { checkForUpdate, currentVersion, RELEASES_URL } from "./update-check.ts";
 
 const MIME_TYPES: Record<string, string> = {
@@ -109,7 +109,7 @@ export function openInBrowser(url: string): boolean {
         : process.platform === "darwin"
           ? ["open", url]
           : ["xdg-open", url];
-    Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore" });
+    Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore", windowsHide: true });
     return true;
   } catch {
     return false;
@@ -434,7 +434,7 @@ async function updateStatus() {
 
 function stagedVersionOrNull(): string | null {
   try {
-    return readStaged()?.version ?? null;
+    return pendingUpdate()?.version ?? null;
   } catch {
     return null;
   }
@@ -495,8 +495,11 @@ if (watchRequested)
 
 let stopping = false;
 
-/** Stop timers and the listener; safe to call twice (Ctrl+C, terminal close, tests). */
-export function shutdown(): void {
+/**
+ * Stop timers and the listener; safe to call twice (Ctrl+C, terminal close, tests).
+ * `relaunch: false` installs a waiting update without starting the companion again.
+ */
+export function shutdown(options: { relaunch?: boolean } = {}): void {
   if (stopping) return;
   stopping = true;
   stopGameWatch();
@@ -514,8 +517,8 @@ export function shutdown(): void {
   // A verified update installs when this process is gone; after a game-triggered quit it
   // stays closed until the next Steam launch instead of popping back up.
   try {
-    const staged = readStaged();
-    if (staged && installOnQuit(staged, { relaunch: !stoppedByGame })) {
+    const staged = loadSettings().autoUpdate ? pendingUpdate() : null;
+    if (staged && installOnQuit(staged, { relaunch: options.relaunch !== false && !stoppedByGame })) {
       console.log(`[update] ${staged.version} installs when this window closes`);
     }
   } catch {
@@ -524,6 +527,9 @@ export function shutdown(): void {
   process.exit(0);
 }
 
-for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, shutdown);
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => shutdown());
+// Closing the console window (or logging off): the usual way to quit on Windows. Without a
+// handler the process is simply killed, so a waiting update would never install on close.
+process.on("SIGHUP", () => shutdown({ relaunch: false }));
 
 export { server };

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, normalize } from "node:path";
 
 /** Assetto Corsa EVO's Steam App ID (its Proton prefix lives under compatdata/3058630). */
 export const ACE_APP_ID = "3058630";
@@ -152,7 +152,12 @@ export function discoverAll() {
 
 /** The game's install folder, when it exists (the lifetime watcher looks for its processes). */
 export function aceGameDir(): string | null {
-  return gameCandidates().find((candidate) => existsSync(candidate)) ?? null;
+  // An uninstalled copy can leave its folder behind in another library, so the folder that
+  // really holds the game wins. Normalized: the fixed candidates use forward slashes, which
+  // never match a Windows process path.
+  const candidates = gameCandidates().filter((candidate) => existsSync(candidate));
+  const best = candidates.find((candidate) => existsSync(join(candidate, "content.kspkg"))) ?? candidates[0];
+  return best ? normalize(best) : null;
 }
 
 export function findExisting(candidates: string[]): string | null {
