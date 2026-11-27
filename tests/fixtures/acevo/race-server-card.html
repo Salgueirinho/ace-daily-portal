@@ -1,0 +1,43 @@
+<!-- Synthetic fixture: a registration page (/user_championships/:id) once the race server is
+     ready, in the current layout. The join string sits on the countdown card's COPY DETAILS
+     button; the practice lobby's button below is a different server and must not be taken.
+     Address (TEST-NET), port, password and ids are fake; no account data. -->
+<section class="container col-lg-8 pt-4 pb-5">
+  <div class="event-countdown-card card mb-4 border" data-countdown-target="0">
+    <div class="card-header">
+      <span class="title display-200-fluid d-flex align-items-center gap-2 mb-2">Thank you for registering!</span>
+    </div>
+    <div class="card-body d-flex flex-column flex-md-row align-items-center justify-content-between">
+      <span class="title-200">Race starts in</span>
+      <div class="d-flex flex-row">
+        <div class="countdown-box text-center d-flex flex-column">
+          <span data-unit="hours" class="countdown-box-value title-300"></span>
+          <span class="countdown-box-label meta-100 text-uppercase">Hours</span>
+        </div>
+        <div class="countdown-box text-center d-flex flex-column">
+          <span data-unit="minutes" class="countdown-box-value title-300"></span>
+          <span class="countdown-box-label meta-100 text-uppercase">Minutes</span>
+        </div>
+        <div class="countdown-box text-center d-flex flex-column">
+          <span data-unit="seconds" class="countdown-box-value title-300"></span>
+          <span class="countdown-box-label meta-100 text-uppercase">Seconds</span>
+        </div>
+      </div>
+      <button class="btn btn-primary w-100 w-md-auto copy-to-clipboard" data-value="join:192.0.2.10:9700|racepass">
+        <i class="fas fa-copy fa-fw me-1" aria-hidden="true"></i> Copy Details
+      </button>
+    </div>
+  </div>
+  <div class="accordion" id="practiceServersAccordion">
+    <div id="collapse-practice-servers" class="accordion-collapse collapse">
+      <ul class="list-group list-group-flush">
+        <li class="list-group-item d-flex justify-content-between align-items-center">
+          <span>GT3 Sprint Cup - Practice 1</span>
+          <button class="btn btn-outline-primary btn-sm copy-to-clipboard" data-value="join:192.0.2.20:9800|practicepass">
+            <i class="fas fa-copy fa-fw me-1" aria-hidden="true"></i> Copy Details
+          </button>
+        </li>
+      </ul>
+    </div>
+  </div>
+</section>

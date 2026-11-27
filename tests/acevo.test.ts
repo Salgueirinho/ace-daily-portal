@@ -14,6 +14,7 @@ import {
   parsePracticeServers,
   parseRaceServer,
   parseWithdrawUrl,
+  rememberRegistrations,
 } from "../src/server/acevo.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures", "acevo");
@@ -23,6 +24,7 @@ const registerFormHtml = readFileSync(join(FIXTURES, "register-form.html"), "utf
 const practiceServersHtml = readFileSync(join(FIXTURES, "practice-servers.html"), "utf-8");
 const raceServerCountdownHtml = readFileSync(join(FIXTURES, "race-server-countdown.html"), "utf-8");
 const raceServerLiveHtml = readFileSync(join(FIXTURES, "race-server-live.html"), "utf-8");
+const raceServerCardHtml = readFileSync(join(FIXTURES, "race-server-card.html"), "utf-8");
 const withdrawModalHtml = readFileSync(join(FIXTURES, "withdraw-modal.html"), "utf-8");
 const registeredRowHtml = readFileSync(join(FIXTURES, "event-registered.html"), "utf-8");
 const profileHeaderHtml = readFileSync(join(FIXTURES, "profile-header.html"), "utf-8");
@@ -340,5 +342,86 @@ describe("fetchDailyRaces ratings", () => {
     const result = await fetchDailyRaces(null);
     expect(result.success).toBe(true);
     expect(result.ratings).toBeNull();
+  });
+});
+
+describe("a booked race going live", () => {
+  // Synthetic rows (fake ids): the same race before and after its start.
+  const meta = { ...GT4, eventId: "27217", description: "", conditions: "", thumbnail: "" };
+  const START = "2026-11-25T18:00:00Z";
+  const DURING = Date.parse("2026-11-25T18:05:00Z");
+  const row = (statusClass: string, cell: string) =>
+    `<table class="event-schedule-table"><tbody><tr id="race301166">` +
+    `<td><span class="race-status ${statusClass}">x</span></td>` +
+    `<td><time datetime="${START}">18:00</time></td><td>${cell}</td></tr></tbody></table>`;
+  const link = '<a class="btn" href="/user_championships/9876">Server details</a>';
+
+  afterEach(() => invalidateEventPages());
+
+  test("a started row that still links to the registration stays yours", () => {
+    const [race] = parseEventRaces(row("in_progress", link), meta, DURING);
+
+    expect(race.status).toBe("registered");
+    expect(race.acevoRegistrationPath).toBe("/user_championships/9876");
+    expect(race.acevoRegisterFormPath).toBeUndefined();
+  });
+
+  test("the register form link is not mistaken for a registration", () => {
+    const [race] = parseEventRaces(
+      row("registration_available", '<a href="/user_championships/new?race_id=301166">Register</a>'),
+      meta,
+      Date.parse("2026-11-25T17:00:00Z"),
+    );
+
+    expect(race.status).toBe("open");
+    expect(race.acevoRegistrationPath).toBeUndefined();
+  });
+
+  test("a started row with no trace of the registration is restored from the booked one", () => {
+    const before = Date.parse("2026-11-25T17:50:00Z");
+    rememberRegistrations(parseEventRaces(row("user_registered", link), meta, before), before);
+
+    const live = parseEventRaces(row("in_progress", ""), meta, DURING);
+    expect(live[0].status).toBe("in_progress");
+    rememberRegistrations(live, DURING);
+
+    expect(live[0].status).toBe("registered");
+    expect(live[0].acevoRegistrationPath).toBe("/user_championships/9876");
+  });
+
+  test("a withdrawal forgets the registration", () => {
+    const before = Date.parse("2026-11-25T17:00:00Z");
+    rememberRegistrations(parseEventRaces(row("user_registered", link), meta, before), before);
+    rememberRegistrations(parseEventRaces(row("registration_available", ""), meta, before), before);
+
+    const live = parseEventRaces(row("in_progress", ""), meta, DURING);
+    rememberRegistrations(live, DURING);
+    expect(live[0].status).toBe("in_progress");
+  });
+
+  test("a race that has ended is not restored", () => {
+    const before = Date.parse("2026-11-25T17:50:00Z");
+    const after = Date.parse("2026-11-25T20:00:00Z");
+    rememberRegistrations(parseEventRaces(row("user_registered", link), meta, before), before);
+
+    const late = parseEventRaces(row("in_progress", ""), meta, after);
+    rememberRegistrations(late, after);
+    expect(late[0].status).toBe("in_progress");
+  });
+});
+
+describe("race server on the current registration page", () => {
+  test("reads the join string from the countdown card's COPY DETAILS button", () => {
+    const info = parseRaceServer(raceServerCardHtml, NOW);
+
+    expect(info.server).toEqual({ name: "Race server", password: "racepass", join: "join:192.0.2.10:9700|racepass" });
+    expect(info.opensAt).toBeNull();
+  });
+
+  test("never takes the practice lobby's button for the race server", () => {
+    const practiceOnly = raceServerCardHtml.replace(/data-value="join:192\.0\.2\.10[^"]*"/, 'data-value=""');
+    const info = parseRaceServer(practiceOnly, NOW);
+
+    expect(info.server).toBeNull();
   });
 });
