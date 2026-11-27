@@ -3,6 +3,7 @@ import { fetchWithRetry } from "./http.ts";
 import type {
   AuthSession,
   DailyRace,
+  DriverRatings,
   GameServer,
   RaceClassification,
   RaceClassificationRow,
@@ -220,8 +221,16 @@ const REGISTRATION_SELECTORS = {
 } as const;
 
 /** Exported for `tests/selectors.test.ts`: the fixture is part of the contract too. */
+/** The signed-in header's profile button: grid rating and safety rating badges. */
+const PROFILE_SELECTORS = {
+  menu: ".profile-dropdown",
+  gridRating: ".grid-rating",
+  safetyRating: "[title='Safety Rating']",
+} as const;
+
 export const ACEVO_SELECTORS = {
   daily: DAILY_SELECTORS,
+  profile: PROFILE_SELECTORS,
   event: EVENT_SELECTORS,
   history: HISTORY_SELECTORS,
   classification: CLASSIFICATION_SELECTORS,
@@ -229,6 +238,33 @@ export const ACEVO_SELECTORS = {
   form: FORM_SELECTORS,
   registration: REGISTRATION_SELECTORS,
 } as const;
+
+// ----------------------------------------------------------- driver ratings
+//
+// Every signed-in page has a profile button in the header with the player's grid rating
+// ("2,809", rank in the tooltip: "Grid Rating: Silver") and safety rating ("SR 40.62").
+
+function numberIn(text: string): number | null {
+  const match = text.replace(/,/g, "").match(/-?\d+(?:\.\d+)?/);
+  return match ? Number(match[0]) : null;
+}
+
+/**
+ * The player's ratings from a signed-in page's header, or null when the page has no profile
+ * button (signed out). Ratings are extra: a badge that stops parsing is left out (null) rather
+ * than failing the race list, and the stale-markup test keeps that from going unnoticed.
+ */
+export function parseDriverRatings(html: string): DriverRatings | null {
+  const menu = parse(html).querySelector(PROFILE_SELECTORS.menu);
+  if (!menu) return null;
+  const gridEl = menu.querySelector(PROFILE_SELECTORS.gridRating);
+  const safetyEl = menu.querySelector(PROFILE_SELECTORS.safetyRating);
+  const grid = gridEl ? numberIn(gridEl.text) : null;
+  const safety = safetyEl ? numberIn(safetyEl.text) : null;
+  if (grid === null && safety === null) return null;
+  const rank = (gridEl?.getAttribute("title") || "").match(/:\s*([A-Za-z]+)/)?.[1] ?? null;
+  return { grid, gridRank: rank, safety };
+}
 
 // --------------------------------------------------------------- daily races
 //
@@ -478,9 +514,14 @@ export function parseEventRaces(html: string, meta: EventMeta, now = Date.now())
  * Every upcoming daily race, with driver counts. Works without a session; with one, the
  * races the player is registered for say so.
  */
-export async function fetchDailyRaces(
-  session: AuthSession | null,
-): Promise<{ success: boolean; races?: DailyRace[]; error?: string; expired?: boolean; stale?: boolean }> {
+export async function fetchDailyRaces(session: AuthSession | null): Promise<{
+  success: boolean;
+  races?: DailyRace[];
+  ratings?: DriverRatings | null;
+  error?: string;
+  expired?: boolean;
+  stale?: boolean;
+}> {
   const who = session?.authenticated && session.cookies ? session : ANONYMOUS;
   try {
     const { ok, html } = await fetchHtml("/daily-races", who);
@@ -513,7 +554,7 @@ export async function fetchDailyRaces(
 
     const races = pages.flat().sort((a, b) => a.startTime.localeCompare(b.startTime));
     if (who !== ANONYMOUS) await attachRaceServers(who, races);
-    return { success: true, races };
+    return { success: true, races, ratings: who === ANONYMOUS ? null : parseDriverRatings(html) };
   } catch (err) {
     if (err instanceof ParserStaleError) {
       return { success: false, error: err.message, stale: true };

@@ -44,6 +44,10 @@ const CSS_PITFALLS: Array<[RegExp, string]> = [
   [/text-transform/i, "text-transform is ignored in Gameface"],
   [/(^|[;{\s])gap\s*:/i, "gap is not reliable in Gameface; use margins"],
   [/overflow(-y)?\s*:\s*(auto|scroll)/i, "overflow:auto does not scroll in Gameface (fine if a scroller replaces it)"],
+  [
+    /margin(-left|-right|-top|-bottom)?\s*:[^;}]*\bauto\b/i,
+    "auto margins are ignored in Gameface; use flex-grow or justify-content",
+  ],
 ];
 
 export interface AppLoaderBuild {

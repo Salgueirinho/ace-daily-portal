@@ -16,6 +16,7 @@ import type {
   ApiResponse,
   AuthSession,
   DailyRace,
+  DriverRatings,
   RaceClassification,
   RaceResultPage,
   SeriesStandings,
@@ -82,6 +83,8 @@ interface RaceCache {
 let raceCache: RaceCache | null = null;
 /** The last "the page markup changed" message; cleared by the next successful fetch. */
 let parserStale: string | null = null;
+/** The signed-in player's ratings from the last race-list fetch, keyed like the race cache. */
+let ratingsCache: { who: string; ratings: DriverRatings } | null = null;
 let inFlight: {
   who: string;
   generation: number;
@@ -148,6 +151,7 @@ function refresh(session: AuthSession | null): Promise<{ races?: DailyRace[]; er
         if (startedAt === generation) {
           raceCache = { who, at: Date.now(), races: result.races };
           writeDiskCache(who, result.races);
+          ratingsCache = result.ratings && who !== ANON_KEY ? { who, ratings: result.ratings } : null;
         }
         return { races: result.races };
       }
@@ -170,6 +174,7 @@ function refresh(session: AuthSession | null): Promise<{ races?: DailyRace[]; er
 /** Drop cached races and results (after a new sign-in or sign-out). */
 export function invalidateRaceCache(): void {
   raceCache = null;
+  ratingsCache = null;
   parserStale = null;
   resultsCache.clear();
   classificationCache.clear();
@@ -508,4 +513,13 @@ export async function withdrawFromRace(id: string): Promise<ApiResponse<DailyRac
   });
   void refresh(session);
   return cached ? { success: true, data: cached } : getDailyRace(id);
+}
+
+/**
+ * The signed-in player's grid and safety rating, as of the last race-list fetch, or null
+ * (signed out, or not fetched yet). Never another session's: the cache is keyed by cookies.
+ */
+export function driverRatings(): DriverRatings | null {
+  const session = signedInSession();
+  return session?.cookies && ratingsCache?.who === session.cookies ? ratingsCache.ratings : null;
 }

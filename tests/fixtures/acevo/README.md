@@ -10,7 +10,7 @@ The `csrf-token` meta value was replaced with `TEST_CSRF_TOKEN`. Nothing else wa
 These fixtures are deliberately anonymous. Do not replace them with signed-in captures:
 they would contain someone's registrations and session-specific markup.
 Login-only markup (practice servers, registration form, race server, the `/drivers/me/results`
-history) is covered by small synthetic snippets or synthetic fixture pages instead.
+history, the header's grid and safety rating in `profile-header.html`) is covered by small synthetic snippets or synthetic fixture pages instead.
 
 Results fixtures are synthetic, with fake names and ids, and only mirror the public page
 structure:

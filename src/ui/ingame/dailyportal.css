@@ -193,7 +193,7 @@
   height: 100vh;
   align-items: center;
   justify-content: center;
-  background-color: rgba(4, 5, 7, 0.66);
+  background-color: rgba(4, 5, 7, 0.35);
   z-index: 9100;
 }
 
@@ -201,11 +201,12 @@
   display: flex;
 }
 
+/* Centred on the screen (pinOverlay() puts the overlay at its corner) over a light dim. */
 #dailyportal .dpg-window {
   position: relative;
-  width: 88vw;
-  height: 88vh;
-  border-radius: 0.75rem;
+  width: 80vw;
+  height: 84vh;
+  border-radius: 0.5rem;
   border: 0.0625rem solid #2c3139;
   overflow: hidden;
 }

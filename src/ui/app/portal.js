@@ -84,6 +84,11 @@
         return String(value === undefined || value === null ? "" : value).toUpperCase();
     };
 
+    /** 2809 -> "2,809" (no Intl in Gameface). */
+    const thousands = function (value) {
+        return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    };
+
     /**
      * One line of parts (already escaped HTML) for a `.dp-line` container. Gameface puts text
      * that sits beside an inline tag on lines of its own, so a line that needs a tag (a live
@@ -296,6 +301,7 @@
         '    <div class="dp-top-right">',
         '      <div class="dp-clock" data-ref="clock">--:--</div>',
         '      <div class="dp-conn" data-ref="conn"><span class="dp-dot"></span><span data-ref="connText">CONNECTING</span></div>',
+        '      <div class="dp-ratings" data-ref="ratings"></div>',
         '      <button class="dp-account" data-ref="account" data-action="auth"></button>',
         '      <button class="dp-icon" data-action="refresh" data-ref="refreshBtn">REFRESH</button>',
         '      <button class="dp-icon dp-icon--close dp-only-game" data-action="close">CLOSE</button>',
@@ -1210,6 +1216,22 @@
             refs.account.innerHTML = authed()
                 ? '<span class="dp-account-dot"></span><span>' + esc(upper(s.auth.username || "SIGNED IN")) + "</span>"
                 : '<span class="dp-account-dot"></span><span>' + (signingIn ? "SIGNING IN&hellip;" : expired ? "SIGN-IN EXPIRED" : "SIGN IN") + "</span>";
+
+            // acevo.gg's header ratings, read with the race list; nothing until the first fetch.
+            const ratings = authed() && s.auth.ratings;
+            const ratingHtml = function (label, value) {
+                const next = ratingsHtml ? " dp-rating--next" : "";
+                return '<div class="dp-rating' + next + '"><span class="dp-rating-label">' + label + "</span><b>" + value + "</b></div>";
+            };
+            let ratingsHtml = "";
+            if (ratings && typeof ratings.grid === "number") {
+                ratingsHtml += ratingHtml("GRID" + (ratings.gridRank ? " &middot; " + esc(upper(ratings.gridRank)) : ""), thousands(ratings.grid));
+            }
+            if (ratings && typeof ratings.safety === "number") {
+                ratingsHtml += ratingHtml("SAFETY", "SR " + ratings.safety.toFixed(2));
+            }
+            refs.ratings.innerHTML = ratingsHtml;
+            refs.ratings.className = "dp-ratings" + (ratingsHtml ? " is-shown" : "");
 
             const view = function (key, label, hotkey) {
                 return '<button class="dp-view' + (s.view === key ? " is-active" : "") + '" data-action="view" data-value="' + key + '">' +

@@ -486,8 +486,21 @@
             keyEl.className = "dpg-key" + (key ? " is-shown" : "");
         };
 
+        /**
+         * The root sits at the top-left of whatever box the page gives it, and in the menus that
+         * box starts some way in from the screen's corner. The overlay is screen-sized (vw/vh),
+         * so it is moved back by that offset or its right and bottom edges run off the screen.
+         */
+        const pinOverlay = function () {
+            if (typeof root.getBoundingClientRect !== "function") return;
+            const box = root.getBoundingClientRect();
+            overlay.style.left = -(box.left || 0) + "px";
+            overlay.style.top = -(box.top || 0) + "px";
+        };
+
         const setOpen = function (on) {
             st.open = Boolean(on);
+            if (st.open) pinOverlay();
             overlay.className = "dpg-overlay" + (st.open ? " is-open" : "");
             layoutLauncher();
             if (st.transport) {

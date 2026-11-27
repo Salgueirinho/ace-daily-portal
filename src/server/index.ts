@@ -4,6 +4,7 @@ import { checkSession } from "./acevo.ts";
 import {
   copyJoinString,
   copyText,
+  driverRatings,
   getDailyRace,
   getRaceClassification,
   getRegistrationForm,
@@ -100,7 +101,12 @@ async function serveStaticFile(path: string, request: Request): Promise<Response
 /** Sign-in state plus the progress of a one-click Steam sign-in, if one is running. */
 function authStatus() {
   const signIn = steamLoginState();
-  return { ...getAuthStatus(), signIn: signIn.state === "idle" ? undefined : signIn };
+  const status = getAuthStatus();
+  return {
+    ...status,
+    ratings: status.authenticated ? (driverRatings() ?? undefined) : undefined,
+    signIn: signIn.state === "idle" ? undefined : signIn,
+  };
 }
 
 async function readJson(request: Request): Promise<Record<string, unknown>> {
@@ -376,12 +382,16 @@ const notifications = new NotificationCenter({
 const createBridge = () =>
   startBridge({
     handler: dispatch,
-    snapshot: async () => ({
-      auth: authStatus(),
+    snapshot: async () => {
       // A longer freshness window here: the heartbeat alone refreshes acevo.gg at most every 2 min.
-      races: await listDailyRaces({ freshMs: 2 * 60_000 }),
-      notifications: { events: notifications.recentEvents() },
-    }),
+      // The race list goes first: the fetch that refreshes it also reads the driver ratings.
+      const races = await listDailyRaces({ freshMs: 2 * 60_000 });
+      return {
+        auth: authStatus(),
+        races,
+        notifications: { events: notifications.recentEvents() },
+      };
+    },
   });
 
 let bridge = createBridge();
