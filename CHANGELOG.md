@@ -78,8 +78,7 @@ Notes from before the first release, under the version numbers used at the time.
   just "Bun".
 - **Signing hook** for [SignPath Foundation](https://signpath.org/) in the release workflow:
   upload unsigned exe → sign → verify `Get-AuthenticodeSignature` → checksums. Off until
-  `SIGNPATH_ENABLED` and the SignPath variables/secrets exist; see
-  [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md).
+  `SIGNPATH_ENABLED` and the SignPath variables/secrets exist.
 - **Diagnostics** for bug reports: `POST /api/diagnostics` and `/api/diagnostics/copy`, `bun run cli
   diagnostics [--print]`, and a **DIAGNOSTICS** button in the portal footer (browser and game).
   It writes one sanitized text file (doctor report + `[DailyPortal]` log lines + `companion.log`)

@@ -135,6 +135,32 @@
 
 .dp-sep { color: var(--dim); }
 
+/* A line of parts built by lineHtml(): Gameface stacks text that sits beside inline tags. */
+.dp-line {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-width: 0;
+}
+
+.dp-line > span,
+.dp-line > a {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.dp-line > span:first-child {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dp-mid {
+  margin: 0 0.375rem;
+  color: var(--dim);
+}
+
 .dp-spinner {
   display: block;
   width: 0.75rem;
@@ -1715,7 +1741,17 @@
   color: var(--muted);
 }
 
-.dp-modal-fine a { color: var(--soft); }
+.dp-modal-fine.dp-line { margin-top: 0.375rem; }
+
+.dp-modal-link {
+  margin-left: 0.25rem;
+  color: var(--soft);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.dp-modal-link:hover { color: #ffffff; }
 
 .dp-modal-actions {
   display: flex;
@@ -1724,7 +1760,11 @@
   margin-top: 1.25rem;
 }
 
-.dp-modal-actions .dp-btn { margin-left: 0.5rem; }
+.dp-modal-actions .dp-btn {
+  flex-shrink: 0;
+  margin-left: 0.5rem;
+  white-space: nowrap;
+}
 
 .dp-skeleton-lines div {
   height: 2.75rem;
@@ -1841,6 +1881,7 @@
 }
 
 .dp-car-radio {
+  display: block;
   flex-shrink: 0;
   width: 1rem;
   height: 1rem;

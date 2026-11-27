@@ -2,7 +2,7 @@
  * Best-effort desktop notifications for race events.
  *
  * Windows uses a PowerShell toast (the shell's own AppUserModelID, so no install step);
- * macOS uses osascript; Linux uses notify-send. Failures are silent: the portal still has
+ * Linux uses notify-send. Failures are silent: the portal still has
  * its in-game/in-app notifications.
  */
 import { notificationsEnabled } from "./notifications.ts";
@@ -26,10 +26,6 @@ export function windowsToastScript(title: string, body: string): string {
   ].join("\n");
 }
 
-function appleScript(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, " ");
-}
-
 /** The command to run, or null on an unsupported platform. Exported for tests. */
 export function notificationCommand(platform: NodeJS.Platform, title: string, body: string): string[] | null {
   if (platform === "win32") {
@@ -37,9 +33,6 @@ export function notificationCommand(platform: NodeJS.Platform, title: string, bo
     // No -WindowStyle Hidden: the helper shares the companion's console, so that switch hides
     // the companion's own window. desktopNotify() spawns it with windowsHide instead.
     return ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded];
-  }
-  if (platform === "darwin") {
-    return ["osascript", "-e", `display notification "${appleScript(body)}" with title "${appleScript(title)}"`];
   }
   if (platform === "linux") {
     return ["notify-send", "-a", "ACE Daily Portal", title, body];

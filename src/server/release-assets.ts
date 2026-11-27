@@ -5,7 +5,7 @@
  * platform is a row here plus a build job; the updater then finds the asset by name and
  * never has to guess an extension or an architecture.
  */
-export type ReleasePlatform = "win32" | "linux" | "darwin";
+export type ReleasePlatform = "win32" | "linux";
 export type ReleaseArch = "x64" | "arm64";
 
 export interface ReleaseTarget {
@@ -22,8 +22,6 @@ export const RELEASE_TARGETS: ReleaseTarget[] = [
   { platform: "win32", arch: "x64", asset: "DailyPortal.exe", bunTarget: "bun-windows-x64" },
   { platform: "linux", arch: "x64", asset: "DailyPortal-linux-x64", bunTarget: "bun-linux-x64" },
   { platform: "linux", arch: "arm64", asset: "DailyPortal-linux-arm64", bunTarget: "bun-linux-arm64" },
-  { platform: "darwin", arch: "arm64", asset: "DailyPortal-darwin-arm64", bunTarget: "bun-darwin-arm64" },
-  { platform: "darwin", arch: "x64", asset: "DailyPortal-darwin-x64", bunTarget: "bun-darwin-x64" },
 ];
 
 /** The target this process should update, or null on a platform the project does not ship. */
@@ -41,7 +39,7 @@ export function assetName(platform: NodeJS.Platform = process.platform, arch: st
 }
 
 /**
- * The file the updater downloads. Windows ships the exe raw; Linux/macOS publish a gzip of
+ * The file the updater downloads. Windows ships the exe raw; Linux publishes a gzip of
  * the same binary, because the tarball is for first installs and the updater only needs one
  * file. The checksum list covers this download, not the unpacked binary.
  */
@@ -59,7 +57,7 @@ export function targetName(target: ReleaseTarget): string {
   return `${target.platform === "win32" ? "windows" : target.platform}-${target.arch}`;
 }
 
-/** Look up a target by its CLI name (`linux-x64`, `darwin-arm64`, ...). */
+/** Look up a target by its CLI name (`linux-x64`, `windows-x64`, ...). */
 export function targetByName(name: string): ReleaseTarget | null {
   return RELEASE_TARGETS.find((target) => targetName(target) === name) ?? null;
 }

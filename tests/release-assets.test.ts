@@ -18,14 +18,12 @@ describe("release assets", () => {
     expect(assetName("win32", "arm64")).toBe("DailyPortal.exe");
     expect(assetName("linux", "x64")).toBe("DailyPortal-linux-x64");
     expect(assetName("linux", "arm64")).toBe("DailyPortal-linux-arm64");
-    expect(assetName("darwin", "arm64")).toBe("DailyPortal-darwin-arm64");
-    expect(assetName("darwin", "x64")).toBe("DailyPortal-darwin-x64");
   });
 
   test("the updater downloads a gzip off Windows", () => {
     expect(downloadAssetName("win32", "x64")).toBe("DailyPortal.exe");
     expect(downloadAssetName("linux", "x64")).toBe("DailyPortal-linux-x64.gz");
-    expect(downloadAssetName("darwin", "arm64")).toBe("DailyPortal-darwin-arm64.gz");
+    expect(assetName("darwin", "arm64")).toBeNull();
     expect(downloadAssetName("freebsd", "x64")).toBeNull();
   });
 
@@ -38,7 +36,7 @@ describe("release assets", () => {
   test("CLI names round-trip and the table has no duplicates", () => {
     for (const target of RELEASE_TARGETS) {
       expect(targetByName(targetName(target))).toBe(target);
-      expect(targetName(target)).toMatch(/^(windows|linux|darwin)-(x64|arm64)$/);
+      expect(targetName(target)).toMatch(/^(windows|linux)-(x64|arm64)$/);
     }
     expect(new Set(RELEASE_TARGETS.map((target) => target.asset)).size).toBe(RELEASE_TARGETS.length);
     expect(new Set(RELEASE_TARGETS.map((target) => target.bunTarget)).size).toBe(RELEASE_TARGETS.length);

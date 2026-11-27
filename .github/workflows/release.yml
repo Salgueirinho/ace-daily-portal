@@ -188,8 +188,8 @@ jobs:
         run: Copy-Item dist/DailyPortal.exe DailyPortal.exe
 
       # Free OSS signing via SignPath Foundation. Disabled until the repository is public,
-      # released and accepted; see docs/CODE_SIGNING.md. Enable with the repository variable
-      # SIGNPATH_ENABLED=true and the four secrets/variables it lists.
+      # released and accepted. Enable with the repository variable SIGNPATH_ENABLED=true plus the
+      # SIGNPATH_API_TOKEN secret and the organization, project and policy variables below.
       - name: Upload the unsigned exe for signing
         if: vars.SIGNPATH_ENABLED == 'true'
         id: unsigned

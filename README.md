@@ -2,12 +2,20 @@
 
 The [acevo.gg](https://acevo.gg) daily races inside Assetto Corsa EVO: every upcoming race with its driver count and a countdown, in the main menu and in the car, and registering or withdrawing in one click.
 
+![Registering for a GT3 race from the portal in AC EVO's main menu: pick a start time, choose a car, and you're on the grid](docs/media/register.gif)
+
+| Every race, in the main menu | Choose your car |
+| --- | --- |
+| ![The portal's series view in AC EVO's main menu, with each series' start times and driver counts](docs/media/menu.png) | ![The car picker for a GT3 Sprint Cup race](docs/media/car-picker.png) |
+| **On the grid, with the countdown** | **The launcher on the HUD (F7)** |
+| ![The portal after registering: the countdown to lights out and a practice server to join](docs/media/on-the-grid.png) | ![In the car at Suzuka, with the Daily Portal launcher at the top right showing 8 minutes to the race](docs/media/hud.png) |
+
 ## For players: install in two steps
 
 1. **Download `DailyPortal.exe`** from the releases page and run it. It installs the in-game portal into `Saved Games\ACE`, offers to install the [ACE UI App Loader](https://github.com/dreasgrech/ACEUIAppLoader) release that matches your game version (the free community mod the portal runs in, checked against the release's published SHA-256), and then runs in the background with an icon next to the clock: no terminal, no window. A settings page opens in your browser the first time (App Loader, start with AC EVO, updates). No other downloads, no command line.
 2. **Start AC EVO.** Click **DAILY PORTAL** (top right) or press **F7**. You can browse every race straight away. To register, press **SIGN IN WITH STEAM**: a sign-in window opens on your desktop (Alt+Tab), you sign in on Steam's own page, and it closes by itself. In the menus, a controller works too: the D-pad or left stick moves through the portal, **A** confirms and **B** goes back (over the HUD the same buttons drive the car, so the mouse stays in charge there).
 
-Windows may show a **SmartScreen** warning because the exe is not code-signed yet: choose **More info → Run anyway**. The release page publishes `SHA256SUMS.txt` if you want to verify the download (`Get-FileHash .\DailyPortal.exe -Algorithm SHA256`). The signing setup and the current state are in [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md).
+Windows may show a **SmartScreen** warning because the exe is not code-signed yet: choose **More info → Run anyway**. The release page publishes `SHA256SUMS.txt` if you want to verify the download (`Get-FileHash .\DailyPortal.exe -Algorithm SHA256`).
 
 ### Linux (Steam/Proton)
 
@@ -16,8 +24,6 @@ Windows may show a **SmartScreen** warning because the exe is not code-signed ye
 3. The portal is at http://127.0.0.1:41920, and the same **DAILY PORTAL** button / **F7** works in the game. Session, settings and `companion.log` live in `~/.local/share/ACE Daily Portal`.
 
 A packaged Linux build installs its own updates exactly like the Windows exe: verified download, swap on quit, previous binary kept as `.bak`. A source checkout still only checks for updates. There is no tray icon on Linux (there is no dependency-free native tray API), so use the Steam launch option or launch at login. The full walkthrough is in [docs/INSTALL-LINUX.md](docs/INSTALL-LINUX.md).
-
-macOS is **not shipped yet**. AC EVO has no native macOS build; a macOS companion would only serve the browser portal or a CrossOver/Whisky setup.
 
 Once you are booked, the portal warns you in game and on the desktop 10 minutes before the race and when your server opens. Registration openings are announced once per series. **MY RESULTS** keeps your finished races, shows the full classification of any of them, and opens the series standings for that class.
 
@@ -54,11 +60,7 @@ Steam replaces `%command%` with the game's own launch command. The companion sta
 
 **What acevo.gg shares.** Races, tracks, conditions and driver counts are public; the portal reads them without an account. acevo.gg does not publish who is registered for an upcoming race (only a count), so the portal shows the count.
 
-## Code signing
-
-The release workflow has a [SignPath Foundation](https://signpath.org/) hook for free open-source Authenticode signing. It is **not enabled yet**: until a certificate is approved and the repository variable `SIGNPATH_ENABLED` is set, `DailyPortal.exe` is unsigned and SmartScreen shows the warning above. The exact setup, verification and alternatives are in [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md).
-
-**Code signing policy (when enabled).** Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org). Committers, reviewers and approvers are the repository owner ([Salgueirinho](https://github.com/Salgueirinho)); every release is built from this repository by the tagged GitHub Actions workflow and needs manual approval before signing. Privacy: the companion talks to acevo.gg (races, results, sign-in), GitHub (release and App Loader metadata) and opens your browser for Steam sign-in; it has no analytics and uploads nothing. Diagnostics stay local. Uninstall by removing the `dailyportal` folder and the App Loader marker/mod as described above.
+**Privacy.** The companion talks to acevo.gg (races, results, sign-in), GitHub (release and App Loader metadata) and opens your browser for Steam sign-in; it has no analytics and uploads nothing. Diagnostics stay local. Uninstall by removing the `dailyportal` folder and the App Loader marker/mod as described above.
 
 ---
 
@@ -139,12 +141,11 @@ ace-daily-portal/
 │   └── scripts/                # Build & dev runners
 │       ├── dev.ts              # Starts the server, checks the vendor submodule
 │       ├── build-app-loader.ts # Packages the ACE UI App Loader app
-│       ├── build-binaries.ts   # Windows/Linux/macOS release binaries
+│       ├── build-binaries.ts   # Windows/Linux release binaries
 │       ├── discover-ace.ts     # Locates AC EVO paths on this PC
 │       └── test-mcp.ts         # Quick MCP client smoke test
 ├── docs/
 │   ├── COMPATIBILITY.md        # Tested game build ↔ App Loader pairs
-│   ├── CODE_SIGNING.md         # SignPath/OV routes and the current status
 │   └── INSTALL-LINUX.md        # Tarball, autostart and Steam wrapper
 ├── vendor/                     # Third-party tools, as git submodules
 │   └── ACEUIAppLoader/         # github.com/dreasgrech/ACEUIAppLoader
@@ -160,7 +161,7 @@ ace-daily-portal/
 - [Bun](https://bun.sh/) 1.4+
 - Git
 - To run a packaged companion: nothing else (Bun compiles the runtime in). Builds are
-  published for Windows and Linux; macOS is not shipped yet.
+  published for Windows and Linux.
 
 ### Install dependencies & vendor submodules
 
@@ -177,7 +178,7 @@ bun run dev
 
 Then open http://127.0.0.1:41920 in your browser. You get a countdown to your next booked race, events grouped by series with their schedule, driver counts, live / closing-soon / not-open-yet states, filters by status and car class, a car picker, and a confirmation before withdrawing. Signed in, **RESULTS** adds your finished races, each race's full classification and the season standings.
 
-`bun run start` runs the same setup-and-serve flow as the packaged companion. `bun run build:exe` builds the Windows exe, `bun run build:linux` the Linux x64/arm64 binaries, and `bun run build:binaries <target>` any row of [`src/server/release-assets.ts`](src/server/release-assets.ts). Each is a single file with the Bun runtime, the UI and the in-game app embedded, written to `dist/`. `bun run build:macos` exists for a future macOS artifact but is not part of a release. Race data always comes from acevo.gg: the public pages without a session, the signed-in ones with it.
+`bun run start` runs the same setup-and-serve flow as the packaged companion. `bun run build:exe` builds the Windows exe, `bun run build:linux` the Linux x64/arm64 binaries, and `bun run build:binaries <target>` any row of [`src/server/release-assets.ts`](src/server/release-assets.ts). Each is a single file with the Bun runtime, the UI and the in-game app embedded, written to `dist/`. Race data always comes from acevo.gg: the public pages without a session, the signed-in ones with it.
 
 The in-game version can be previewed in a browser at http://127.0.0.1:41920/ingame/ (press F7 to open it).
 
@@ -325,7 +326,7 @@ The companion checks the race list every 15 seconds and announces state changes,
 
 Delivery:
 
-- **Desktop** — a Windows toast via PowerShell, `osascript` on macOS, or `notify-send` on Linux. Disable with `ACE_DAILY_PORTAL_NOTIFICATIONS=off`.
+- **Desktop** — a Windows toast via PowerShell, or `notify-send` on Linux. Disable with `ACE_DAILY_PORTAL_NOTIFICATIONS=off`.
 - **In game** — `bridge.json` carries recent events; the portal shows a 9-second toast. The app's options include a **Race notifications** switch.
 - Seen event ids are persisted, so restarts and page reloads do not repeat a warning.
 
@@ -337,7 +338,7 @@ The thing players keep running (`DailyPortal.exe` or `bun run start`) also handl
 
 - **Tray icon (Windows)** — right-click for *Open portal*, *Check for updates*, *Update automatically* and *Quit*. If PowerShell/WinForms is missing, the companion just runs without it. `--no-tray` turns it off.
 - **Launch at login** — `DailyPortal.exe --startup` (or `bun run cli startup on`) writes a minimized Startup-folder shortcut; Linux writes a freedesktop autostart `.desktop` entry that runs the packaged binary in the background. `--no-startup` removes it, as does the CLI's `startup off`.
-- **Automatic updates** — on by default (`bun run cli auto-update on|off`). A newer release is downloaded in the background and checked against the release's `SHA256SUMS.txt`, then installed by `install.cmd` on Windows or `install.sh` on Linux when the companion closes; the previous binary is kept as `<binary>.bak`. If the companion is force-killed before that script runs, the staged binary installs on the next start. Only a packaged binary can replace itself: a source checkout still checks, and only shows the release. macOS is not shipped yet.
+- **Automatic updates** — on by default (`bun run cli auto-update on|off`). A newer release is downloaded in the background and checked against the release's `SHA256SUMS.txt`, then installed by `install.cmd` on Windows or `install.sh` on Linux when the companion closes; the previous binary is kept as `<binary>.bak`. If the companion is force-killed before that script runs, the staged binary installs on the next start. Only a packaged binary can replace itself: a source checkout still checks, and only shows the release.
 - **Close with the game** — started by the Steam launch option, the companion watches for AC EVO's process and exits with it (no relaunch). It only does so after it has seen the game at least once, so a companion launched at login is never mistaken for one whose game just quit.
 - **Update check** — one GitHub releases lookup per session (`/api/update`, cached 6 h). A newer tag shows in the portal footer and on the companion's first screen; the tray's *Check for updates* forces a fresh check and toasts the result. Offline, rate-limited or release-less repositories simply show nothing. `ACE_DAILY_PORTAL_UPDATE_CHECK=off` disables the lookup and the download.
 
