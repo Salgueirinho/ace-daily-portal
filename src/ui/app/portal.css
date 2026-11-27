@@ -1466,6 +1466,11 @@
 
 .dp-fact b.has-drivers { color: var(--green); }
 
+/* Practice / qualifying / race: three smaller boxes under the drivers count. */
+.dp-facts--sessions { margin-top: 0.75rem; }
+.dp-facts--sessions .dp-fact { padding: 0.5rem 0.625rem; }
+.dp-facts--sessions .dp-fact b { font-size: 1rem; white-space: nowrap; }
+
 .dp-fact span {
   font-size: 0.5rem;
   font-weight: 900;

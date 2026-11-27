@@ -1,3 +1,16 @@
+/** One session's length as acevo.gg shows it: "20 min" or "3 laps". */
+export interface SessionLength {
+  value: number;
+  unit: "min" | "laps";
+}
+
+/** Practice, qualifying and race lengths from the event card; a missing box is null. */
+export interface RaceSessions {
+  practice: SessionLength | null;
+  qualifying: SessionLength | null;
+  race: SessionLength | null;
+}
+
 export interface DailyRace {
   id: string;
   series: string;
@@ -13,7 +26,10 @@ export interface DailyRace {
   startTime: string;
   registrationOpens: string;
   registrationCloses: string;
+  /** The whole event, practice to flag ("You will need 28min+"); used to tell when it is over. */
   durationMinutes: number;
+  /** Each session's length, from the event card; null when the card has none. */
+  sessions?: RaceSessions | null;
   splits: number;
   registeredSplit: number | null;
   gridRatingMin: number;

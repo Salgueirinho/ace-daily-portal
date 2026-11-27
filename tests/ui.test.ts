@@ -931,3 +931,53 @@ describe("a booked race that has started", () => {
     expect(hero.querySelector('[data-action="join"][data-value="race"]')?.textContent).toBe("JOIN RACE");
   });
 });
+
+describe("session lengths", () => {
+  const sessions = {
+    practice: { value: 3, unit: "min" },
+    qualifying: { value: 5, unit: "min" },
+    race: { value: 3, unit: "laps" },
+  };
+
+  test("the race detail shows practice, qualifying and race, and the timeline the race", async () => {
+    const win = makeWindow();
+    evaluatePortal(win, {
+      "/api/daily-races": {
+        success: true,
+        data: [
+          makeRace({
+            sessions,
+            registrationOpens: new Date(Date.now() - 3_600_000).toISOString(),
+            registrationCloses: new Date(Date.now() + 2 * 3_600_000 - 60_000).toISOString(),
+          }),
+        ],
+        at: Date.now(),
+      },
+      "/auth/status": { success: true, data: { authenticated: false } },
+      "/api/update": { success: true, data: null },
+    });
+    const { root } = mountPortal(win);
+    await flush();
+
+    const boxes = root.querySelector(".dp-facts--sessions") as unknown as HTMLElement;
+    expect(boxes.textContent).toContain("3 MINPRACTICE");
+    expect(boxes.textContent).toContain("5 MINQUALIFYING");
+    expect(boxes.textContent).toContain("3 LAPSRACE");
+    expect(root.querySelector(".dp-phase--race")?.textContent).toContain("RACE · 3 LAPS");
+    expect(root.querySelector(".dp-detail")?.textContent).not.toContain("MINUTES");
+  });
+
+  test("without sessions the detail keeps the event's total minutes", async () => {
+    const win = makeWindow();
+    evaluatePortal(win, {
+      "/api/daily-races": { success: true, data: [makeRace()], at: Date.now() },
+      "/auth/status": { success: true, data: { authenticated: false } },
+      "/api/update": { success: true, data: null },
+    });
+    const { root } = mountPortal(win);
+    await flush();
+
+    expect(root.querySelector(".dp-facts--sessions")).toBeNull();
+    expect(root.querySelector(".dp-detail")?.textContent).toContain("MINUTES");
+  });
+});

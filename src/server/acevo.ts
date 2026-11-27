@@ -9,7 +9,9 @@ import type {
   RaceClassificationRow,
   RaceResult,
   RaceResultPage,
+  RaceSessions,
   SeriesStandings,
+  SessionLength,
   StandingsRow,
 } from "./types.ts";
 
@@ -172,6 +174,10 @@ const DAILY_SELECTORS = {
   logo: ".championship-logo img",
   notes: ".event-notes",
   hidden: ".sr-only, .visually-hidden",
+  // The Practice / Qualifying / Race boxes: "3 min", "20 min" or "3 laps" over a label.
+  session: ".card.text-center",
+  sessionValue: ".title-400",
+  sessionLabel: ".label",
 } as const;
 
 const EVENT_SELECTORS = {
@@ -314,6 +320,26 @@ export interface EventMeta {
   trackLayout: string;
   conditions: string;
   thumbnail: string;
+  sessions?: RaceSessions | null;
+}
+
+/**
+ * The card's session boxes. Extra information: boxes that stop parsing leave `sessions` null
+ * (the portal then shows nothing for them) instead of failing the race list.
+ */
+function cardSessions(card: ReturnType<typeof parse>): RaceSessions | null {
+  const sessions: RaceSessions = { practice: null, qualifying: null, race: null };
+  for (const box of card.querySelectorAll(DAILY_SELECTORS.session)) {
+    const label = box.querySelector(DAILY_SELECTORS.sessionLabel)?.text.trim().toLowerCase() ?? "";
+    const text = (box.querySelector(DAILY_SELECTORS.sessionValue)?.text ?? "").replace(/\s+/g, " ").trim();
+    const match = text.match(/^(\d+)\s*(min|mins|minutes?|laps?)\b/i);
+    if (!match) continue;
+    const length: SessionLength = { value: Number(match[1]), unit: /^lap/i.test(match[2]) ? "laps" : "min" };
+    if (label === "practice") sessions.practice = length;
+    else if (label === "qualifying") sessions.qualifying = length;
+    else if (label === "race") sessions.race = length;
+  }
+  return sessions.practice || sessions.qualifying || sessions.race ? sessions : null;
 }
 
 function splitTrack(text: string): [string, string] {
@@ -356,6 +382,7 @@ export function parseEventCards(html: string): EventMeta[] {
       trackLayout,
       conditions: cardField(card, "Conditions"),
       thumbnail: picture,
+      sessions: cardSessions(card),
     });
   }
 
@@ -519,6 +546,7 @@ export function parseEventRaces(html: string, meta: EventMeta, now = Date.now())
       registrationOpens: opensBeforeMs ? new Date(startMs - opensBeforeMs).toISOString() : "",
       registrationCloses: closesBeforeMs ? new Date(startMs - closesBeforeMs).toISOString() : "",
       durationMinutes: duration,
+      sessions: meta.sessions ?? null,
       splits: 0,
       registeredSplit: null,
       gridRatingMin: 0,

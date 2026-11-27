@@ -69,6 +69,11 @@ describe("parseEventCards", () => {
       trackLayout: "GP",
       conditions: "Cloudy No Pitstops",
       thumbnail: "https://cdn.thesimgrid.com/lkp98bnntbfn2a9byzixs95hnasl",
+      sessions: {
+        practice: { value: 3, unit: "min" },
+        qualifying: { value: 5, unit: "min" },
+        race: { value: 20, unit: "min" },
+      },
     });
   });
 
@@ -423,5 +428,36 @@ describe("race server on the current registration page", () => {
     const info = parseRaceServer(practiceOnly, NOW);
 
     expect(info.server).toBeNull();
+  });
+});
+
+describe("session lengths", () => {
+  test("reads practice, qualifying and race from each event card", () => {
+    const events = parseEventCards(dailyRacesHtml);
+    const gt4 = events.find((e) => e.series === "GT4 Super Sprint");
+    const eifel = events.find((e) => e.series === "Fanatec Eifel Trophy");
+
+    expect(gt4?.sessions).toEqual({
+      practice: { value: 3, unit: "min" },
+      qualifying: { value: 5, unit: "min" },
+      race: { value: 20, unit: "min" },
+    });
+    expect(eifel?.sessions?.race).toEqual({ value: 3, unit: "laps" });
+  });
+
+  test("every race carries its event's sessions", () => {
+    const meta = parseEventCards(dailyRacesHtml).find((e) => e.eventId === GT4.eventId)!;
+    const races = parseEventRaces(eventHtml, meta, NOW);
+
+    expect(races.length).toBeGreaterThan(0);
+    expect(races.every((r) => r.sessions?.race?.value === 20)).toBe(true);
+  });
+
+  test("renamed session boxes leave the sessions out, not the race list", () => {
+    const renamed = dailyRacesHtml.replace(/title-400/g, "title-big");
+    const events = parseEventCards(renamed);
+
+    expect(events.length).toBe(5);
+    expect(events.every((e) => e.sessions === null)).toBe(true);
   });
 });
