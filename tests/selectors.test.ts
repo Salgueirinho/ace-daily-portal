@@ -23,6 +23,7 @@ const FIXTURE_GROUPS: Record<keyof typeof ACEVO_SELECTORS, string[]> = {
     "practice-servers.html",
     "race-server-countdown.html",
     "race-server-live.html",
+    "race-server-card.html",
   ],
   history: ["driver-results.html"],
   classification: ["event-results.html"],

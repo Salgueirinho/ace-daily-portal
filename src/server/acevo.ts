@@ -93,10 +93,39 @@ function fetchEventPage(session: AuthSession, eventId: string): Promise<string> 
   return html;
 }
 
+/**
+ * Registrations seen while their race was upcoming, by race id. If a started race's row
+ * drops both the `user_registered` class and the registration link, this keeps it yours
+ * (and its race server reachable) until it ends. A row that reads open or closed again
+ * (a withdrawal) forgets it; a sign-in change clears it with the event pages.
+ */
+const knownRegistrations = new Map<string, string>();
+
+export function rememberRegistrations(races: DailyRace[], now = Date.now()): void {
+  for (const race of races) {
+    const id = race.acevoRaceId;
+    if (!id) continue;
+    if (race.status === "registered" && race.acevoRegistrationPath) {
+      knownRegistrations.set(id, race.acevoRegistrationPath);
+    } else if (race.status === "in_progress") {
+      const path = knownRegistrations.get(id);
+      const end = Date.parse(race.startTime) + Math.max(race.durationMinutes, 30) * 60_000;
+      if (path && end > now) {
+        race.status = "registered";
+        race.acevoRegistrationPath = path;
+        race.acevoRegisterFormPath = undefined;
+      }
+    } else {
+      knownRegistrations.delete(id);
+    }
+  }
+}
+
 /** Forget cached event pages after a change (register/withdraw) or a new sign-in. */
 export function invalidateEventPages(eventId?: string): void {
   if (!eventId) {
     eventPageCache.clear();
+    knownRegistrations.clear();
     return;
   }
   eventPageCache.delete(`user:${eventId}`);
@@ -159,6 +188,8 @@ const EVENT_SELECTORS = {
   lobbyName: "dl .ff-code",
   lobbyFallback: "span",
   serverDetails: "[class*='-server-details']",
+  // The registration page's countdown card: its COPY DETAILS button carries the race server's join string.
+  raceServerJoin: ".event-countdown-card .copy-to-clipboard[data-value]",
   serverField: (suffix: string) => `span[class*='-server-${suffix}']`,
   countdownUnit: "[data-unit]",
   countdown: "[data-countdown-target]",
@@ -395,7 +426,10 @@ export interface RaceServerInfo {
 
 export function parseRaceServer(html: string, now = Date.now()): RaceServerInfo {
   const root = parse(html);
-  const details = root.querySelector(EVENT_SELECTORS.serverDetails);
+  // Older pages had a dedicated server-details button; current ones put the join string on the
+  // countdown card's COPY DETAILS button (the practice lobbies' buttons live elsewhere).
+  const details =
+    root.querySelector(EVENT_SELECTORS.serverDetails) ?? root.querySelector(EVENT_SELECTORS.raceServerJoin);
   const join = details?.getAttribute("data-value")?.trim() ?? "";
   const field = (suffix: string) => {
     const el = root.querySelector(EVENT_SELECTORS.serverField(suffix));
@@ -438,6 +472,11 @@ export async function fetchRaceServer(session: AuthSession, registrationPath: st
   return info;
 }
 
+/** `/user_championships/9876` is a registration; `/user_championships/new?...` is not. */
+function isRegistrationPath(href: string): boolean {
+  return /^\/user_championships\/\d+(?:[/?#]|$)/.test(href);
+}
+
 export function parseEventRaces(html: string, meta: EventMeta, now = Date.now()): DailyRace[] {
   const root = parse(html);
   const practiceServers = parsePracticeServers(html);
@@ -455,8 +494,14 @@ export function parseEventRaces(html: string, meta: EventMeta, now = Date.now())
     const startMs = Date.parse(startTime);
 
     const statusClass = row.querySelector(EVENT_SELECTORS.status)?.getAttribute("class") ?? "";
-    const status = mapStatus(statusClass, startMs, now);
-    if (status === "drop") continue;
+    const mapped = mapStatus(statusClass, startMs, now);
+    if (mapped === "drop") continue;
+    // Once a race starts its status class says so and no longer says `user_registered`, but
+    // the row still links to the player's registration: a race you are in stays yours, or
+    // the portal would lose its race server (and JOIN RACE) the moment it goes live.
+    const registrationHref = row.querySelector(EVENT_SELECTORS.registration)?.getAttribute("href") ?? "";
+    const mine = mapped === "registered" || /user_registered/.test(statusClass) || isRegistrationPath(registrationHref);
+    const status: DailyRace["status"] = mine ? "registered" : mapped;
 
     const badge = row.querySelector(EVENT_SELECTORS.badge)?.text.replace(/[^\d]/g, "");
     const [rowTrack, rowLayout] = splitTrack(row.querySelector(EVENT_SELECTORS.track)?.text ?? "");
@@ -486,15 +531,10 @@ export function parseEventRaces(html: string, meta: EventMeta, now = Date.now())
       thumbnail: meta.thumbnail,
       acevoEventId: meta.eventId,
       acevoRaceId: raceId,
-      acevoRegistrationPath:
-        status === "registered" || /user_registered/.test(statusClass)
-          ? (row.querySelector(EVENT_SELECTORS.registration)?.getAttribute("href") ?? undefined)
-          : undefined,
-      acevoRegisterFormPath:
-        status === "registered" || /user_registered/.test(statusClass)
-          ? undefined
-          : (row.querySelector(REGISTRATION_SELECTORS.register)?.getAttribute("data-remote-offcanvas-url") ??
-            undefined),
+      acevoRegistrationPath: mine && registrationHref ? registrationHref : undefined,
+      acevoRegisterFormPath: mine
+        ? undefined
+        : (row.querySelector(REGISTRATION_SELECTORS.register)?.getAttribute("data-remote-offcanvas-url") ?? undefined),
     });
   }
 
@@ -553,7 +593,10 @@ export async function fetchDailyRaces(session: AuthSession | null): Promise<{
     if (events.length && failed.length === events.length) return { success: false, error: failed[0] };
 
     const races = pages.flat().sort((a, b) => a.startTime.localeCompare(b.startTime));
-    if (who !== ANONYMOUS) await attachRaceServers(who, races);
+    if (who !== ANONYMOUS) {
+      rememberRegistrations(races);
+      await attachRaceServers(who, races);
+    }
     return { success: true, races, ratings: who === ANONYMOUS ? null : parseDriverRatings(html) };
   } catch (err) {
     if (err instanceof ParserStaleError) {

@@ -909,3 +909,25 @@ describe("top bar ratings", () => {
     }
   });
 });
+
+describe("a booked race that has started", () => {
+  test("keeps the hero and offers JOIN RACE once its server is known", async () => {
+    const win = makeWindow();
+    const live = makeRace({
+      status: "registered",
+      startTime: new Date(Date.now() - 5 * 60_000).toISOString(),
+      raceServer: { name: "Fake Race Server", password: "fake", join: "join:192.0.2.1:9600|fake" },
+    });
+    evaluatePortal(win, {
+      "/api/daily-races": { success: true, data: [live], at: Date.now() },
+      "/auth/status": { success: true, data: { authenticated: true } },
+      "/api/update": { success: true, data: null },
+    });
+    const { root } = mountPortal(win);
+    await flush();
+
+    const hero = root.querySelector(".dp-hero") as unknown as HTMLElement;
+    expect(hero.textContent).toContain("YOUR RACE IS ON");
+    expect(hero.querySelector('[data-action="join"][data-value="race"]')?.textContent).toBe("JOIN RACE");
+  });
+});
