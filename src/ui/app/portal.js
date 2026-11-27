@@ -84,6 +84,12 @@
         return String(value === undefined || value === null ? "" : value).toUpperCase();
     };
 
+    /** A session length as acevo.gg writes it: "20 MIN", "3 LAPS", "1 LAP". */
+    const sessionText = function (length) {
+        const unit = length.unit === "laps" ? (length.value === 1 ? "LAP" : "LAPS") : "MIN";
+        return length.value + " " + unit;
+    };
+
     /** 2809 -> "2,809" (no Intl in Gameface). */
     const thousands = function (value) {
         return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
@@ -1419,7 +1425,10 @@
                 ? ' style="background-image: linear-gradient(90deg, rgba(16,17,20,0.96) 35%, rgba(16,17,20,0.55)), url(\'' + esc(r0.thumbnail) + '\')"'
                 : "";
             const facts = [];
-            if (r0.durationMinutes) {
+            const raceLength = r0.sessions && r0.sessions.race;
+            if (raceLength) {
+                facts.push("RACE " + sessionText(raceLength));
+            } else if (r0.durationMinutes) {
                 facts.push(r0.durationMinutes + " MIN");
             }
             if (r0.conditions) {
@@ -1816,7 +1825,9 @@
             return '<div class="dp-phases">' +
                 seg("reg", "REGISTRATION", opens, closes) +
                 seg("grid", "GRID LOCKED", closes, start) +
-                seg("race", "RACE" + (race.durationMinutes ? " &middot; " + race.durationMinutes + " MIN" : ""), start, end) +
+                seg("race", "RACE" + (race.sessions && race.sessions.race
+                    ? " &middot; " + sessionText(race.sessions.race)
+                    : race.durationMinutes ? " &middot; " + race.durationMinutes + " MIN" : ""), start, end) +
                 "</div>";
         };
 
@@ -1835,12 +1846,21 @@
 
             const facts = [];
             facts.push('<div class="dp-fact"><b class="' + (count ? "has-drivers" : "") + '">' + count + "</b><span>" + (count === 1 ? "DRIVER" : "DRIVERS") + "</span></div>");
-            if (race.durationMinutes) {
+            const sessions = race.sessions || null;
+            if (!sessions && race.durationMinutes) {
                 facts.push('<div class="dp-fact"><b>' + race.durationMinutes + "</b><span>MINUTES</span></div>");
             }
             if (race.splits) {
                 facts.push('<div class="dp-fact"><b>' + race.splits + "</b><span>" + (race.splits === 1 ? "SPLIT" : "SPLITS") + "</span></div>");
             }
+            // Practice, qualifying and race, as acevo.gg's event card shows them.
+            const sessionFacts = sessions
+                ? [["PRACTICE", sessions.practice], ["QUALIFYING", sessions.qualifying], ["RACE", sessions.race]]
+                    .filter(function (pair) { return pair[1]; })
+                    .map(function (pair) {
+                        return '<div class="dp-fact"><b>' + sessionText(pair[1]) + "</b><span>" + pair[0] + "</span></div>";
+                    })
+                : [];
 
             const others = siblings.filter(function (r) { return r.id !== race.id; }).slice(0, 8).map(function (r) {
                 const p = phaseOf(r, now);
@@ -1869,6 +1889,7 @@
                 "</div>" +
                 '<div class="dp-facts">' + facts.join("") + "</div>" +
                 (count ? '<div class="dp-pips dp-pips--lg">' + pipsHtml(count) + "</div>" : '<div class="dp-detail-hint">Be the first on the grid.</div>') +
+                (sessionFacts.length ? '<div class="dp-facts dp-facts--sessions">' + sessionFacts.join("") + "</div>" : "") +
                 phasesHtml(race, now) +
                 '<div class="dp-detail-act">' + actionHtml(race, phase, "lg") + "</div>" +
                 serversHtml(race, phase, now) +
