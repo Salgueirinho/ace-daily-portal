@@ -16,6 +16,7 @@ const FIXTURES = join(import.meta.dir, "fixtures", "acevo");
 /** Which committed fixture(s) prove each group. Add the page you rely on, not every page. */
 const FIXTURE_GROUPS: Record<keyof typeof ACEVO_SELECTORS, string[]> = {
   daily: ["daily-races.html", "daily-hidden.html"],
+  profile: ["profile-header.html"],
   event: [
     "event-27217.html",
     "event-registered.html",

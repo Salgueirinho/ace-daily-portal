@@ -875,3 +875,37 @@ describe("dailyportal.js with the loader API", () => {
     adapter.detach()!(st);
   });
 });
+
+describe("top bar ratings", () => {
+  const routes = (auth: Record<string, unknown>) => ({
+    "/api/daily-races": { success: true, data: [makeRace()], at: Date.now() },
+    "/auth/status": { success: true, data: auth },
+    "/api/update": { success: true, data: null },
+  });
+
+  test("signed in, shows the grid rating with its rank and the safety rating", async () => {
+    const win = makeWindow();
+    evaluatePortal(win, routes({ authenticated: true, ratings: { grid: 3141, gridRank: "Gold", safety: 12.3 } }));
+    const { root } = mountPortal(win);
+    await flush();
+
+    const ratings = root.querySelector(".dp-ratings") as unknown as HTMLElement;
+    expect(ratings.className).toContain("is-shown");
+    expect(ratings.textContent).toContain("GRID · GOLD");
+    expect(ratings.textContent).toContain("3,141");
+    expect(ratings.textContent).toContain("SR 12.30");
+  });
+
+  test("stays hidden when signed out or before the first ratings arrive", async () => {
+    for (const auth of [{ authenticated: false }, { authenticated: true }]) {
+      const win = makeWindow();
+      evaluatePortal(win, routes(auth));
+      const { root } = mountPortal(win);
+      await flush();
+
+      const ratings = root.querySelector(".dp-ratings") as unknown as HTMLElement;
+      expect(ratings.className).not.toContain("is-shown");
+      expect(ratings.textContent).toBe("");
+    }
+  });
+});

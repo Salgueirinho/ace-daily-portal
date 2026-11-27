@@ -301,6 +301,10 @@
 }
 
 .dp-icon {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
   height: 2rem;
   padding: 0 0.75rem;
   border-radius: 0.375rem;
@@ -318,7 +322,7 @@
 .dp-icon--close:hover { background-color: #2a1514; }
 
 .dp-only-game { display: none; }
-.dp-env-game .dp-only-game { display: block; }
+.dp-env-game .dp-only-game { display: flex; }
 
 /* ---------------------------------------------------------------- top bar */
 
@@ -404,11 +408,13 @@
   color: #ffffff;
 }
 
+/* Grows into the free space and packs to the right: Gameface ignores `margin-left: auto`. */
 .dp-top-right {
   display: flex;
   flex-direction: row;
+  flex-grow: 1;
   align-items: center;
-  margin-left: auto;
+  justify-content: flex-end;
 }
 
 .dp-top-right > * { margin-left: 0.75rem; }
@@ -433,6 +439,39 @@
 .dp-conn--connecting .dp-dot { background-color: var(--amber); animation: dp-pulse 1.2s ease-in-out infinite; }
 .dp-conn--offline { color: #ff7a72; }
 .dp-conn--offline .dp-dot { background-color: var(--live); }
+
+/* Grid and safety rating from acevo.gg's header; hidden until the first signed-in fetch. */
+.dp-ratings { display: none; }
+
+.dp-ratings.is-shown {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.dp-rating {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.dp-rating--next { margin-left: 1rem; }
+
+.dp-rating-label {
+  font-size: 0.5rem;
+  font-weight: 900;
+  letter-spacing: 0.14rem;
+  color: var(--muted);
+}
+
+.dp-rating b {
+  font-size: 0.9375rem;
+  font-weight: 800;
+  letter-spacing: 0.04rem;
+  color: #ffffff;
+}
+
+.is-narrow .dp-rating-label { display: none; }
 
 .dp-account {
   display: flex;

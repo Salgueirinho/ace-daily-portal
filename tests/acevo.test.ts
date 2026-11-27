@@ -8,6 +8,7 @@ import {
   isSignedInHtml,
   mapStatus,
   ParserStaleError,
+  parseDriverRatings,
   parseEventCards,
   parseEventRaces,
   parsePracticeServers,
@@ -24,6 +25,7 @@ const raceServerCountdownHtml = readFileSync(join(FIXTURES, "race-server-countdo
 const raceServerLiveHtml = readFileSync(join(FIXTURES, "race-server-live.html"), "utf-8");
 const withdrawModalHtml = readFileSync(join(FIXTURES, "withdraw-modal.html"), "utf-8");
 const registeredRowHtml = readFileSync(join(FIXTURES, "event-registered.html"), "utf-8");
+const profileHeaderHtml = readFileSync(join(FIXTURES, "profile-header.html"), "utf-8");
 
 // Fixed instant: the fixtures contain real, absolute session times. Without this the
 // statuses would drift as the capture ages.
@@ -288,5 +290,55 @@ describe("fetchDailyRaces", () => {
     expect(result.races).toBeUndefined();
     expect(result.stale).toBeUndefined();
     expect(result.error).toContain("acevo.gg answered");
+  });
+});
+
+describe("parseDriverRatings", () => {
+  test("reads the grid rating, its rank and the safety rating from the header", () => {
+    expect(parseDriverRatings(profileHeaderHtml)).toEqual({ grid: 3141, gridRank: "Gold", safety: 12.34 });
+  });
+
+  test("a signed-out page has no profile button", () => {
+    expect(parseDriverRatings(dailyRacesHtml)).toBeNull();
+  });
+
+  test("renamed badges leave the ratings out instead of inventing numbers", () => {
+    const renamed = profileHeaderHtml
+      .replace("grid-rating", "grid-score")
+      .replace('title="Safety Rating"', 'title="SR"');
+    expect(parseDriverRatings(renamed)).toBeNull();
+  });
+
+  test("one unreadable badge keeps the other", () => {
+    const noSafety = profileHeaderHtml.replace('title="Safety Rating"', 'title="Something else"');
+    expect(parseDriverRatings(noSafety)).toEqual({ grid: 3141, gridRank: "Gold", safety: null });
+  });
+});
+
+describe("fetchDailyRaces ratings", () => {
+  const original = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = original;
+    invalidateEventPages();
+  });
+
+  const signedInDaily = dailyRacesHtml.replace(/href="\/users\/auth\/steam"/g, 'href="/logout"') + profileHeaderHtml;
+
+  test("signed in, the race-list fetch also returns the header ratings", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) =>
+      new Response(String(input).endsWith("/daily-races") ? signedInDaily : eventHtml)) as unknown as typeof fetch;
+
+    const result = await fetchDailyRaces({ authenticated: true, cookies: "session=fake" });
+    expect(result.success).toBe(true);
+    expect(result.ratings).toEqual({ grid: 3141, gridRank: "Gold", safety: 12.34 });
+  });
+
+  test("anonymous fetches never carry ratings", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) =>
+      new Response(String(input).endsWith("/daily-races") ? dailyRacesHtml : eventHtml)) as unknown as typeof fetch;
+
+    const result = await fetchDailyRaces(null);
+    expect(result.success).toBe(true);
+    expect(result.ratings).toBeNull();
   });
 });

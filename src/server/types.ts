@@ -131,6 +131,16 @@ export interface SeriesStandings {
   nextPage: number | null;
 }
 
+/** The signed-in player's ratings, from acevo.gg's header. A missing badge is null. */
+export interface DriverRatings {
+  /** Grid rating, e.g. 2809. */
+  grid: number | null;
+  /** Grid rating rank from its tooltip, e.g. "Silver". */
+  gridRank: string | null;
+  /** Safety rating, e.g. 40.62. */
+  safety: number | null;
+}
+
 export interface AuthSession {
   authenticated: boolean;
   username?: string;
