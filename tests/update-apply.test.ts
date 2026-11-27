@@ -112,8 +112,8 @@ describe("staged names", () => {
   test("follow the published asset for the platform", () => {
     expect(stagedFile("9.9.9", "/data", "win32", "x64")).toBe(join("/data", "update", "DailyPortal-9.9.9.exe"));
     expect(stagedFile("9.9.9", "/data", "linux", "x64")).toBe(join("/data", "update", "DailyPortal-linux-x64-9.9.9"));
-    expect(stagedFile("9.9.9", "/data", "darwin", "arm64")).toBe(
-      join("/data", "update", "DailyPortal-darwin-arm64-9.9.9"),
+    expect(stagedFile("9.9.9", "/data", "linux", "arm64")).toBe(
+      join("/data", "update", "DailyPortal-linux-arm64-9.9.9"),
     );
   });
 });
@@ -305,13 +305,13 @@ describe("auto-update support", () => {
     expect(autoUpdateSupported("win32", true, "x64")).toBe(true);
     expect(autoUpdateSupported("linux", true, "x64")).toBe(true);
     expect(autoUpdateSupported("linux", true, "arm64")).toBe(true);
-    expect(autoUpdateSupported("darwin", true, "arm64")).toBe(true);
   });
 
   test("source checkouts and unsupported platforms do not", () => {
     expect(autoUpdateSupported("win32", false, "x64")).toBe(false);
     expect(autoUpdateSupported("linux", false, "x64")).toBe(false);
     expect(autoUpdateSupported("freebsd", true, "x64")).toBe(false);
+    expect(autoUpdateSupported("darwin", true, "arm64")).toBe(false);
     expect(autoUpdateSupported("linux", true, "ia32")).toBe(false);
   });
 });

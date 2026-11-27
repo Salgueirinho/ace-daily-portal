@@ -120,7 +120,7 @@ export function linuxLaunchOption(wrapperPath: string): string {
   return `${posixQuote(wrapperPath)} %command%`;
 }
 
-/** Where `cli steam-launch --write` puts the wrapper on Linux/macOS (never used on Windows). */
+/** Where `cli steam-launch --write` puts the wrapper on Linux (never used on Windows). */
 export function wrapperPath(dataDir: string): string {
   return posix.join(dataDir, "steam-launch.sh");
 }

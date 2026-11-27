@@ -2,3 +2,5 @@
 # format check and anything that compares file contents.
 * text=auto eol=lf
 *.ico binary
+*.png binary
+*.gif binary

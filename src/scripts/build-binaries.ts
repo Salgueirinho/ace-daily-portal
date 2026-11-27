@@ -3,12 +3,10 @@
  *
  *   bun run build:exe                       Windows x64 (DailyPortal.exe)
  *   bun run build:linux                     Linux x64 + arm64
- *   bun run build:macos                     macOS arm64 + x64
  *   bun run build:binaries <target> ...     any row in src/server/release-assets.ts
  *
  * The asset names live in release-assets.ts, shared with the self-updater. Bun can
- * cross-compile every target; the macOS binaries still need an ad-hoc signature, which
- * `codesign` applies when this script runs on macOS (release CI builds them there).
+ * cross-compile every target.
  */
 import { chmodSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -71,12 +69,6 @@ function buildOne(target: ReleaseTarget): void {
 
   if (target.platform !== "win32") chmodSync(outfile, 0o755);
 
-  // Apple Silicon refuses an unsigned Mach-O. Bun normally ad-hoc signs its output, but
-  // cross-compiled signatures have regressed before; re-signing here is idempotent.
-  if (target.platform === "darwin" && process.platform === "darwin") {
-    run(["codesign", "--force", "--sign", "-", outfile], `ad-hoc signing ${target.asset}`);
-  }
-
   const size = statSync(outfile).size;
   console.log(`✓ ${target.asset} (${(size / 1024 / 1024).toFixed(1)} MB)`);
 }
@@ -102,10 +94,6 @@ function targetsFromArgs(args: string[]): ReleaseTarget[] {
 function main(): void {
   const targets = targetsFromArgs(process.argv.slice(2));
   for (const target of targets) buildOne(target);
-
-  if (targets.some((target) => target.platform === "darwin") && process.platform !== "darwin") {
-    console.log("! macOS binaries built off macOS are unsigned; the release workflow builds them on a Mac.");
-  }
 }
 
 if (import.meta.main) {

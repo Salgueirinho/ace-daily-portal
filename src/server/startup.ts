@@ -2,7 +2,7 @@
  * Optional launch-at-login for the companion.
  *
  * Windows gets a shortcut in the Startup folder (minimized window, so the console does not
- * steal focus), macOS a LaunchAgent plist and Linux a freedesktop autostart entry. A source
+ * steal focus) and Linux a freedesktop autostart entry. A source
  * checkout works too: the entry re-runs Bun on this checkout's `main.ts`.
  *
  * The Windows exe is copied to its fixed place first (installed-exe.ts), so the download can
@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { companionExe } from "./installed-exe.ts";
 import { IS_COMPILED } from "./paths.ts";
 
-export type StartupPlatform = "windows" | "macos" | "linux" | "unsupported";
+export type StartupPlatform = "windows" | "linux" | "unsupported";
 
 export interface LaunchTarget {
   program: string;
@@ -45,7 +45,6 @@ export const STARTUP_LABEL = "ACE Daily Portal";
 
 export function startupPlatform(platform: NodeJS.Platform = process.platform): StartupPlatform {
   if (platform === "win32") return "windows";
-  if (platform === "darwin") return "macos";
   if (platform === "linux") return "linux";
   return "unsupported";
 }
@@ -72,9 +71,6 @@ export function startupEntry(
       platform: kind,
       path: join(appData, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", `${STARTUP_LABEL}.lnk`),
     };
-  }
-  if (kind === "macos") {
-    return { platform: kind, path: join(home, "Library", "LaunchAgents", "gg.acevo.dailyportal.plist") };
   }
   if (kind === "linux") {
     const config = env.XDG_CONFIG_HOME || join(home, ".config");
@@ -111,41 +107,6 @@ export function windowsShortcutScript(linkPath: string, target: LaunchTarget): s
   // 7 = minimized: the companion starts quietly in the taskbar.
   lines.push("$shortcut.WindowStyle = 7", "$shortcut.Save()");
   return lines.join("\n");
-}
-
-function xml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
-
-/** macOS LaunchAgent plist. Exported for tests. */
-export function launchAgentPlist(target: LaunchTarget): string {
-  const args = [target.program, ...target.args].map((arg) => `    <string>${xml(arg)}</string>`);
-  return [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
-    '<plist version="1.0">',
-    "<dict>",
-    "  <key>Label</key>",
-    "  <string>gg.acevo.dailyportal</string>",
-    "  <key>ProgramArguments</key>",
-    "  <array>",
-    ...args,
-    "  </array>",
-    "  <key>RunAtLoad</key>",
-    "  <true/>",
-    "  <key>KeepAlive</key>",
-    "  <false/>",
-    "  <key>ProcessType</key>",
-    "  <string>Interactive</string>",
-    "</dict>",
-    "</plist>",
-    "",
-  ].join("\n");
 }
 
 /** Quote one Exec= argument the freedesktop way. */
@@ -213,8 +174,6 @@ export function enableStartup(
         const detail = lines.find((line) => line.trim() && !/^(#< CLIXML|<Objs)/.test(line))?.trim();
         return { ok: false, path: entry.path, error: detail || "PowerShell could not write the shortcut" };
       }
-    } else if (entry.platform === "macos") {
-      writeFileSync(entry.path, launchAgentPlist(target), { mode: 0o644 });
     } else {
       // A packaged companion is a background process; it logs to companion.log. A source
       // checkout keeps the terminal so the dev sees its output.

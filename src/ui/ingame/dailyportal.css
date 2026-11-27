@@ -21,6 +21,30 @@
   font-family: var(--font-family-main);
 }
 
+/*
+ * The game's own stylesheet shares this page. Its rules for buttons and spans won over
+ * `inherit` (the car picker came out in a monospace face) and lit a pressed view tab plain
+ * white, label and all. The id outranks them; a pressed tab looks like the active one.
+ */
+#dailyportal .dp-shell * {
+  font-family: var(--font-family-main);
+}
+
+#dailyportal .dp-view:active,
+#dailyportal .dp-view:focus,
+#dailyportal .dp-seg:active,
+#dailyportal .dp-seg:focus {
+  background-color: var(--panel-3);
+  color: #ffffff;
+}
+
+#dailyportal .dp-car:active,
+#dailyportal .dp-car:focus {
+  border-color: var(--accent);
+  background-color: #1d1111;
+  color: #ffffff;
+}
+
 /* ---------------------------------------------------------------- launcher */
 
 #dailyportal .dpg-bar {

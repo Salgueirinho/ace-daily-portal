@@ -322,7 +322,6 @@ const JOIN_RE = /^join:[\w.-]+:\d+\|[^\s"'<>]*$/;
 /** Clipboard writers per platform, tried in order. */
 export function clipboardCommands(platform: NodeJS.Platform = process.platform): string[][] {
   if (platform === "win32") return [["clip.exe"]];
-  if (platform === "darwin") return [["pbcopy"]];
   return [["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]];
 }
 
@@ -347,12 +346,7 @@ export async function copyText(text: string): Promise<{ success: boolean; error?
     }
   }
 
-  const hint =
-    process.platform === "linux"
-      ? " Install wl-clipboard, xclip or xsel."
-      : process.platform === "darwin"
-        ? " pbcopy should ship with macOS."
-        : "";
+  const hint = process.platform === "linux" ? " Install wl-clipboard, xclip or xsel." : "";
   return { success: false, error: `Could not reach the clipboard.${hint}` };
 }
 

@@ -85,7 +85,6 @@ describe("clipboardBytes", () => {
 describe("clipboardCommands", () => {
   test("uses the platform's writers", () => {
     expect(clipboardCommands("win32")).toEqual([["clip.exe"]]);
-    expect(clipboardCommands("darwin")).toEqual([["pbcopy"]]);
     expect(clipboardCommands("linux")).toEqual([
       ["wl-copy"],
       ["xclip", "-selection", "clipboard"],

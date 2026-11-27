@@ -43,7 +43,7 @@ describe("release workflow", () => {
       .trim()
       .split(/\s+/);
     expect(assets).toContain("SHA256SUMS.txt");
-    for (const target of RELEASE_TARGETS.filter((entry) => entry.platform !== "darwin")) {
+    for (const target of RELEASE_TARGETS) {
       expect(assets).toContain(target.platform === "win32" ? target.asset : `${target.asset}.gz`);
     }
   });

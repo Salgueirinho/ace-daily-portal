@@ -8,7 +8,7 @@
  *              the release's SHA256SUMS.txt, and keep it in <data>/update/.
  *   2. install the next time the companion closes: a tiny script waits for this process to
  *              exit, moves the new binary into place and (optionally) starts it again.
- *              Windows uses install.cmd, Linux/macOS install.sh. Nothing is swapped while
+ *              Windows uses install.cmd, Linux install.sh. Nothing is swapped while
  *              the portal is in use.
  *
  * A hard kill (Task Manager, power loss) leaves the staged file behind; `applyOnStartup()`
@@ -40,7 +40,7 @@ import { compareVersions, currentVersion, isDevVersion, type ReleaseInfo, releas
 export const SUMS_ASSET = "SHA256SUMS.txt";
 export const UPDATE_DIR = "update";
 export const STATE_FILE = "update.json";
-// The Bun runtime makes the compiled Windows exe ~110 MB; Linux/macOS downloads are gzipped.
+// The Bun runtime makes the compiled Windows exe ~110 MB; Linux downloads are gzipped.
 export const MAX_UPDATE_BYTES = 200 * 1024 * 1024;
 /** A stalled download must not block later attempts for the rest of the session. */
 const DOWNLOAD_TIMEOUT_MS = 15 * 60_000;
@@ -376,7 +376,7 @@ function shellValue(value: string): string {
 /**
  * The POSIX counterpart to installScript: wait for the companion PID, swap the binary,
  * restore the previous one if the move fails, then relaunch unless the game closed us.
- * A binary can be replaced while it runs on Linux/macOS, but waiting first keeps the
+ * A binary can be replaced while it runs on Linux, but waiting first keeps the
  * relaunch on the new build instead of racing the exiting process.
  */
 export function posixInstallScript(options: InstallScriptOptions): string {

@@ -37,9 +37,6 @@ describe("dataDirPath", () => {
     expect(dataDirPath("linux", { HOME: "/home/me", XDG_DATA_HOME: "/data" }, true)).toBe(
       join("/data", "ACE Daily Portal"),
     );
-    expect(dataDirPath("darwin", { HOME: "/Users/me" }, true)).toBe(
-      join("/Users/me", "Library", "Application Support", "ACE Daily Portal"),
-    );
     expect(dataDirPath("win32", { LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local" }, true)).toBe(
       join("C:\\Users\\me\\AppData\\Local", "ACE Daily Portal"),
     );

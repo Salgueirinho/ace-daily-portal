@@ -84,6 +84,16 @@
         return String(value === undefined || value === null ? "" : value).toUpperCase();
     };
 
+    /**
+     * One line of parts (already escaped HTML) for a `.dp-line` container. Gameface puts text
+     * that sits beside an inline tag on lines of its own, so a line that needs a tag (a live
+     * countdown, a dimmed separator) is a flex row of spans, never text mixed with tags.
+     */
+    const lineHtml = function (parts, sep) {
+        return parts.filter(Boolean).map(function (part) { return "<span>" + part + "</span>"; })
+            .join('<span class="dp-mid">' + (sep || "&middot;") + "</span>");
+    };
+
     const clockText = function (time) {
         const d = new Date(time);
         return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
@@ -996,8 +1006,9 @@
                 } else if (signIn.state === "failed" && signIn.message) {
                     body += '<div class="dp-banner dp-banner--error is-shown">' + esc(signIn.message) + "</div>";
                 }
-                body += '<p class="dp-modal-fine">Browsing needs no account. The portal never sees your Steam password. ' +
-                    'Trouble with the window? <a href="#" data-action="open-login">Sign in another way</a>.</p>';
+                body += '<p class="dp-modal-fine">Browsing needs no account. The portal never sees your Steam password.</p>' +
+                    '<div class="dp-modal-fine dp-line"><span>Trouble with the window?</span>' +
+                    '<a class="dp-modal-link" href="#" data-action="open-login">Sign in another way</a></div>';
                 actions = waiting
                     ? '<button class="dp-btn dp-btn--ghost" data-action="steam-cancel">CANCEL</button>' +
                       '<button class="dp-btn dp-btn--steam is-disabled">WINDOW OPEN&hellip;</button>'
@@ -1159,9 +1170,9 @@
             } else if (isMine(race) && phase !== "finished") {
                 const opens = timeOf(race.raceServerOpensAt);
                 html += '<div class="dp-server dp-server--pending"><div class="dp-server-info"><div class="dp-server-kind">RACE SERVER</div>' +
-                    '<div class="dp-server-name">' + (opens && opens > now
-                        ? "Opens at " + clockText(opens) + ' &middot; <span data-relative="' + opens + '">' + relativeText(opens - now) + "</span>"
-                        : "Opening any moment now") + "</div></div></div>";
+                    '<div class="dp-server-name dp-line">' + (opens && opens > now
+                        ? lineHtml(["Opens at " + clockText(opens), '<span data-relative="' + opens + '">' + relativeText(opens - now) + "</span>"])
+                        : "<span>Opening any moment now</span>") + "</div></div></div>";
             }
             practiceOf(race).forEach(function (p, i) {
                 html += line("practice", "PRACTICE &middot; OPEN TO ALL", p, "join", "practice:" + i, false);
@@ -1271,9 +1282,12 @@
                     '<div class="dp-hero-main" data-action="select" data-id="' + esc(next.id) + '">' +
                     '<div class="dp-hero-kicker">NO RACE BOOKED &middot; ' + (next.registeredCount ? "JUMP IN" : "NEXT UP") + "</div>" +
                     '<div class="dp-hero-title">' + esc(next.series) + "</div>" +
-                    '<div class="dp-hero-sub">' + esc(upper(trackText(next))) + " &middot; " + clockText(start) +
-                    ' &middot; <span data-relative="' + start + '">' + relativeText(start - now) + "</span>" +
-                    " &middot; " + driversText(next.registeredCount) + "</div>" +
+                    '<div class="dp-hero-sub dp-line">' + lineHtml([
+                        esc(upper(trackText(next))),
+                        clockText(start),
+                        '<span data-relative="' + start + '">' + relativeText(start - now) + "</span>",
+                        driversText(next.registeredCount)
+                    ]) + "</div>" +
                     "</div>" +
                     '<div class="dp-hero-cta">' + actionHtml(next, "open", "md") + "</div>";
                 return;
@@ -1330,7 +1344,7 @@
                 '<div class="dp-row-title">' + esc(race.series) +
                 (isMine(race) ? '<span class="dp-flag dp-flag--green">ON THE GRID</span>' : "") +
                 (race.id === popular ? '<span class="dp-flag dp-flag--hot">POPULAR</span>' : "") + "</div>" +
-                '<div class="dp-row-sub">' + esc(upper(trackText(race))) + ' <span class="dp-sep">/</span> ' + esc(upper(race.carClass)) + "</div>" +
+                '<div class="dp-row-sub dp-line">' + lineHtml([esc(upper(trackText(race))), esc(upper(race.carClass))], "/") + "</div>" +
                 "</div>" +
                 '<div class="dp-row-drivers' + (count ? " has-drivers" : "") + '">' +
                 '<div class="dp-row-count"><b>' + count + "</b>" + (count === 1 ? "DRIVER" : "DRIVERS") + "</div>" +

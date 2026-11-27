@@ -6,7 +6,6 @@ import {
   desktopEntry,
   disableStartup,
   enableStartup,
-  launchAgentPlist,
   quoteDesktopArgument,
   quoteWindowsArgument,
   startupEntry,
@@ -22,16 +21,14 @@ const ENV = { APPDATA: join(HOME, "roaming"), XDG_CONFIG_HOME: join(HOME, "confi
 describe("launch-at-login entries", () => {
   test("maps platforms to entry files", () => {
     expect(startupPlatform("win32")).toBe("windows");
-    expect(startupPlatform("darwin")).toBe("macos");
+    expect(startupPlatform("darwin")).toBe("unsupported");
     expect(startupPlatform("linux")).toBe("linux");
     expect(startupPlatform("freebsd" as NodeJS.Platform)).toBe("unsupported");
 
     expect(startupEntry("win32", ENV, HOME)!.path).toBe(
       join(ENV.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "ACE Daily Portal.lnk"),
     );
-    expect(startupEntry("darwin", ENV, HOME)!.path).toBe(
-      join(HOME, "Library", "LaunchAgents", "gg.acevo.dailyportal.plist"),
-    );
+    expect(startupEntry("darwin", ENV, HOME)).toBeNull();
     expect(startupEntry("linux", ENV, HOME)!.path).toBe(
       join(ENV.XDG_CONFIG_HOME, "autostart", "ace-daily-portal.desktop"),
     );
@@ -52,13 +49,6 @@ describe("launch-at-login entries", () => {
     expect(desktopEntry(target, false)).toContain("Terminal=false");
     expect(quoteDesktopArgument("plain")).toBe("plain");
     expect(quoteDesktopArgument("a$b")).toBe('"a\\$b"');
-  });
-
-  test("writes a LaunchAgent plist that runs at load", () => {
-    const plist = launchAgentPlist({ program: "/Applications/DailyPortal", args: [] });
-    expect(plist).toContain("<key>RunAtLoad</key>");
-    expect(plist).toContain("<string>/Applications/DailyPortal</string>");
-    expect(launchAgentPlist({ program: "/b&b", args: [] })).toContain("<string>/b&amp;b</string>");
   });
 
   test("builds a minimized Windows shortcut, with arguments only when needed", () => {

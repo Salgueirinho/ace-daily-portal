@@ -203,12 +203,8 @@ describe("desktop notifications", () => {
     expect(script).toContain("'It''s ready'");
   });
 
-  test("macOS and Linux commands", () => {
-    expect(notificationCommand("darwin", "Title", 'Say "hi"')).toEqual([
-      "osascript",
-      "-e",
-      'display notification "Say \\"hi\\"" with title "Title"',
-    ]);
+  test("Linux command; nothing on other platforms", () => {
+    expect(notificationCommand("darwin", "Title", "Body")).toBeNull();
     expect(notificationCommand("linux", "Title", "Body")).toEqual([
       "notify-send",
       "-a",

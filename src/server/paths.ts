@@ -21,9 +21,6 @@ export function dataDirPath(
     const home = env.USERPROFILE || env.HOME || ".";
     return join(env.LOCALAPPDATA || join(home, "AppData", "Local"), "ACE Daily Portal");
   }
-  if (platform === "darwin") {
-    return join(env.HOME || ".", "Library", "Application Support", "ACE Daily Portal");
-  }
   return join(env.XDG_DATA_HOME || join(env.HOME || ".", ".local", "share"), "ACE Daily Portal");
 }
 
