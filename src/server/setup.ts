@@ -1,225 +1,204 @@
 /**
- * The /setup page's API: what is installed on this PC, and the switches that change it.
+ * Double-clicking DailyPortal.exe: install everything, asking only what it must.
  *
- * The packaged Windows companion has no console, so everything setup used to ask there lives
- * here. These routes install files and edit Steam's settings, so they only answer the page
- * itself: the Host must be our loopback address (no DNS rebinding) and every POST needs our own
- * Origin. The in-game bridge, the CLI and other local programs have neither.
+ *   1. copy the exe to %LOCALAPPDATA%\ACE Daily Portal (a fixed place for Steam to point at);
+ *   2. build DailyPortal.kspkg for this game version and put it in Saved Games\ACE\mods;
+ *   3. put the companion in front of AC EVO's Steam launch options, for every Steam account
+ *      on this PC that has the game. Steam overwrites that file when it exits, so with Steam
+ *      running the player pastes the line into Steam (or exits Steam and tries again); what
+ *      they already had stays behind ours, untouched.
+ *
+ * `uninstall` undoes 2 and 3 (the session and the copied exe stay; delete the folder to clear
+ * them). Questions and results are message boxes: the packaged exe has no console.
  */
-import { existsSync } from "node:fs";
-import { PORT } from "./config.ts";
-import { aceSavedGamesDir } from "./discovery.ts";
-import {
-  appDir,
-  detectGameBuild,
-  findLoaderRelease,
-  installApp,
-  installLoader,
-  type LoaderRelease,
-  loaderInstalled,
-  otherPackages,
-  readLoaderMeta,
-} from "./install.ts";
-import { ensureInstalledExe, installedExePath } from "./installed-exe.ts";
-import { removeFromLaunchOptions } from "./launch-options.ts";
-import { IS_COMPILED } from "./paths.ts";
-import { hasSettingsFile, loadSettings, updateSettings } from "./settings.ts";
-import { disableStartup, enableStartup, startupStatus } from "./startup.ts";
-import { steamDir, steamRunningAsync } from "./steam-config.ts";
-import {
-  addSteamLaunch,
-  declineSteamLaunch,
-  launchContext,
-  planSteamLaunch,
-  readState,
-  removeSteamLaunch,
-} from "./steam-launch.ts";
-import type { ApiResponse } from "./types.ts";
-import { autoUpdateSupported } from "./update-apply.ts";
-import { versionLabel } from "./update-check.ts";
+import { copyFileSync, existsSync, rmSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { ensurePackage } from "../game/ensure.ts";
+import { PACKAGE_NAME, uninstallPackage } from "../game/package.ts";
+import { aceGameDir, aceSavedGamesDir } from "./discovery.ts";
+import { chooseDialog, launchOptionDialog } from "./launch-dialog.ts";
+import { addToLaunchOptions, type LaunchContext, removeFromLaunchOptions } from "./launch-options.ts";
+import { dataDir, IS_COMPILED } from "./paths.ts";
+import { steamAccounts, steamDir, steamRunning, writeLaunchOptions } from "./steam-config.ts";
+import { VERSION } from "./version.ts";
+import { infoBox, messageBox } from "./windows-native.ts";
 
-export interface SetupContext {
-  origins: Set<string>;
-  body: Record<string, unknown>;
-  /** Called after the in-game app was installed, so the bridge can start. */
-  appInstalled: () => void;
-  quit: () => void;
+const TITLE = `ACE Daily Portal ${VERSION}`;
+
+/** Where Steam's launch option points: the installed copy, or bun + entry.ts from source. */
+export function installedCommand(): string[] {
+  if (!IS_COMPILED) return [process.execPath, join(import.meta.dir, "entry.ts")];
+  return [join(dataDir(), "DailyPortal.exe")];
 }
 
-export interface SetupResult {
-  status: number;
-  body: ApiResponse<unknown>;
-}
-
-const ok = (data: unknown): SetupResult => ({ status: 200, body: { success: true, data } });
-const refuse = (error: string, status = 200): SetupResult => ({ status, body: { success: false, error } });
-
-/** Only our own page in a browser: loopback Host, and our Origin for anything that changes state. */
-export function fromOwnPage(request: Request, origins: Set<string>, port = PORT): boolean {
-  const host = request.headers.get("host");
-  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return false;
-  const origin = request.headers.get("origin");
-  if (request.method === "GET") return !origin || origins.has(origin);
-  return origin !== null && origins.has(origin);
-}
-
-// --------------------------------------------------------------------- status
-
-/** The Steam line a "yes" would write: the exe's fixed place, or this checkout. */
-function steamProgram(): string {
-  return IS_COMPILED && process.platform === "win32" ? installedExePath() : process.execPath;
-}
-
-async function steamStatus() {
-  if (process.platform !== "win32") return { state: "unsupported" as const };
-  const dir = steamDir();
-  const plan = planSteamLaunch(launchContext(steamProgram()), dir);
-  if (plan.kind === "no-steam") return { state: "none" as const };
-  const running = dir ? await steamRunningAsync(dir) : true;
-  const base = {
-    account: plan.account.name,
-    current: plan.account.launchOptions,
-    running,
-    declined: Boolean(readState().declined),
-    /** Steam already starts us, with a line from an earlier version or another place. */
-    outdated: removeFromLaunchOptions(plan.account.launchOptions) !== null,
-  };
-  if (plan.kind === "manual") return { ...base, state: "manual" as const, reason: plan.reason, value: plan.line };
-  if (plan.kind === "change") return { ...base, state: "change" as const, value: plan.value };
-  return { ...base, state: "done" as const };
-}
-
-export async function setupStatus() {
-  const ace = aceSavedGamesDir();
-  const found = existsSync(ace);
-  const startup = startupStatus();
-  return {
-    version: versionLabel(),
-    packaged: IS_COMPILED,
-    firstRun: !hasSettingsFile(),
-    save: { found, path: ace },
-    app: { installed: found && existsSync(appDir(ace)) },
-    loader: {
-      installed: found && loaderInstalled(ace),
-      tag: readLoaderMeta()?.tag ?? null,
-      gameBuild: found ? detectGameBuild(ace) : null,
-    },
-    otherMods: found ? otherPackages(ace) : [],
-    settings: loadSettings(),
-    autoUpdateSupported: autoUpdateSupported(),
-    startup: { supported: startup.supported, enabled: startup.enabled },
-    steam: await steamStatus(),
-  };
-}
-
-/** Is there something a player should see after a double click? Never throws. */
-export function needsSetup(): boolean {
-  try {
-    if (!hasSettingsFile()) return true;
-    const ace = aceSavedGamesDir();
-    if (!existsSync(ace) || !existsSync(appDir(ace)) || !loaderInstalled(ace)) return true;
-    if (process.platform !== "win32" || readState().declined) return false;
-    return planSteamLaunch(launchContext(steamProgram())).kind === "change";
-  } catch {
-    return false;
-  }
-}
-
-// --------------------------------------------------------------------- loader
-
-const LOADER_CACHE_MS = 10 * 60_000;
-let loaderCache: { build: string; at: number; release: LoaderRelease | null } | null = null;
-
-async function loaderRelease(): Promise<{ build: string | null; release: LoaderRelease | null }> {
-  const build = detectGameBuild();
-  if (!build) return { build: null, release: null };
-  if (loaderCache && loaderCache.build === build && Date.now() - loaderCache.at < LOADER_CACHE_MS) {
-    return { build, release: loaderCache.release };
-  }
-  const release = await findLoaderRelease(build);
-  loaderCache = { build, at: Date.now(), release };
-  return { build, release };
-}
-
-async function installLoaderNow(): Promise<SetupResult> {
-  const { build, release } = await loaderRelease();
-  if (!build) return refuse("Start AC EVO once, so its version is known, then try again.");
-  if (!release) return refuse(`There is no ACE UI App Loader release for game ${build} yet.`);
-  await installLoader(release);
-  return ok({ tag: release.tag });
-}
-
-// --------------------------------------------------------------------- routes
-
-const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
-/** Null when the path is not one of these routes. */
-export async function handleSetup(
-  path: string,
-  method: string,
-  request: Request,
-  context: SetupContext,
-): Promise<SetupResult | null> {
-  if (!fromOwnPage(request, context.origins)) return refuse("Only the portal's own setup page may do this", 403);
-  try {
-    if (path === "/api/setup" && method === "GET") return ok(await setupStatus());
-
-    if (path === "/api/setup/loader" && method === "GET") {
-      const { build, release } = await loaderRelease();
-      return ok({ build, release: release && { tag: release.tag, asset: release.asset, size: release.size } });
+function installExe(): void {
+  if (!IS_COMPILED) return;
+  const target = installedCommand()[0];
+  if (target.toLowerCase() === process.execPath.toLowerCase()) return;
+  // Steam might be running the installed copy right now: then it stays, and so does its version.
+  if (existsSync(target) && statSync(target).size === statSync(process.execPath).size) {
+    try {
+      copyFileSync(process.execPath, target);
+    } catch {
+      // in use; it is the same build
     }
-    if (method !== "POST") return null;
+    return;
+  }
+  copyFileSync(process.execPath, target);
+}
 
-    if (path === "/api/setup/app") {
-      const ace = aceSavedGamesDir();
-      if (!existsSync(ace)) return refuse("Start AC EVO once: it creates the folder the portal is installed into.");
-      const installed = await installApp(ace);
-      context.appInstalled();
-      return ok({ version: installed.version });
-    }
-    if (path === "/api/setup/loader") return await installLoaderNow();
+/** One account whose launch options need changing, and what they become. */
+interface Pending {
+  file: string;
+  name: string | undefined;
+  expected: string;
+  value: string;
+}
 
-    if (path === "/api/setup/settings") {
-      const { autoUpdate, quitWithGame } = context.body;
-      // Saving also marks the first run as done, even when nothing was changed.
-      return ok(
-        updateSettings({
-          autoUpdate: typeof autoUpdate === "boolean" ? autoUpdate : undefined,
-          quitWithGame: typeof quitWithGame === "boolean" ? quitWithGame : undefined,
-        }),
+function writeAll(dir: string, pending: Pending[]): string[] {
+  const notes: string[] = [];
+  for (const p of pending) {
+    try {
+      writeLaunchOptions(p.file, { expected: p.expected, value: p.value, running: () => steamRunning(dir) });
+      notes.push(`Steam launch option updated${p.name ? ` for ${p.name}` : ""}.`);
+    } catch (err) {
+      notes.push(
+        `Could not change the launch option${p.name ? ` for ${p.name}` : ""}: ${err instanceof Error ? err.message : err}`,
       );
     }
-
-    if (path === "/api/setup/startup") {
-      if (typeof context.body.enabled !== "boolean") return refuse("Nothing to change", 400);
-      if (context.body.enabled) ensureInstalledExe();
-      const result = context.body.enabled ? enableStartup() : disableStartup();
-      return result.ok ? ok({ enabled: context.body.enabled }) : refuse(result.error || "Windows refused the change");
-    }
-
-    if (path === "/api/setup/steam") {
-      const action = context.body.action;
-      if (action === "decline") {
-        declineSteamLaunch();
-        return ok({ declined: true });
-      }
-      if (action === "add") {
-        const result = addSteamLaunch();
-        return result.ok ? ok({ added: true }) : refuse(result.error || "Steam's settings could not be changed");
-      }
-      if (action === "remove") {
-        const result = removeSteamLaunch();
-        return result.errors.length ? refuse(result.errors[0]) : ok({ removed: result.changed });
-      }
-      return refuse("Nothing to change", 400);
-    }
-
-    if (path === "/api/setup/quit") {
-      context.quit();
-      return ok({ quitting: true });
-    }
-    return null;
-  } catch (err) {
-    return refuse(message(err));
   }
+  return notes;
+}
+
+/**
+ * Change AC EVO's launch options for every Steam account that has the game. With Steam closed we
+ * write them; with Steam running, the player either pastes the new value into Steam themselves or
+ * exits Steam and tries again.
+ */
+function editLaunchOptions(
+  change: (existing: string) => string | null,
+  words: { instruction: string; retryDoes: string },
+): string[] {
+  const dir = steamDir();
+  if (!dir) return ["Steam was not found, so the launch option was not changed."];
+  const accounts = steamAccounts(dir);
+  if (!accounts.length) return ["No Steam account on this PC has AC EVO's settings yet: launch it once from Steam."];
+  const pending: Pending[] = [];
+  for (const account of accounts) {
+    const value = change(account.launchOptions);
+    if (value === null || value === account.launchOptions) continue;
+    pending.push({ file: account.file, name: account.name, expected: account.launchOptions, value });
+  }
+  if (!pending.length) return ["The Steam launch option was already set."];
+
+  while (steamRunning(dir)) {
+    const choice = launchOptionDialog({
+      title: TITLE,
+      instruction: words.instruction,
+      value: pending[0].value,
+      retryDoes: words.retryDoes,
+    });
+    if (choice === "pasted") {
+      return [
+        pending.length > 1
+          ? "You pasted the launch option in Steam. Other Steam accounts on this PC get it next time you run this with Steam closed."
+          : "You pasted the launch option in Steam.",
+      ];
+    }
+    if (choice === "skip") return ["Skipped the Steam launch option."];
+  }
+  return writeAll(dir, pending);
+}
+
+export async function setup(): Promise<number> {
+  const gameDir = aceGameDir();
+  const saveDir = aceSavedGamesDir();
+  if (!gameDir || !existsSync(join(gameDir, "content.kspkg"))) {
+    messageBox("AC EVO's install folder was not found. Install the game from Steam first.", TITLE);
+    return 1;
+  }
+  if (!existsSync(saveDir)) {
+    messageBox(`${saveDir} does not exist yet. Launch AC EVO once from Steam, then run this again.`, TITLE);
+    return 1;
+  }
+
+  const notes: string[] = [];
+  try {
+    installExe();
+  } catch (err) {
+    messageBox(`Could not copy DailyPortal.exe to ${dataDir()}: ${err instanceof Error ? err.message : err}`, TITLE);
+    return 1;
+  }
+
+  const result = ensurePackage(gameDir, join(saveDir, "mods"), { force: true });
+  if (result.error) {
+    messageBox(`The in-game panel could not be built for this game version:\n\n${result.error}`, TITLE);
+    return 1;
+  }
+  notes.push("In-game panel installed into Saved Games\\ACE\\mods.");
+
+  const context: LaunchContext = { command: installedCommand() };
+  notes.push(
+    ...editLaunchOptions(
+      (existing) => {
+        const added = addToLaunchOptions(existing, context);
+        return added.ok ? added.value : null;
+      },
+      { instruction: "Replace what's there with this line:", retryDoes: "adds it for you" },
+    ),
+  );
+
+  infoBox(
+    `${notes.join("\n")}\n\n` +
+      "Start AC EVO from Steam as usual: the companion starts with it, runs in the background and " +
+      "closes with it. Open Racing > Daily Racing Portal in the game and sign in with Steam there.\n\n" +
+      "To update or remove it later, run DailyPortal.exe again and pick Repair or Uninstall.",
+    TITLE,
+  );
+  return 0;
+}
+
+export async function uninstall(): Promise<number> {
+  const saveDir = aceSavedGamesDir();
+  const mods = join(saveDir, "mods");
+  const notes = editLaunchOptions((existing) => removeFromLaunchOptions(existing), {
+    instruction: "Replace what's there with this line (empty means clear the box):",
+    retryDoes: "removes it for you",
+  });
+  try {
+    if (uninstallPackage(mods)) notes.push("Removed DailyPortal.kspkg.");
+    rmSync(join(mods, "uiresources", "dailyportal-live"), { recursive: true, force: true });
+  } catch (err) {
+    notes.push(`Could not remove the package (is the game running?): ${err instanceof Error ? err.message : err}`);
+  }
+  infoBox(
+    `${notes.join("\n")}\n\nYour acevo.gg session is kept in ${dataDir()}; delete that folder to clear it.`,
+    TITLE,
+  );
+  return 0;
+}
+
+/** True when this PC already has the package or our launch option. */
+function isInstalled(): boolean {
+  if (existsSync(join(aceSavedGamesDir(), "mods", PACKAGE_NAME))) return true;
+  const dir = steamDir();
+  if (!dir) return false;
+  return steamAccounts(dir).some((a) => removeFromLaunchOptions(a.launchOptions) !== null);
+}
+
+/**
+ * Double-clicking the exe: install on a fresh PC; once installed, ask whether to repair (which
+ * also updates to this version) or uninstall, so nobody needs a terminal.
+ */
+export async function start(): Promise<number> {
+  if (!isInstalled()) return setup();
+  const choice = chooseDialog(
+    TITLE,
+    "ACE Daily Portal is already installed on this PC.\n\n" +
+      "Repair reinstalls this version (use it to update, or if the portal stopped showing up in the game).",
+    ["Repair / update", "Uninstall", "Cancel"],
+  );
+  if (choice === 0) return setup();
+  if (choice === 1) return uninstall();
+  return 0;
 }

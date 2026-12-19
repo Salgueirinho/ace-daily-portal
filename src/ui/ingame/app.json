@@ -1,7 +1,0 @@
-{
-  "version": "0.0.0",
-  "title": "DailyPortal",
-  "pages": ["*"],
-  "styles": ["portal.css", "dailyportal.css"],
-  "scripts": ["portal.js", "dailyportal.js"]
-}

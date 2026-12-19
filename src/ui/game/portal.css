@@ -1,0 +1,700 @@
+/* Gameface-safe: flexbox only, no grid/gap/text-transform. Sizes in rem follow the game's scaling. */
+.dp-panel {
+    position: absolute;
+    top: 2rem;
+    right: 2rem;
+    width: 30rem;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    background-color: rgba(12, 14, 18, 0.88);
+    border-left: 0.25rem solid #e4002b;
+    font-family: var(--font-family-main), 'rajdhani', sans-serif;
+    color: #ffffff;
+    font-size: 1rem;
+}
+
+.dp-head {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.6rem 0.9rem;
+    background-color: rgba(255, 255, 255, 0.06);
+    cursor: pointer;
+}
+
+.dp-title {
+    font-size: 1.15rem;
+    font-weight: bold;
+    letter-spacing: 0.08rem;
+}
+
+.dp-toggle {
+    font-size: 1.2rem;
+    opacity: 0.7;
+}
+
+.dp-hero {
+    display: flex;
+    flex-direction: column;
+    padding: 0.7rem 0.9rem;
+    border-bottom: 0.0625rem solid rgba(255, 255, 255, 0.12);
+}
+
+.dp-hero-label {
+    font-size: 0.8rem;
+    opacity: 0.7;
+    letter-spacing: 0.06rem;
+}
+
+.dp-hero-time {
+    font-family: 'rajdhani-numerals-mono', 'rajdhani', sans-serif;
+    font-size: 2.4rem;
+    font-weight: bold;
+    color: #e4002b;
+}
+
+.dp-hero-name {
+    font-size: 0.95rem;
+}
+
+.dp-list {
+    display: flex;
+    flex-direction: column;
+    padding: 0.3rem 0;
+}
+
+.dp-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 0.35rem 0.9rem;
+}
+
+.dp-time {
+    width: 3.6rem;
+    font-family: 'rajdhani-numerals-mono', 'rajdhani', sans-serif;
+    font-size: 1.1rem;
+    font-weight: bold;
+}
+
+.dp-info {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.dp-series {
+    font-size: 1rem;
+    font-weight: bold;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dp-sub {
+    font-size: 0.8rem;
+    opacity: 0.7;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dp-side {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    margin-left: 0.6rem;
+}
+
+.dp-status {
+    font-size: 0.75rem;
+    font-weight: bold;
+    letter-spacing: 0.05rem;
+    opacity: 0.8;
+}
+
+.dp-count {
+    font-size: 0.8rem;
+    opacity: 0.6;
+}
+
+.dp-open .dp-status { color: #3ddc84; opacity: 1; }
+.dp-registered .dp-status { color: #e4002b; opacity: 1; }
+.dp-in_progress .dp-status { color: #ffb300; opacity: 1; }
+.dp-registered { background-color: rgba(228, 0, 43, 0.12); }
+
+.dp-note {
+    padding: 0.5rem 0.9rem;
+    font-size: 0.85rem;
+    opacity: 0.75;
+}
+
+.dp-warn {
+    color: #ffb300;
+    opacity: 1;
+}
+
+.dp-user {
+    flex: 1 1 auto;
+    margin: 0 0.8rem;
+    font-size: 0.8rem;
+    opacity: 0.6;
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dp-row,
+.dp-hero,
+.dp-car,
+.dp-btn {
+    cursor: pointer;
+}
+
+.dp-row:hover,
+.dp-car:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.dp-btn {
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    padding: 0.55rem 1rem;
+    margin-top: 0.4rem;
+    font-size: 0.95rem;
+    font-weight: bold;
+    letter-spacing: 0.06rem;
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.dp-btn:hover { background-color: rgba(255, 255, 255, 0.22); }
+.dp-btn--primary { background-color: #e4002b; }
+.dp-btn--primary:hover { background-color: #ff1f48; }
+.dp-btn--join { background-color: #1f9d55; }
+.dp-btn--join:hover { background-color: #27c06a; }
+.dp-btn--danger { background-color: #b00020; }
+.dp-btn--ghost { background-color: rgba(255, 255, 255, 0.06); border: 0.0625rem solid rgba(255, 255, 255, 0.25); }
+.dp-btn--sm { padding: 0.3rem 0.7rem; margin-top: 0; font-size: 0.8rem; }
+
+.dp-detail-head {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.6rem 0.9rem 0 0.9rem;
+}
+
+.dp-title-sm {
+    font-size: 0.95rem;
+    font-weight: bold;
+    letter-spacing: 0.06rem;
+}
+
+.dp-detail {
+    display: flex;
+    flex-direction: column;
+    padding: 0.6rem 0.9rem;
+}
+
+.dp-detail-series {
+    font-size: 1.5rem;
+    font-weight: bold;
+}
+
+.dp-detail-track {
+    font-size: 1rem;
+    opacity: 0.8;
+    margin-bottom: 0.5rem;
+}
+
+.dp-facts {
+    display: flex;
+    flex-direction: column;
+}
+
+.dp-fact {
+    display: flex;
+    flex-direction: row;
+    padding: 0.15rem 0;
+}
+
+.dp-fact-label {
+    width: 8rem;
+    font-size: 0.8rem;
+    opacity: 0.6;
+    letter-spacing: 0.05rem;
+}
+
+.dp-fact-value {
+    flex: 1 1 auto;
+    font-size: 0.9rem;
+}
+
+.dp-actions {
+    display: flex;
+    flex-direction: column;
+    padding: 0.2rem 0.9rem 0.7rem 0.9rem;
+}
+
+.dp-servers {
+    display: flex;
+    flex-direction: column;
+    padding: 0.5rem 0.9rem 0.8rem 0.9rem;
+    border-top: 0.0625rem solid rgba(255, 255, 255, 0.12);
+}
+
+.dp-servers-title {
+    font-size: 0.75rem;
+    opacity: 0.6;
+    letter-spacing: 0.06rem;
+    margin-bottom: 0.3rem;
+}
+
+.dp-server {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.2rem 0;
+}
+
+.dp-server-name {
+    flex: 1 1 auto;
+    font-size: 0.85rem;
+    margin-right: 0.6rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dp-cars {
+    display: flex;
+    flex-direction: column;
+    padding: 0.3rem 0;
+}
+
+.dp-car {
+    padding: 0.45rem 0.9rem;
+    font-size: 0.95rem;
+    border-left: 0.2rem solid transparent;
+}
+
+.dp-car.is-selected {
+    border-left-color: #e4002b;
+    background-color: rgba(228, 0, 43, 0.15);
+    font-weight: bold;
+}
+
+.dp-busy {
+    padding: 0.5rem 0.9rem;
+    font-size: 0.85rem;
+    color: #ffb300;
+}
+
+.dp-toast {
+    padding: 0.6rem 0.9rem;
+    font-size: 0.9rem;
+    background-color: rgba(255, 255, 255, 0.1);
+}
+
+.dp-toast--error { background-color: rgba(176, 0, 32, 0.6); }
+.dp-toast--success { background-color: rgba(31, 157, 85, 0.55); }
+
+.dp-status.dp-open { color: #3ddc84; opacity: 1; }
+.dp-status.dp-registered { color: #e4002b; opacity: 1; }
+.dp-status.dp-in_progress { color: #ffb300; opacity: 1; }
+
+.dp-user {
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-end;
+    align-items: center;
+    opacity: 0.9;
+}
+
+.dp-rating {
+    margin-left: 0.6rem;
+    font-family: 'rajdhani-numerals-mono', 'rajdhani', sans-serif;
+    font-size: 0.85rem;
+    font-weight: bold;
+}
+
+.dp-rank {
+    margin-left: 0.3rem;
+    padding: 0 0.3rem;
+    font-size: 0.7rem;
+    font-weight: bold;
+    background-color: rgba(255, 255, 255, 0.15);
+}
+
+.dp-rank--bronze { background-color: #8c5a2b; }
+.dp-rank--silver { background-color: #7d8791; }
+.dp-rank--gold { background-color: #b8912b; }
+.dp-rank--platinum { background-color: #4a8fa8; }
+
+.dp-update {
+    color: #ffffff;
+    opacity: 1;
+    background-color: rgba(31, 120, 200, 0.45);
+}
+
+/* ---- layout C: chip on the main menu + full-screen portal ---- */
+
+.dp-chip {
+    position: absolute;
+    top: 2rem;
+    right: 2rem;
+    z-index: 1000;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 0.55rem 0.9rem;
+    background-color: rgba(12, 14, 18, 0.88);
+    border-left: 0.25rem solid #e4002b;
+    font-family: var(--font-family-main), 'rajdhani', sans-serif;
+    color: #ffffff;
+    cursor: pointer;
+}
+
+.dp-chip:hover { background-color: rgba(30, 33, 40, 0.95); }
+
+.dp-chip-text {
+    display: flex;
+    flex-direction: column;
+}
+
+.dp-chip-label {
+    font-size: 0.85rem;
+    font-weight: bold;
+    letter-spacing: 0.06rem;
+}
+
+.dp-chip-sub {
+    font-size: 0.8rem;
+    opacity: 0.75;
+}
+
+.dp-chip-time {
+    font-family: 'rajdhani-numerals-mono', 'rajdhani', sans-serif;
+    font-size: 1.6rem;
+    font-weight: bold;
+    color: #e4002b;
+}
+
+.dp-chip-join { margin-left: 0.9rem; }
+
+.dp-portal {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 2000;
+    display: flex;
+    flex-direction: column;
+    padding: 3rem 5rem;
+    box-sizing: border-box;
+    background-color: rgba(8, 10, 13, 0.95);
+    font-family: var(--font-family-main), 'rajdhani', sans-serif;
+    color: #ffffff;
+    font-size: 1.1rem;
+}
+
+.dp-portal-head {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding-bottom: 1rem;
+    margin-bottom: 1rem;
+    border-bottom: 0.125rem solid #e4002b;
+}
+
+.dp-portal-title {
+    font-size: 2.2rem;
+    font-weight: bold;
+    letter-spacing: 0.12rem;
+}
+
+.dp-portal-head .dp-user { font-size: 1rem; }
+.dp-portal-head .dp-rating { font-size: 1.1rem; margin-left: 1rem; }
+.dp-head-btn { margin-top: 0; margin-left: 1rem; }
+
+.dp-portal-body {
+    display: flex;
+    flex-direction: row;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.dp-portal-list {
+    display: flex;
+    flex-direction: column;
+    width: 40rem;
+    margin-right: 2rem;
+}
+
+.dp-portal-detail {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    max-width: 56rem;
+    background-color: rgba(255, 255, 255, 0.04);
+}
+
+.dp-col-title {
+    font-size: 0.85rem;
+    opacity: 0.6;
+    letter-spacing: 0.08rem;
+    padding: 0 0.9rem 0.3rem 0.9rem;
+}
+
+.dp-row.is-selected {
+    background-color: rgba(255, 255, 255, 0.12);
+    border-left: 0.2rem solid #e4002b;
+}
+
+.dp-row { border-left: 0.2rem solid transparent; }
+
+.dp-portal .dp-detail-series { font-size: 2rem; }
+.dp-portal .dp-fact-label { width: 10rem; font-size: 0.9rem; }
+.dp-portal .dp-fact-value { font-size: 1.05rem; }
+
+.dp-desc {
+    margin-top: 0.8rem;
+    font-size: 0.95rem;
+    opacity: 0.75;
+}
+
+/* ---- match the game's look: black buttons with white text, solid backdrop ---- */
+
+.dp-portal { background-color: rgba(0, 0, 0, 0.9); }
+.dp-chip { background-color: rgba(0, 0, 0, 0.9); }
+.dp-chip:hover { background-color: rgba(0, 0, 0, 1); }
+.dp-portal-detail { background-color: rgba(255, 255, 255, 0.05); }
+
+.dp-btn,
+.dp-btn--primary,
+.dp-btn--join,
+.dp-btn--danger,
+.dp-btn--ghost {
+    background-color: #000000;
+    color: #ffffff;
+    border: 0.0625rem solid rgba(255, 255, 255, 0.3);
+}
+
+.dp-btn:hover,
+.dp-btn--primary:hover,
+.dp-btn--join:hover,
+.dp-btn--ghost:hover {
+    background-color: #ffffff;
+    color: #000000;
+    border-color: #ffffff;
+}
+
+/* The action's meaning stays visible as an accent on the left edge. */
+.dp-btn--primary { border-left: 0.25rem solid #e4002b; }
+.dp-btn--join { border-left: 0.25rem solid #1f9d55; }
+.dp-btn--danger { border-left: 0.25rem solid #b00020; color: #ff6b81; }
+.dp-btn--danger:hover { background-color: #b00020; color: #ffffff; border-color: #b00020; }
+
+/* ---- softer black, bigger buttons, reworked race detail ---- */
+
+.dp-portal { background-color: rgba(22, 24, 28, 0.92); }
+.dp-chip { background-color: rgba(22, 24, 28, 0.92); }
+.dp-chip:hover { background-color: rgba(34, 37, 43, 0.98); }
+.dp-portal-detail { background-color: rgba(255, 255, 255, 0.04); padding: 1.4rem 1.6rem; }
+
+.dp-btn,
+.dp-btn--primary,
+.dp-btn--join,
+.dp-btn--ghost { background-color: #1a1c20; }
+.dp-btn--danger { background-color: #1a1c20; }
+
+.dp-btn--md { padding: 0.55rem 1.4rem; margin-top: 0; font-size: 1rem; min-width: 6rem; }
+.dp-btn--lg { padding: 0.8rem 1.2rem; font-size: 1.15rem; letter-spacing: 0.06rem; }
+
+.dp-dhero {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding-bottom: 1rem;
+    border-bottom: 0.0625rem solid rgba(255, 255, 255, 0.12);
+}
+
+.dp-dhero-text { display: flex; flex-direction: column; flex: 1 1 auto; }
+
+.dp-pill {
+    align-self: flex-start;
+    font-size: 0.8rem;
+    font-weight: bold;
+    letter-spacing: 0.08rem;
+    padding: 0.15rem 0.5rem;
+    margin-bottom: 0.4rem;
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.dp-portal .dp-detail-series { font-size: 2.2rem; line-height: 2.4rem; }
+.dp-portal .dp-detail-track { font-size: 1.15rem; margin-bottom: 0; }
+
+.dp-dhero-when {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    margin-left: 1.5rem;
+}
+
+.dp-dhero-count {
+    font-family: 'rajdhani-numerals-mono', 'rajdhani', sans-serif;
+    font-size: 2.4rem;
+    line-height: 2.6rem;
+    font-weight: bold;
+}
+
+.dp-dhero-clock { font-size: 1rem; opacity: 0.7; }
+
+.dp-tiles {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin: 0.6rem -0.3rem 0 -0.3rem;
+}
+
+.dp-tile {
+    display: flex;
+    flex-direction: column;
+    width: 48%;
+    margin: 0.3rem 1%;
+    padding: 0.6rem 0.8rem;
+    box-sizing: border-box;
+    background-color: rgba(255, 255, 255, 0.05);
+}
+
+.dp-tile-label {
+    font-size: 0.8rem;
+    letter-spacing: 0.08rem;
+    opacity: 0.6;
+}
+
+.dp-tile-value { font-size: 1.15rem; font-weight: bold; }
+
+.dp-portal .dp-desc { margin-top: 0.8rem; font-size: 1rem; line-height: 1.4rem; }
+.dp-portal .dp-actions { padding: 1rem 0 0.6rem 0; }
+.dp-portal .dp-servers { padding: 0.8rem 0 0 0; margin-top: 0.4rem; }
+.dp-portal .dp-servers-title { font-size: 0.85rem; margin-bottom: 0.5rem; }
+.dp-portal .dp-server { padding: 0.35rem 0; }
+.dp-portal .dp-server-name { font-size: 1.05rem; }
+.dp-portal .dp-detail-head { padding: 0 0 0.8rem 0; }
+.dp-portal .dp-note { padding-left: 0; padding-right: 0; }
+
+/* Hover is the game's red, like its own buttons. */
+.dp-btn:hover,
+.dp-btn--primary:hover,
+.dp-btn--join:hover,
+.dp-btn--ghost:hover,
+.dp-btn--danger:hover {
+    background-color: #e4002b;
+    color: #ffffff;
+    border-color: #e4002b;
+}
+
+/* ---- car picker, in the same style as the race detail ---- */
+
+.dp-portal .dp-cars { padding: 0.8rem 0 0 0; }
+
+.dp-portal .dp-car {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 0.4rem;
+    padding: 0.7rem 0.9rem;
+    font-size: 1.1rem;
+    background-color: rgba(255, 255, 255, 0.05);
+    border-left: 0.25rem solid transparent;
+}
+
+.dp-portal .dp-car:hover { background-color: rgba(255, 255, 255, 0.1); }
+
+.dp-portal .dp-car.is-selected {
+    background-color: rgba(228, 0, 43, 0.18);
+    border-left-color: #e4002b;
+    font-weight: bold;
+}
+
+.dp-car-mark {
+    width: 0.9rem;
+    height: 0.9rem;
+    margin-right: 0.8rem;
+    border: 0.125rem solid rgba(255, 255, 255, 0.5);
+    border-radius: 50%;
+    box-sizing: border-box;
+}
+
+.dp-car.is-selected .dp-car-mark {
+    border-color: #e4002b;
+    background-color: #e4002b;
+}
+
+.dp-car-name { flex: 1 1 auto; }
+
+.dp-dhero .dp-btn { margin-top: 0; margin-left: 1.5rem; }
+
+.dp-backrow { display: flex; flex-direction: row; margin-bottom: 0.8rem; }
+.dp-backrow .dp-btn { margin-top: 0; }
+
+/* ---- withdraw confirmation, progress on the pressed button, toasts ---- */
+
+.dp-pill--danger { background-color: rgba(228, 0, 43, 0.25); color: #ff8a9b; }
+
+.dp-actions--row { flex-direction: row; }
+.dp-btn--half { flex: 1 1 0; }
+.dp-actions--row .dp-btn--half + .dp-btn--half { margin-left: 0.8rem; }
+
+@keyframes dp-pulse {
+    0% { opacity: 1; }
+    50% { opacity: 0.55; }
+    100% { opacity: 1; }
+}
+
+.dp-btn.is-busy,
+.dp-btn.is-busy:hover {
+    background-color: #e4002b;
+    border-color: #e4002b;
+    color: #ffffff;
+    cursor: default;
+    animation: dp-pulse 1.2s ease-in-out infinite;
+}
+
+.dp-btn.is-idle,
+.dp-btn.is-idle:hover {
+    opacity: 0.4;
+    background-color: #1a1c20;
+    border-color: rgba(255, 255, 255, 0.3);
+    cursor: default;
+}
+
+.dp-portal .dp-toast {
+    position: absolute;
+    left: 50%;
+    bottom: 2.5rem;
+    width: 36rem;
+    margin-left: -18rem;
+    padding: 0.9rem 1.2rem;
+    font-size: 1.1rem;
+    text-align: center;
+    background-color: rgba(40, 43, 50, 0.98);
+    border-left: 0.3rem solid #ffffff;
+}
+
+.dp-portal .dp-toast--success { border-left-color: #1f9d55; }
+.dp-portal .dp-toast--error { border-left-color: #e4002b; }
+
+.dp-btn--half { flex: 0 0 auto; width: 48%; min-width: 0; white-space: nowrap; box-sizing: border-box; }
+.dp-actions--row { justify-content: space-between; }
+.dp-actions--row .dp-btn--half + .dp-btn--half { margin-left: 0; }

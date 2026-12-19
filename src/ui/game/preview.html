@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- Browser stand-in for AC EVO's menu.html, served by the companion at /dev/. -->
+<head>
+    <style>
+        :root { --font-family-main: 'Segoe UI'; }
+        body { margin: 0; width: 1920px; height: 1080px; font-size: 16px; background: linear-gradient(135deg, #20242c, #0b0d10); }
+        .stand-in { color: #777; padding: 2rem; font-family: sans-serif; }
+    </style>
+    <script src='dailyportal/portal.js' data-page='menu.html' data-via='preview'></script>
+</head>
+<body>
+<div class="stand-in">Stand-in for AC EVO's main menu (no game engine: JOIN only reports)</div>
+<!-- Like the game's ks-btnbasic: a press calls the element's onPressed. -->
+<div id="btnPortal" class="stand-in" style="position:absolute;left:2rem;bottom:2rem;border:1px solid #555;cursor:pointer"
+     onclick="this.onPressed ? this.onPressed() : alert('would open acevo.gg in the browser')">RACING &gt; DAILY RACING PORTAL</div>
+</body>
+</html>

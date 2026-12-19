@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches: ["**"]
+    tags: ["v*"]
   pull_request:
 
 concurrency:
@@ -9,8 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The exe ships for Windows: run the same checks there (paths, PowerShell, cmd, line endings).
-  check-windows:
+  build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,26 +20,42 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run check
-      - name: Smoke-build the Windows companion
+
+      - name: Build DailyPortal.exe
         shell: pwsh
         run: |
-          bun run build:exe
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "" }
+          bun run build:exe $tag
+
+      - name: Smoke-test the exe
+        shell: pwsh
+        run: |
           # A windowless exe: piping makes PowerShell wait for it and see its output.
           $version = ./dist/DailyPortal.exe --version | Out-String
           if ($version -notmatch 'ACE Daily Portal \d') { throw "unexpected output: $version" }
           $version
+          (Get-FileHash dist/DailyPortal.exe -Algorithm SHA256).Hash.ToLower() + "  DailyPortal.exe" | Out-File -Encoding ascii dist/SHA256SUMS.txt
 
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/upload-artifact@v4
         with:
-          bun-version: 1.4.5
-      - run: bun install --frozen-lockfile
-      - run: bun run check
-      - run: bun run coverage
-      - name: Smoke-build the Linux companion
+          name: DailyPortal
+          path: |
+            dist/DailyPortal.exe
+            dist/SHA256SUMS.txt
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DailyPortal
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          bun run build:linux
-          ./dist/DailyPortal-linux-x64 --version
+          gh release create "${{ github.ref_name }}" DailyPortal.exe SHA256SUMS.txt \
+            --repo "${{ github.repository }}" --title "ACE Daily Portal ${{ github.ref_name }}" --generate-notes

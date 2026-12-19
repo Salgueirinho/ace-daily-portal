@@ -69,3 +69,36 @@ export function messageBox(text: string, title = "ACE Daily Portal"): boolean {
     return false;
   }
 }
+
+/** A Yes/No question; true for Yes. Off Windows (or on failure) the answer is `fallback`. */
+export function askYesNo(text: string, title = "ACE Daily Portal", fallback = false): boolean {
+  if (process.platform !== "win32") return fallback;
+  try {
+    const { MessageBoxW } = dlopen("user32.dll", {
+      MessageBoxW: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.u32], returns: FFIType.i32 },
+    }).symbols;
+    const wide = (value: string) => Buffer.from(`${value}\0`, "utf16le");
+    // MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND; IDYES = 6
+    return MessageBoxW(null, ptr(wide(text)), ptr(wide(title)), 0x4 | 0x20 | 0x10000) === 6;
+  } catch {
+    return fallback;
+  }
+}
+
+/** An information box (no warning icon). */
+export function infoBox(text: string, title = "ACE Daily Portal"): void {
+  if (process.platform !== "win32") {
+    console.log(text);
+    return;
+  }
+  try {
+    const { MessageBoxW } = dlopen("user32.dll", {
+      MessageBoxW: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.u32], returns: FFIType.i32 },
+    }).symbols;
+    const wide = (value: string) => Buffer.from(`${value}\0`, "utf16le");
+    // MB_ICONINFORMATION | MB_SETFOREGROUND
+    MessageBoxW(null, ptr(wide(text)), ptr(wide(title)), 0x40 | 0x10000);
+  } catch {
+    console.log(text);
+  }
+}

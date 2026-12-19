@@ -1,19 +1,82 @@
 /**
- * Entry point of the packaged companion. Steam's wrapper mode is decided here, before anything
- * else loads: starting the game must not depend on the rest of the companion working.
+ * DailyPortal.exe (and `bun run src/server/entry.ts`):
+ *
+ *   (no arguments)        install; if already installed, ask: repair / update or uninstall
+ *   setup                 install (or repair) without asking
+ *   --steam-run <cmd>     Steam's wrapper mode: check the package, start the game, run the companion
+ *   uninstall             undo the setup
+ *   check                 read-only: can the package be built for this game?
+ *   server                run the companion on its own (development)
+ *   --version
+ *
+ * The packaged exe has no console window, so its output goes to companion.log in the data folder
+ * (a command typed in a terminal attaches to it instead).
  */
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+import { dataDir, IS_COMPILED } from "./paths.ts";
 import { STEAM_RUN, steamRun } from "./steam-run.ts";
+import { VERSION } from "./version.ts";
+import { attachParentConsole } from "./windows-native.ts";
 
-// argv: the exe (or bun), the embedded path (or this file), then the arguments.
-if (process.platform === "win32" && process.argv.slice(2).includes(STEAM_RUN) && beforeCommand()) {
-  const compiled = import.meta.dir.includes("~BUN");
-  process.exit(await steamRun(compiled ? [] : [import.meta.path]));
+const args = process.argv.slice(2);
+const steamMode = args.includes(STEAM_RUN);
+
+function logToFile(): void {
+  const file = join(dataDir(), "companion.log");
+  const write =
+    (level: string) =>
+    (...parts: unknown[]) => {
+      try {
+        appendFileSync(file, `${new Date().toISOString()} ${level} ${parts.map(String).join(" ")}\n`);
+      } catch {
+        // nowhere to write: drop it
+      }
+    };
+  console.log = write("info");
+  console.error = write("error");
+  console.warn = write("warn");
 }
 
-await import("./main.ts");
+if (IS_COMPILED) {
+  if (steamMode || args.length === 0) logToFile();
+  else attachParentConsole();
+}
 
-/** Only our own switches may come before it; the game's arguments come after. */
-function beforeCommand(): boolean {
-  const args = process.argv.slice(2);
-  return args.slice(0, args.indexOf(STEAM_RUN)).every((arg) => arg.startsWith("--env="));
+const command = steamMode ? STEAM_RUN : (args[0] ?? "start");
+if (command === STEAM_RUN) {
+  console.log(`ACE Daily Portal ${VERSION}: started by Steam`);
+  process.exit(await steamRun());
+} else if (command === "--version" || command === "-v") {
+  console.log(`ACE Daily Portal ${VERSION}`);
+} else if (command === "start") {
+  const { start } = await import("./setup.ts");
+  process.exit(await start());
+} else if (command === "setup") {
+  const { setup } = await import("./setup.ts");
+  process.exit(await setup());
+} else if (command === "uninstall") {
+  const { uninstall } = await import("./setup.ts");
+  process.exit(await uninstall());
+} else if (command === "check") {
+  // Read-only: can this PC's game be packaged? Builds in memory, installs nothing.
+  const { buildPackage } = await import("../game/package.ts");
+  const { aceGameDir, aceSavedGamesDir } = await import("./discovery.ts");
+  const gameDir = aceGameDir();
+  const modsDir = join(aceSavedGamesDir(), "mods");
+  console.log(`ACE Daily Portal ${VERSION}\n  game: ${gameDir ?? "not found"}\n  mods: ${modsDir}`);
+  if (!gameDir) process.exit(1);
+  try {
+    const build = buildPackage(gameDir, modsDir);
+    console.log(`  package builds: ${(build.bytes.length / 1048576).toFixed(1)} MB, ${build.padding} padding records`);
+    console.log(`  other mod packages: ${build.otherMods.length ? build.otherMods.join(", ") : "none"}`);
+  } catch (err) {
+    console.log(`  package does NOT build: ${err instanceof Error ? err.message : err}`);
+    process.exit(1);
+  }
+} else if (command === "server") {
+  await import("./index.ts");
+} else {
+  console.log("Usage: DailyPortal.exe [setup | uninstall | check | server | --version]");
+  process.exit(1);
 }

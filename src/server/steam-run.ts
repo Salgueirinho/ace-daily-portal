@@ -1,10 +1,10 @@
 /**
  * Steam's wrapper mode on Windows:  "DailyPortal.exe" --steam-run <whatever Steam would run>
  *
- * The exe has no console, so unlike `cmd /c start ... & game` nothing appears on screen. It
- * starts the companion, then the rest of the line exactly as Steam wrote it, and stays until that
- * exits so Steam sees the game as running. The game must start whatever happens to the companion,
- * so this file imports nothing that touches disk, network or settings.
+ * The exe has no console, so nothing appears on screen. It checks the mod package, starts the
+ * rest of the line exactly as Steam wrote it, runs the companion beside it and stays until the
+ * game exits so Steam sees it as running. The game must start whatever happens to the companion,
+ * so this file imports nothing that touches disk, network or settings at load time.
  */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -89,23 +89,72 @@ export function runCommand(run: SteamRun): Promise<number> {
   });
 }
 
-/** The `--steam-run` entry point. */
-export async function steamRun(companionArgs: string[]): Promise<number> {
-  const run = parseSteamRun(rawCommandLine() ?? "");
+/** Is AC EVO still running? Its Steam command may hand over to another process and exit early. */
+function gameRunning(): boolean {
+  if (process.platform !== "win32") return false;
   try {
-    spawn(process.execPath, [...companionArgs, "--steam"], {
-      env: { ...process.env, ...run?.env },
-      detached: true,
-      stdio: "ignore",
-    })
-      .on("error", () => undefined)
-      .unref();
+    const out = Bun.spawnSync(["tasklist.exe", "/FI", "IMAGENAME eq AssettoCorsaEVO.exe", "/NH"], {
+      stdout: "pipe",
+      stderr: "ignore",
+      windowsHide: true,
+    }).stdout.toString();
+    return out.includes("AssettoCorsaEVO.exe");
   } catch {
-    // the game matters more
+    return false;
   }
-  if (!run) return 0;
+}
+
+async function companionAlreadyRunning(port: string): Promise<boolean> {
   try {
-    return await runCommand(run);
+    const response = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1000) });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The `--steam-run` entry point: one process for the whole game session.
+ *
+ *   1. make sure DailyPortal.kspkg matches this game version and mod set (rebuilt if not);
+ *   2. start the game exactly as Steam asked;
+ *   3. run the companion (acevo.gg + the file bridge) next to it;
+ *   4. exit once the game has closed, so Steam sees the session end.
+ *
+ * Steps 1 and 3 are loaded lazily and may fail: the game starts whatever happens to them.
+ */
+export async function steamRun(): Promise<number> {
+  const run = parseSteamRun(rawCommandLine() ?? "");
+  for (const [key, value] of Object.entries(run?.env ?? {})) process.env[key] = value;
+
+  try {
+    const { ensurePackage } = await import("../game/ensure.ts");
+    const { aceGameDir, aceSavedGamesDir } = await import("./discovery.ts");
+    const { join } = await import("node:path");
+    ensurePackage(aceGameDir(), join(aceSavedGamesDir(), "mods"));
+  } catch (err) {
+    console.error(`[steam-run] package check failed: ${err}`);
+  }
+
+  if (!run) return 0;
+  let game: Promise<number>;
+  try {
+    game = runCommand(run);
+  } catch (err) {
+    game = Promise.reject(err);
+  }
+
+  try {
+    const port = process.env.ACE_DAILY_PORTAL_PORT || "41920";
+    if (await companionAlreadyRunning(port)) console.log("[steam-run] a companion is already running; using it");
+    else await import("./index.ts");
+  } catch (err) {
+    console.error(`[steam-run] companion failed to start: ${err}`);
+  }
+
+  let code = 0;
+  try {
+    code = await game;
   } catch (err) {
     messageBox(
       `AC EVO could not be started:\n\n${run.program}\n\n${err instanceof Error ? err.message : err}\n\n` +
@@ -113,4 +162,7 @@ export async function steamRun(companionArgs: string[]): Promise<number> {
     );
     return 1;
   }
+  while (gameRunning()) await Bun.sleep(5000);
+  console.log("[steam-run] the game closed; stopping");
+  return code;
 }

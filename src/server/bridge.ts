@@ -3,21 +3,26 @@
  *
  * AC EVO's UI engine (Coherent Gameface) has no network access from a page: WebSockets
  * are not implemented and every XMLHttpRequest goes to the game's resource handler, which
- * only serves local files. Measured in game (0.9.1+release.6):
+ * only serves local files. Measured in game (0.9.1+release.6, with the App Loader; the
+ * file side is confirmed again on 0.10.2 with our own package):
  *
  *   ws://127.0.0.1                     "Websockets ... implementation is not provided"
  *   http://127.0.0.1/health            404, "Failed loading resource"
- *   <app folder>/bridge.json           200 -- loose files in the app folder are readable
- *   <app folder>/bridge.json?t=1       404 -- no query strings
- *   persist.writeStore(key, value)     saved to Saved Games\ACE\ui_storage.uistorage at once
+ *   dailyportal-live/bridge.json       200 -- loose files under mods\uiresources are readable
+ *   dailyportal-live/bridge.json?t=1   404 -- no query strings
+ *   STORAGE.set(key, v) + save(key)    saved to Saved Games\ACE\ui_storage.uistorage at once
  *
  * So the two directions are:
  *
  *   game -> server  the portal writes its pending requests under the storage key
  *                   "dailyportal.outbox"; we watch ui_storage.uistorage and read them.
- *   server -> game  we write bridge.json into the app folder: a heartbeat, a snapshot of
- *                   the race list and sign-in state (so the portal opens instantly), and
- *                   the answers to recent requests. The portal polls it.
+ *   server -> game  we write mods\uiresources\dailyportal-live\bridge.json (outside js\,
+ *                   which the game caches at startup): a heartbeat, a snapshot of the race
+ *                   list and sign-in state, and the answers to recent requests. The portal
+ *                   polls it.
+ *
+ * bridge.json carries server join strings (with their passwords) for your own races: it
+ * stays in your own Saved Games folder and is never sent anywhere.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -132,11 +137,11 @@ export interface Bridge {
 export function startBridge(options: BridgeOptions): Bridge | null {
   const log = options.log || ((text: string) => console.log(`[bridge] ${text}`));
   const aceDir = aceSavedGamesDir();
-  const appDir = join(aceDir, "mods", "uiresources", "ACEUIAppLoader", "dailyportal");
+  const appDir = join(aceDir, "mods", "uiresources", "dailyportal-live");
   const storagePath = join(aceDir, "ui_storage.uistorage");
 
-  if (!existsSync(join(appDir, "app.json"))) {
-    log(`in-game app not installed (${appDir}); bridge off. Run: bun run build:app-loader --install`);
+  if (!existsSync(aceDir)) {
+    log(`${aceDir} does not exist (launch AC EVO once); bridge off`);
     return null;
   }
 
