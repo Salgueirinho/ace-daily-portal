@@ -56,6 +56,13 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
         run: |
-          gh release create "${{ github.ref_name }}" DailyPortal.exe SHA256SUMS.txt \
-            --repo "${{ github.repository }}" --title "ACE Daily Portal ${{ github.ref_name }}" --generate-notes
+          # A release made in the GitHub UI creates the tag, so it exists before this runs.
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            gh release upload "$TAG" DailyPortal.exe SHA256SUMS.txt --repo "$REPO" --clobber
+          else
+            gh release create "$TAG" DailyPortal.exe SHA256SUMS.txt \
+              --repo "$REPO" --title "ACE Daily Portal $TAG" --generate-notes
+          fi
