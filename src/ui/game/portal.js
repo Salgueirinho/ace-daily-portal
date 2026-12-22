@@ -2,6 +2,8 @@
  * ACE Daily Portal, in game. Loaded on every UI page by our package (the boot line in
  * cohtml.js, or the tag in menu.html). On the main menu: a small chip with your next race,
  * and the full portal, opened from the chip or the game's own Racing > DAILY RACING PORTAL tile.
+ * On the other menus and in a session: race alerts. While driving: a countdown to your next race.
+ * The game shows one page at a time, so what was already announced is kept in localStorage.
  *
  * Coherent Gameface rules: plain functions (no classes, no `this`), flexbox only (no grid /
  * gap), no Intl, no text-transform, no overflow scrolling.
@@ -19,13 +21,28 @@
     var LOG = "[DailyPortal]";
     var BRIDGE_URL = "dailyportal-live/bridge.json";
     var OUTBOX_KEY = "dailyportal.outbox";
-    var PAGES = { "menu.html": true };
+    var MENU_PAGE = "menu.html";        // the chip and the portal
+    var HUD_PAGE = "hud.html";          // driving
+    var SESSION_PAGES = { "hud.html": true, "ingame.html": true };
+    var PAGES = {
+        "menu.html": true, "multiplayer.html": true, "singleplayer.html": true, "vehicles.html": true,
+        "settings.html": true, "drivercenter.html": true, "gallery.html": true, "drivingacademy.html": true,
+        "partshop.html": true, "paintshop.html": true, "hud.html": true, "ingame.html": true
+    };
     var JOIN_PAGES = { "menu.html": true, "multiplayer.html": true };
     var POLL_MS = 1000;
     var POLL_BUSY_MS = 250;
+    var POLL_SESSION_MS = 5000;         // go easy on the game while driving
+    var ALERT_MAX_AGE_MS = 120000;
+    var ALERT_MS = 10000;
+    var ALERT_JOIN_MS = 30000;          // the one with a JOIN button stays longer
+    var ALERTS_KEY = "dailyportal.alerted";
+    var JOINED_KEY = "dailyportal.joined";
+    var SOON_MS = 600000;
     var SILENT_MS = 12000;
     var REQUEST_TIMEOUT_MS = 25000;
     var LIST_MAX = 14;
+    var CARS_ROOMY = 18;    // with more cars than this, the picker's rows get tighter
 
     var current = document.currentScript;
     var via = (current && current.getAttribute("data-via")) || "unknown";
@@ -47,6 +64,9 @@
         root: null,
         open: false,
         chip: null,
+        next: null,         // the countdown while driving
+        alertBox: null,
+        alerts: [],         // { id, kind, raceId, title, body, until }
         view: "detail",     // detail | cars | confirm-withdraw (inside the portal)
         raceId: null,
         form: null,         // { raceId, cars, selectedCarId }
@@ -57,12 +77,37 @@
         toast: null,        // { text, tone, until }
         pending: {},
         outbox: [],
-        counter: 0
+        counter: 0,
+        drawn: {},          // what each root shows now, see draw()
+        ticks: {}           // the countdowns in each root: [{ node, at }]
     };
     window.DailyPortal = st;
 
     log("loaded on " + page + " through " + via);
     if (!PAGES[page]) { return; }
+
+    // ------------------------------------------------------------------ kept between pages
+
+    var recall = function (key, fallback) {
+        try {
+            var text = window.localStorage.getItem(key);
+            return text ? JSON.parse(text) : fallback;
+        } catch (e) {
+            return fallback;
+        }
+    };
+    var remember = function (key, value) {
+        try {
+            if (value === null) { window.localStorage.removeItem(key); }
+            else { window.localStorage.setItem(key, JSON.stringify(value)); }
+        } catch (e) {
+            log("could not store " + key + ": " + e);
+        }
+    };
+
+    // Back on the main menu, you have left whatever server you joined.
+    if (page === MENU_PAGE) { remember(JOINED_KEY, null); }
+    var joinedRace = recall(JOINED_KEY, null);
 
     // ------------------------------------------------------------------ transport
 
@@ -181,9 +226,10 @@
                 } catch (e) {
                     // caught mid-write: the next read gets the whole file
                 }
+                takeAlerts();
             }
             render();
-            schedulePoll(Object.keys(st.pending).length ? POLL_BUSY_MS : POLL_MS);
+            schedulePoll(Object.keys(st.pending).length ? POLL_BUSY_MS : SESSION_PAGES[page] ? POLL_SESSION_MS : POLL_MS);
         };
         try {
             xhr.open("GET", BRIDGE_URL, true);
@@ -204,7 +250,7 @@
     // log when acevo.gg pushes a join): the menu opens the server list on that server with
     // its password set. Only from the menus; in a session the player must leave first.
 
-    var joinServer = function (server) {
+    var joinServer = function (server, raceId) {
         var target = String((server && server.join) || "").replace(/^join:/, "");
         if (!/^[\w.-]+:\d+\|/.test(target)) {
             toast("That server has no join details yet.", "error");
@@ -219,6 +265,8 @@
             return;
         }
         log("joining " + target.replace(/\|.*/, "|***"));
+        // On its own server, a race needs no countdown or alerts.
+        remember(JOINED_KEY, raceId || null);
         window.engine.trigger("UIGameModeEvent", {
             command: "goto",
             parameters: ["multiplayer.html", "multiplayer/serverlist/" + target, "false", "true"]
@@ -262,15 +310,7 @@
         var m = Math.floor((s % 3600) / 60);
         return (h > 0 ? h + ":" + pad2(m) : String(m)) + ":" + pad2(s % 60);
     };
-    var len = function (x) { return x ? x.value + " " + x.unit : null; };
-    var formatOf = function (r) {
-        var s = r.sessions || {};
-        var parts = [];
-        if (s.practice) { parts.push("P " + len(s.practice)); }
-        if (s.qualifying) { parts.push("Q " + len(s.qualifying)); }
-        if (s.race) { parts.push("R " + len(s.race)); }
-        return parts.join(" · ");
-    };
+    var startOf = function (r) { return Date.parse(r.startTime); };
     var trackOf = function (r) { return r.trackLayout ? r.track + " " + r.trackLayout : r.track; };
 
     var STATUS = {
@@ -285,6 +325,11 @@
     // ------------------------------------------------------------------ actions
 
     var toast = function (text, tone) {
+        if (!st.root) {     // no portal on this page: say it as an alert
+            st.alerts.push({ id: "toast-" + Date.now(), kind: tone || "info", title: text, body: "", until: Date.now() + ALERT_MS });
+            render();
+            return;
+        }
         st.toast = { text: text, tone: tone || "info", until: Date.now() + 5000 };
         render();
     };
@@ -358,6 +403,12 @@
         var race = findRace(st.raceId);
         if (action === "open-portal") { openPortal(); return; }
         else if (action === "close") { st.open = false; }
+        else if (action === "alert-close") { dropAlert(value); }
+        else if (action === "alert-open") {
+            openPortal();
+            if (findRace(value)) { st.raceId = value; }
+            st.alerts = st.alerts.filter(function (a) { return a.raceId !== value; });
+        }
         else if (action === "select") { st.raceId = value; st.view = "detail"; }
         else if (action === "back") { st.view = "detail"; }
         else if (action === "book" && race) { openCars(race); }
@@ -368,10 +419,79 @@
         else if (action === "sign-in") { signIn(); }
         else if (action === "join-race") {
             var target = findRace(value) || race;
-            if (target) { joinServer(target.raceServer); }
+            if (target) { joinServer(target.raceServer, target.id); }
         }
         else if (action === "join-practice" && race) { joinServer((race.practiceServers || [])[Number(value)]); }
         render();
+    };
+
+    // ------------------------------------------------------------------ alerts
+    //
+    // The companion decides what is worth announcing (src/server/notifications.ts) and keeps
+    // each event in the snapshot for two minutes; every page shows the ones not shown yet.
+
+    /** The game's own UI sounds, as its components play them. */
+    var sound = function (type) {
+        if (!window.engine || typeof window.engine.trigger !== "function") { return; }
+        var command = "UIAudioRequestAudioEvent";
+        try { window.engine.trigger("OnUICommand", command, { type: type, __Type: command }); } catch (e) { log("sound failed: " + e); }
+    };
+
+    /**
+     * While driving, use the game's own notification panel, as its "vehicle refuelled" does.
+     * Its handler is not ours to rely on, so check that the message arrived and draw our own if not.
+     */
+    var showNative = function (alert) {
+        var panel = document.querySelector("ks-notificationpanel");
+        if (page !== HUD_PAGE || !panel || !window.engine) { return false; }
+        try {
+            window.engine.trigger("UINotification", {
+                type: "UIInternalNotification_Simple",
+                priority: "UINotificationPriorityType_High",
+                extra: alert.title + " ",
+                value: alert.body,
+                time_to_hide: ALERT_MS
+            });
+        } catch (e) {
+            log("the game's notification failed: " + e);
+            return false;
+        }
+        setTimeout(function () {
+            var arrived = String(panel.textContent || "").indexOf(alert.body) >= 0;
+            log("alert " + alert.id + (arrived ? " shown by the game" : " not shown by the game, drawing it"));
+            if (!arrived) { st.alerts.push(alert); render(); }
+        }, 700);
+        return true;
+    };
+
+    var dropAlert = function (id) {
+        st.alerts = st.alerts.filter(function (a) { return a.id !== id; });
+    };
+
+    var takeAlerts = function () {
+        var events = (snapshot().notifications || {}).events || [];
+        var now = Date.now();
+        var seen = recall(ALERTS_KEY, {});
+        var fresh = events.filter(function (e) { return e && e.id && !seen[e.id] && now - e.at < ALERT_MAX_AGE_MS; });
+        if (!fresh.length) { return; }
+        Object.keys(seen).forEach(function (id) { if (now - seen[id] > 2 * ALERT_MAX_AGE_MS) { delete seen[id]; } });
+        fresh.forEach(function (e) {
+            // Not a distraction worth having in a session; it is still news back in the menus.
+            if (e.kind === "registration-open" && SESSION_PAGES[page]) { return; }
+            seen[e.id] = now;
+            if (joinedRace && e.raceId === joinedRace) { return; }
+            var race = findRace(e.raceId);
+            var alert = {
+                id: e.id, kind: e.kind, raceId: e.raceId, title: e.title,
+                body: e.kind === "server-open" && race ? race.series + " · " + trackOf(race) : e.body,
+                until: now + (e.kind === "server-open" ? ALERT_JOIN_MS : ALERT_MS)
+            };
+            log("alert " + e.id);
+            if (e.kind === "server-open") { sound("GUI_CONFIRM"); }
+            else if (e.kind === "starting") { sound("GUI_WARNING"); }
+            if (!showNative(alert)) { st.alerts.push(alert); }
+        });
+        remember(ALERTS_KEY, seen);
     };
 
     // ------------------------------------------------------------------ rendering
@@ -389,146 +509,214 @@
         if (value !== undefined) { b.setAttribute("data-value", value); }
         return b;
     };
+    var tag = function (status) {
+        return el("div", "dp-tag dp-tag--" + status, STATUS[status] || status);
+    };
+    /** A countdown that draw() keeps current without rebuilding what is around it. */
+    var ticking = function (root, cls, at, now) {
+        var node = el("div", cls, countdown(at - now));
+        st.ticks[root].push({ node: node, at: at });
+        return node;
+    };
     var fact = function (parent, label, value) {
         if (!value && value !== 0) { return; }
         var f = el("div", "dp-fact");
-        f.appendChild(el("div", "dp-fact-label", label));
+        f.appendChild(el("div", "dp-label", label));
         f.appendChild(el("div", "dp-fact-value", value));
         parent.appendChild(f);
     };
 
-    var ratingsEl = function () {
+    var rating = function (label, value, rank) {
+        var node = el("div", "dp-rating");
+        node.appendChild(el("div", "dp-rating-label", label));
+        node.appendChild(el("div", "", value));
+        if (rank) { node.appendChild(el("div", "dp-rank dp-rank--" + String(rank).toLowerCase(), rank)); }
+        return node;
+    };
+
+    var userEl = function () {
         var a = auth();
         var user = el("div", "dp-user");
-        var r = a.authenticated ? a.ratings : null;
-        if (r && (r.grid !== null || r.safety !== null)) {
-            if (r.grid !== null && r.grid !== undefined) {
-                user.appendChild(el("span", "dp-rating", "GR " + r.grid));
-                if (r.gridRank) { user.appendChild(el("span", "dp-rank dp-rank--" + String(r.gridRank).toLowerCase(), r.gridRank)); }
-            }
-            if (r.safety !== null && r.safety !== undefined) {
-                user.appendChild(el("span", "dp-rating", "SR " + Number(r.safety).toFixed(1)));
-            }
-        } else if (a.authenticated) {
-            user.textContent = a.username || "SIGNED IN";
-        }
+        if (!a.authenticated) { return user; }
+        var r = a.ratings || {};
+        var grid = r.grid !== null && r.grid !== undefined;
+        var safety = r.safety !== null && r.safety !== undefined;
+        if (a.username || (!grid && !safety)) { user.appendChild(el("div", "dp-username", a.username || "SIGNED IN")); }
+        if (grid) { user.appendChild(rating("GRID", r.grid, r.gridRank)); }
+        if (safety) { user.appendChild(rating("SAFETY", Number(r.safety).toFixed(1))); }
         return user;
     };
 
     var banners = function (root) {
         if (!online()) {
-            root.appendChild(el("div", "dp-note dp-warn", "The companion app is not running (last seen " + clock(new Date(st.written).toISOString()) + ")."));
+            root.appendChild(el("div", "dp-banner dp-banner--warn", "The companion app is not running (last seen " + clock(new Date(st.written).toISOString()) + ")."));
         }
         var snap = snapshot();
         if (snap.races && snap.races.stale) {
-            root.appendChild(el("div", "dp-note dp-warn", "ACEVO.GG CHANGED: the race list can't be read right now."));
+            root.appendChild(el("div", "dp-banner dp-banner--warn", "acevo.gg has changed: the race list can't be read right now."));
         }
         var companion = snap.companion || {};
         if (companion.update && companion.update.latest) {
-            root.appendChild(el("div", "dp-note dp-update",
-                "UPDATE AVAILABLE: version " + companion.update.latest +
-                ". Download it from github.com/Salgueirinho/ace-daily-portal/releases"));
+            root.appendChild(el("div", "dp-banner",
+                "Version " + companion.update.latest +
+                " is available. Download it from github.com/Salgueirinho/ace-daily-portal/releases"));
         }
     };
 
-    var renderList = function (root) {
+    var renderList = function (root, now) {
         var list = el("div", "dp-list");
-        var items = upcoming().slice(0, LIST_MAX);
+        var all = upcoming();
+        var items = all.slice(0, LIST_MAX);
+        var day = new Date(now).toDateString();
+        var next = new Date(now);
+        next.setDate(next.getDate() + 1);
+        root.appendChild(el("div", "dp-col-title", "UP NEXT"));
         items.forEach(function (r) {
-            var row = el("div", "dp-row dp-" + r.status + (r.id === st.raceId ? " is-selected" : ""));
+            // Races on a later day get a heading; one already running stays under UP NEXT.
+            var d = new Date(r.startTime);
+            if (d.getTime() > now && d.toDateString() !== day) {
+                day = d.toDateString();
+                list.appendChild(el("div", "dp-col-title dp-col-title--day",
+                    day === next.toDateString() ? "TOMORROW" : pad2(d.getDate()) + "/" + pad2(d.getMonth() + 1)));
+            }
+            var row = el("div", "dp-row" + (r.id === st.raceId ? " is-selected" : ""));
             row.setAttribute("data-action", "select");
             row.setAttribute("data-value", r.id);
             row.appendChild(el("div", "dp-time", clock(r.startTime)));
             var info = el("div", "dp-info");
             info.appendChild(el("div", "dp-series", r.series));
-            info.appendChild(el("div", "dp-sub", trackOf(r) + (formatOf(r) ? " · " + formatOf(r) : "")));
+            info.appendChild(el("div", "dp-sub", trackOf(r)));
             row.appendChild(info);
-            var side = el("div", "dp-side");
-            side.appendChild(el("div", "dp-status", STATUS[r.status] || r.status));
-            side.appendChild(el("div", "dp-count", r.registeredCount + (r.maxEntries ? "/" + r.maxEntries : "")));
-            row.appendChild(side);
+            row.appendChild(el("div", "dp-count", r.registeredCount + (r.maxEntries ? "/" + r.maxEntries : "")));
+            row.appendChild(tag(r.status));
             list.appendChild(row);
         });
         if (!items.length) { list.appendChild(el("div", "dp-note", "No upcoming races.")); }
+        if (all.length > items.length) { list.appendChild(el("div", "dp-note", "+ " + (all.length - items.length) + " later")); }
         root.appendChild(list);
     };
 
-    var tile = function (parent, label, value, cls) {
-        if (!value && value !== 0) { return; }
-        var t = el("div", "dp-tile " + (cls || ""));
-        t.appendChild(el("div", "dp-tile-label", label));
-        t.appendChild(el("div", "dp-tile-value", value));
-        parent.appendChild(t);
+    var renderSessions = function (root, race) {
+        var s = race.sessions || {};
+        var box = el("div", "dp-sessions");
+        var add = function (label, length, cls) {
+            if (!length) { return; }
+            var node = el("div", "dp-session " + (cls || ""));
+            node.appendChild(el("div", "dp-label", label));
+            node.appendChild(el("div", "dp-session-value", length.value + " " + length.unit));
+            box.appendChild(node);
+        };
+        add("PRACTICE", s.practice);
+        add("QUALIFYING", s.qualifying);
+        add("RACE", s.race);
+        if (box.firstChild) { root.appendChild(box); }
+    };
+
+    /** What you can do about this race now, or why there is nothing to do. */
+    var renderActions = function (root, race) {
+        var actions = el("div", "dp-actions");
+        var note = function (text) { actions.appendChild(el("div", "dp-note", text)); };
+        if (race.status === "registered") {
+            if (race.raceServer && race.raceServer.join) {
+                actions.appendChild(button("JOIN RACE SERVER", "join-race", race.id, "dp-btn--primary dp-btn--lg"));
+            } else if (race.raceServerOpensAt) {
+                note("You're registered. The race server opens at " + clock(race.raceServerOpensAt) + ".");
+            } else {
+                note("You're registered. The race server appears here shortly before the start.");
+            }
+        } else if (race.status === "open") {
+            actions.appendChild(auth().authenticated ? button("REGISTER FOR THIS RACE", "book", undefined, "dp-btn--primary dp-btn--lg")
+                : button("SIGN IN WITH STEAM TO REGISTER", "sign-in", undefined, "dp-btn--primary dp-btn--lg"));
+        } else if (race.status === "scheduled") {
+            note("Registration opens at " + clock(race.registrationOpens) + ".");
+        } else if (race.status === "closed") {
+            note("Registration is closed.");
+        } else if (race.status === "in_progress") {
+            note("This race is under way.");
+        }
+        if (actions.firstChild) { root.appendChild(actions); }
+    };
+
+    /** The race's picture behind its title, when the companion has saved one for the game. */
+    var cover = function (race, hero) {
+        var pic = (snapshot().thumbs || {})[race.id];
+        var node = el("div", "dp-cover" + (pic ? " has-pic" : ""));
+        if (pic) {
+            var img = el("div", "dp-cover-pic");
+            img.style.backgroundImage = "url('" + pic + "')";
+            node.appendChild(img);
+            node.appendChild(el("div", "dp-cover-fade"));
+        }
+        node.appendChild(hero);
+        return node;
     };
 
     var renderDetail = function (root, race, now) {
         var hero = el("div", "dp-dhero");
         var heroText = el("div", "dp-dhero-text");
-        heroText.appendChild(el("div", "dp-pill dp-" + race.status, STATUS[race.status] || race.status));
+        heroText.appendChild(tag(race.status));
         heroText.appendChild(el("div", "dp-detail-series", race.series));
         heroText.appendChild(el("div", "dp-detail-track", trackOf(race)));
         hero.appendChild(heroText);
         var when = el("div", "dp-dhero-when");
-        when.appendChild(el("div", "dp-tile-label", "STARTS IN"));
-        when.appendChild(el("div", "dp-dhero-count", countdown(Date.parse(race.startTime) - now)));
-        when.appendChild(el("div", "dp-dhero-clock", clock(race.startTime)));
-        hero.appendChild(when);
-        root.appendChild(hero);
-
-        var tiles = el("div", "dp-tiles");
-        tile(tiles, "FORMAT", formatOf(race));
-        tile(tiles, "CLASS", race.carClass);
-        tile(tiles, "CONDITIONS", race.conditions);
-        tile(tiles, "DRIVERS", race.registeredCount + (race.maxEntries ? " / " + race.maxEntries : ""));
-        if (race.status === "scheduled") { tile(tiles, "REGISTRATION OPENS", clock(race.registrationOpens)); }
-        root.appendChild(tiles);
-        if (race.description) { root.appendChild(el("div", "dp-desc", race.description)); }
-
-        var actions = el("div", "dp-actions");
-        var signedIn = auth().authenticated;
-        if (race.status === "registered") {
-            if (race.raceServer && race.raceServer.join) {
-                actions.appendChild(button("JOIN RACE SERVER", "join-race", race.id, "dp-btn--join dp-btn--lg"));
-            } else if (race.raceServerOpensAt) {
-                actions.appendChild(el("div", "dp-note", "You're registered. The race server opens at " + clock(race.raceServerOpensAt) + "."));
-            } else {
-                actions.appendChild(el("div", "dp-note", "You're registered. The race server appears here shortly before the start."));
-            }
-            actions.appendChild(button("WITHDRAW", "withdraw", undefined, "dp-btn--ghost"));
-        } else if (race.status === "open") {
-            actions.appendChild(signedIn ? button("REGISTER FOR THIS RACE", "book", undefined, "dp-btn--primary dp-btn--lg")
-                : button("SIGN IN WITH STEAM TO REGISTER", "sign-in", undefined, "dp-btn--primary dp-btn--lg"));
+        if (startOf(race) > now) {
+            when.appendChild(el("div", "dp-label", "STARTS IN"));
+            when.appendChild(ticking("portal", "dp-dhero-count", startOf(race), now));
+            when.appendChild(el("div", "dp-dhero-clock", "at " + clock(race.startTime)));
+        } else {
+            when.appendChild(el("div", "dp-label", "STARTED AT"));
+            when.appendChild(el("div", "dp-dhero-count", clock(race.startTime)));
         }
-        root.appendChild(actions);
+        hero.appendChild(when);
+        root.appendChild(cover(race, hero));
+
+        renderSessions(root, race);
+        renderActions(root, race);
+
+        var facts = el("div", "dp-facts");
+        fact(facts, "CLASS", race.carClass);
+        fact(facts, "CONDITIONS", race.conditions);
+        fact(facts, "DRIVERS", race.registeredCount + (race.maxEntries ? " of " + race.maxEntries : ""));
+        root.appendChild(facts);
+        if (race.description) { root.appendChild(el("div", "dp-desc", race.description)); }
 
         var practice = race.practiceServers || [];
         if (practice.length) {
             var box = el("div", "dp-servers");
-            box.appendChild(el("div", "dp-servers-title", "PRACTICE SERVERS · OPEN TO ALL"));
+            var head = el("div", "dp-servers-head");
+            head.appendChild(el("div", "dp-label", "PRACTICE SERVERS"));
+            head.appendChild(el("div", "dp-note", "Open to everyone, no registration needed"));
+            box.appendChild(head);
             practice.forEach(function (p, i) {
                 var line = el("div", "dp-server");
                 line.appendChild(el("div", "dp-server-name", p.name || "Practice server " + (i + 1)));
-                line.appendChild(button("JOIN", "join-practice", String(i), "dp-btn--ghost dp-btn--md"));
+                line.appendChild(button("JOIN", "join-practice", String(i)));
                 box.appendChild(line);
             });
             root.appendChild(box);
         }
+
+        // Kept away from the main action, so it isn't pressed by mistake.
+        if (race.status === "registered") {
+            var leave = el("div", "dp-actions");
+            leave.appendChild(button("WITHDRAW FROM THIS RACE", "withdraw", undefined, "dp-btn--quiet"));
+            root.appendChild(leave);
+        }
+    };
+
+    /** The top of the screens reached from the race detail: a way back, and which race this is. */
+    var renderStepHead = function (root, race, title) {
+        var top = el("div", "dp-backrow");
+        top.appendChild(button("‹ BACK TO RACE", "back"));
+        root.appendChild(top);
+        root.appendChild(el("div", "dp-label", race.series + " · " + trackOf(race) + " · " + clock(race.startTime)));
+        root.appendChild(el("div", "dp-detail-series", title));
     };
 
     var renderCars = function (root, race) {
-        var hero = el("div", "dp-dhero");
-        var heroText = el("div", "dp-dhero-text");
-        heroText.appendChild(el("div", "dp-pill", "CHOOSE YOUR CAR"));
-        heroText.appendChild(el("div", "dp-detail-series", race.series));
-        heroText.appendChild(el("div", "dp-detail-track", trackOf(race) + " · " + clock(race.startTime)));
-        hero.appendChild(heroText);
-        var top = el("div", "dp-backrow");
-        top.appendChild(button("‹ BACK TO RACE", "back", undefined, "dp-btn--ghost dp-btn--md"));
-        root.appendChild(top);
-        root.appendChild(hero);
-
-        var list = el("div", "dp-cars");
+        renderStepHead(root, race, "Choose your car");
         var cars = (st.form && st.form.cars) || [];
+        var list = el("div", "dp-cars" + (cars.length > CARS_ROOMY ? " dp-cars--dense" : ""));
         cars.forEach(function (c) {
             var row = el("div", "dp-car" + (c.id === st.carId ? " is-selected" : ""));
             row.setAttribute("data-action", "car");
@@ -539,79 +727,65 @@
         });
         if (!cars.length) { list.appendChild(el("div", "dp-note", "acevo.gg offered no cars for this race.")); }
         root.appendChild(list);
+        if (!cars.length) { return; }
         var actions = el("div", "dp-actions");
-        if (cars.length) { actions.appendChild(button("CONFIRM REGISTRATION", "confirm-book", undefined, "dp-btn--primary dp-btn--lg")); }
+        actions.appendChild(button("CONFIRM REGISTRATION", "confirm-book", undefined, "dp-btn--primary dp-btn--lg"));
         root.appendChild(actions);
     };
 
     var renderConfirmWithdraw = function (root, race) {
-        var top = el("div", "dp-backrow");
-        top.appendChild(button("‹ BACK TO RACE", "back", undefined, "dp-btn--ghost dp-btn--md"));
-        root.appendChild(top);
-
-        var hero = el("div", "dp-dhero");
-        var heroText = el("div", "dp-dhero-text");
-        heroText.appendChild(el("div", "dp-pill dp-pill--danger", "WITHDRAW"));
-        heroText.appendChild(el("div", "dp-detail-series", race.series));
-        heroText.appendChild(el("div", "dp-detail-track", trackOf(race) + " · " + clock(race.startTime)));
-        hero.appendChild(heroText);
-        root.appendChild(hero);
-
+        renderStepHead(root, race, "Withdraw from this race?");
         root.appendChild(el("div", "dp-desc", "You'll give up your spot on the grid. You can register again while registration is still open."));
         var actions = el("div", "dp-actions dp-actions--row");
-        actions.appendChild(button("KEEP MY SPOT", "back", undefined, "dp-btn--ghost dp-btn--lg dp-btn--half"));
-        actions.appendChild(button("YES, WITHDRAW", "confirm-withdraw", undefined, "dp-btn--danger dp-btn--lg dp-btn--half"));
+        actions.appendChild(button("KEEP MY SPOT", "back", undefined, "dp-btn--lg"));
+        actions.appendChild(button("YES, WITHDRAW", "confirm-withdraw", undefined, "dp-btn--primary dp-btn--lg"));
         root.appendChild(actions);
     };
 
     /** The small chip on the main menu: your next race, or how many are open. */
     var renderChip = function (root, now) {
-        root.innerHTML = "";
         root.style.display = st.open ? "none" : "flex";
         root.setAttribute("data-action", "open-portal");
         var text = el("div", "dp-chip-text");
         var mine = st.doc ? booked() : null;
+        text.appendChild(el("div", "dp-chip-label", mine ? "YOUR NEXT RACE" : "DAILY RACES"));
         if (!st.doc) {
-            text.appendChild(el("div", "dp-chip-label", "DAILY RACES"));
             text.appendChild(el("div", "dp-chip-sub", "Waiting for the companion…"));
         } else if (mine) {
-            text.appendChild(el("div", "dp-chip-label", "NEXT RACE · " + mine.series));
-            text.appendChild(el("div", "dp-chip-time", countdown(Date.parse(mine.startTime) - now)));
+            text.appendChild(el("div", "dp-chip-name", mine.series));
         } else {
             var open = upcoming().filter(function (r) { return r.status === "open"; }).length;
-            text.appendChild(el("div", "dp-chip-label", "DAILY RACES"));
             text.appendChild(el("div", "dp-chip-sub", open + " open for registration"));
         }
         if (st.doc && !online()) { text.appendChild(el("div", "dp-chip-sub dp-warn", "Companion not running")); }
         root.appendChild(text);
+        if (mine) { root.appendChild(ticking("chip", "dp-chip-time", startOf(mine), now)); }
         if (mine && mine.raceServer && mine.raceServer.join) {
-            root.appendChild(button("JOIN", "join-race", mine.id, "dp-btn--join dp-btn--sm dp-chip-join"));
+            root.appendChild(button("JOIN", "join-race", mine.id, "dp-btn--primary dp-chip-join"));
         }
     };
 
     /** The full portal, opened from the chip or the game's DAILY RACING PORTAL tile. */
     var renderPortal = function (root, now) {
-        root.innerHTML = "";
         root.style.display = st.open ? "flex" : "none";
         if (!st.open) { return; }
 
         var head = el("div", "dp-portal-head");
         head.appendChild(el("div", "dp-portal-title", "DAILY RACING PORTAL"));
-        head.appendChild(ratingsEl());
-        if (st.doc && !auth().authenticated) { head.appendChild(button("SIGN IN WITH STEAM", "sign-in", undefined, "dp-btn--ghost dp-btn--sm dp-head-btn")); }
-        head.appendChild(button("CLOSE", "close", undefined, "dp-btn--ghost dp-btn--md dp-head-btn"));
+        head.appendChild(userEl());
+        if (st.doc && !auth().authenticated) { head.appendChild(button("SIGN IN WITH STEAM", "sign-in", undefined, "dp-head-btn")); }
+        head.appendChild(button("CLOSE", "close", undefined, "dp-head-btn"));
         root.appendChild(head);
 
         if (!st.doc) {
-            root.appendChild(el("div", "dp-note", "Waiting for the companion app… Start AC EVO from Steam so it runs alongside."));
+            root.appendChild(el("div", "dp-note dp-empty", "Waiting for the companion app… Start AC EVO from Steam so it runs alongside."));
             return;
         }
         banners(root);
 
         var cols = el("div", "dp-portal-body");
         var left = el("div", "dp-portal-list");
-        left.appendChild(el("div", "dp-col-title", "UP NEXT"));
-        renderList(left);
+        renderList(left, now);
         cols.appendChild(left);
 
         var right = el("div", "dp-portal-detail");
@@ -626,10 +800,100 @@
         if (st.toast && st.toast.until > now) { root.appendChild(el("div", "dp-toast dp-toast--" + st.toast.tone, st.toast.text)); }
     };
 
+    var renderAlerts = function (root) {
+        st.alerts.slice(-3).forEach(function (a) {
+            var race = a.raceId ? findRace(a.raceId) : null;
+            var node = el("div", "dp-alert dp-alert--" + a.kind);
+            var text = el("div", "dp-alert-text");
+            text.appendChild(el("div", "dp-alert-title", a.title));
+            if (a.body) { text.appendChild(el("div", "dp-alert-body", a.body)); }
+            node.appendChild(text);
+            if (!SESSION_PAGES[page]) {
+                if (a.kind === "server-open" && JOIN_PAGES[page] && race && race.raceServer && race.raceServer.join) {
+                    node.appendChild(button("JOIN", "join-race", race.id, "dp-btn--primary dp-alert-btn"));
+                } else if (race && page === MENU_PAGE) {
+                    node.appendChild(button("VIEW", "alert-open", race.id, "dp-alert-btn"));
+                }
+                node.appendChild(button("DISMISS", "alert-close", a.id, "dp-alert-btn"));
+            }
+            root.appendChild(node);
+        });
+    };
+
+    /** Your next race that has not started, unless you are already on its server. */
+    var nextRace = function (now) {
+        if (!online()) { return null; }
+        var list = upcoming().filter(function (r) {
+            return r.status === "registered" && startOf(r) > now && r.id !== joinedRace;
+        });
+        return list[0] || null;
+    };
+
+    /** The countdown while driving. */
+    var renderNext = function (root, now) {
+        var race = nextRace(now);
+        root.style.display = race ? "flex" : "none";
+        if (!race) { return; }
+        var open = race.raceServer && race.raceServer.join;
+        var text = el("div", "dp-next-text");
+        text.appendChild(el("div", "dp-next-label" + (open ? " dp-warn" : ""), open ? "SERVER OPEN" : "YOUR NEXT RACE"));
+        text.appendChild(el("div", "dp-next-name", race.series));
+        root.appendChild(text);
+        root.appendChild(ticking("next", "dp-next-time" + (startOf(race) - now <= SOON_MS ? " dp-warn" : ""), startOf(race), now));
+    };
+
+    /** Everything the chip and the portal show, apart from the running countdowns. */
+    var shown = function (now) {
+        var snap = snapshot();
+        var race = st.raceId ? findRace(st.raceId) : null;
+        return JSON.stringify([
+            Boolean(st.doc), online(), st.open, st.view, st.raceId, st.form, st.carId, st.busy, st.busyAction,
+            st.toast && st.toast.until > now ? st.toast : null,
+            races(), Boolean(snap.races && snap.races.stale), snap.thumbs, snap.auth, snap.companion && snap.companion.update,
+            upcoming().map(function (r) { return r.id; }),
+            Boolean(race) && startOf(race) > now,
+            new Date(now).toDateString()
+        ]);
+    };
+
+    /**
+     * Rebuilding replaces the element under the cursor, and a click whose press and release
+     * land on different elements is lost. So rebuild only when something changed; the
+     * countdowns are updated in place.
+     */
+    var draw = function (name, root, build, now, key) {
+        if (st.drawn[name] !== key) {
+            st.drawn[name] = key;
+            st.ticks[name] = [];
+            root.innerHTML = "";
+            build(root, now);
+            return;
+        }
+        st.ticks[name].forEach(function (t) {
+            var text = countdown(t.at - now);
+            if (t.node.textContent !== text) { t.node.textContent = text; }
+        });
+    };
+
     var render = function () {
         var now = Date.now();
-        if (st.chip) { renderChip(st.chip, now); }
-        if (st.root) { renderPortal(st.root, now); }
+        if (st.root) {
+            var key = shown(now);
+            draw("chip", st.chip, renderChip, now, key);
+            draw("portal", st.root, renderPortal, now, key);
+        }
+        if (st.next) {
+            var race = nextRace(now);
+            draw("next", st.next, renderNext, now, race
+                ? JSON.stringify([race.id, race.series, race.startTime, Boolean(race.raceServer), startOf(race) - now <= SOON_MS]) : "none");
+        }
+        if (st.alertBox) {
+            st.alerts = st.alerts.filter(function (a) { return a.until > now; });
+            draw("alerts", st.alertBox, renderAlerts, now, JSON.stringify([st.busy, st.alerts.map(function (a) {
+                var r = a.raceId ? findRace(a.raceId) : null;
+                return [a.id, Boolean(r && r.raceServer)];
+            })]));
+        }
     };
 
     // ------------------------------------------------------------------ mount
@@ -645,7 +909,7 @@
                 handle(action, node.getAttribute("data-value") || undefined);
                 return;
             }
-            if (node === st.root || node === st.chip) { return; }
+            if (node === st.root || node === st.chip || node === st.alertBox) { return; }
             node = node.parentNode;
         }
     };
@@ -668,7 +932,9 @@
         if (e.key === "Escape" || e.keyCode === 27) {
             e.stopPropagation();
             e.preventDefault();
-            st.open = false;
+            // One step back at a time: out of the car list or the withdraw question first.
+            if (st.view !== "detail" && !st.busy) { st.view = "detail"; }
+            else { st.open = false; }
             render();
         }
     };
@@ -680,21 +946,31 @@
         css.href = "dailyportal/portal.css";
         document.head.appendChild(css);
 
-        st.chip = el("div", "dp-chip");
-        st.chip.addEventListener("click", onClick);
-        document.body.appendChild(st.chip);
+        if (page === MENU_PAGE) {
+            st.chip = el("div", "dp-chip");
+            st.chip.addEventListener("click", onClick);
+            document.body.appendChild(st.chip);
 
-        st.root = el("div", "dp-portal");
-        st.root.addEventListener("click", onClick);
-        document.body.appendChild(st.root);
+            st.root = el("div", "dp-portal");
+            st.root.addEventListener("click", onClick);
+            document.body.appendChild(st.root);
 
-        document.addEventListener("keydown", onKey, true);
+            document.addEventListener("keydown", onKey, true);
+            hookTile();
+            setInterval(hookTile, 500);
+            log("chip mounted");
+        }
+        if (page === HUD_PAGE) {
+            st.next = el("div", "dp-next");
+            document.body.appendChild(st.next);
+        }
+        st.alertBox = el("div", "dp-alerts" + (SESSION_PAGES[page] ? " dp-alerts--session" : ""));
+        st.alertBox.addEventListener("click", onClick);
+        document.body.appendChild(st.alertBox);
+
         render();
         poll();
-        hookTile();
-        setInterval(hookTile, 500);
         setInterval(render, 1000);
-        log("chip mounted");
     };
 
     if (document.body) { mount(); } else { document.addEventListener("DOMContentLoaded", mount); }
