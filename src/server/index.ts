@@ -16,11 +16,12 @@ import {
   withdrawFromRace,
 } from "./api.ts";
 import { clearSession, getAuthStatus, onSessionChange, parseCookieInput, setCookies } from "./auth.ts";
-import { startBridge } from "./bridge.ts";
+import { aceSavedGamesDir, startBridge } from "./bridge.ts";
 import { HOST, PORT, SELF } from "./config.ts";
 import { desktopNotify } from "./desktop-notify.ts";
 import { loadSeen, NotificationCenter, saveSeen } from "./notifications.ts";
 import { cancelSteamLogin, onSteamLoginChange, startSteamLogin, steamLoginState } from "./steam-login.ts";
+import { thumbCache } from "./thumbs.ts";
 import type { ApiResponse } from "./types.ts";
 import { checkForUpdate, VERSION } from "./version.ts";
 
@@ -227,6 +228,11 @@ async function devPreview(request: Request, path: string): Promise<Response | nu
     const file = Bun.file(join(bridge.appDir, "bridge.json"));
     if (await file.exists()) return new Response(file, { headers: { "Cache-Control": "no-store" } });
   }
+  const thumb = path.match(/^\/dev\/dailyportal-live\/thumbs\/(\w+\.(?:jpg|png))$/);
+  if (thumb && bridge) {
+    const file = Bun.file(join(bridge.appDir, "thumbs", thumb[1]));
+    if (await file.exists()) return new Response(file);
+  }
   if (path === "/dev/outbox" && request.method === "POST" && bridge && originAllowed(request)) {
     const body = await readJson(request);
     bridge.inject(Array.isArray(body.requests) ? (body.requests as Parameters<typeof bridge.inject>[0]) : []);
@@ -257,6 +263,11 @@ const notifications = new NotificationCenter({
   },
 });
 
+// Saved where the game can read them; a new picture reaches the game with the next bridge write.
+const thumbs = thumbCache(join(aceSavedGamesDir(), "mods", "uiresources", "dailyportal-live"), {
+  onSaved: () => bridge?.poke(),
+});
+
 const bridge = startBridge({
   handler: dispatch,
   snapshot: async () => {
@@ -265,6 +276,7 @@ const bridge = startBridge({
     return {
       auth: authStatus(),
       races,
+      thumbs: thumbs.sync(races.data ?? []),
       notifications: { events: notifications.recentEvents() },
       companion: { version: VERSION, update: await checkForUpdate(), package: lastEnsure() },
     };

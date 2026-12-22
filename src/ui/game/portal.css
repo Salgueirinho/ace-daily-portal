@@ -1,350 +1,20 @@
-/* Gameface-safe: flexbox only, no grid/gap/text-transform. Sizes in rem follow the game's scaling. */
-.dp-panel {
-    position: absolute;
-    top: 2rem;
-    right: 2rem;
-    width: 30rem;
-    z-index: 1000;
-    display: flex;
-    flex-direction: column;
-    background-color: rgba(12, 14, 18, 0.88);
-    border-left: 0.25rem solid #e4002b;
-    font-family: var(--font-family-main), 'rajdhani', sans-serif;
-    color: #ffffff;
-    font-size: 1rem;
-}
+/*
+ * Gameface-safe: flexbox only, no grid/gap/text-transform. Sizes in rem follow the game's scaling.
+ *
+ * Every surface is opaque and secondary text is a solid grey, never faded with opacity, so
+ * nothing depends on what the menu shows behind the portal. The colours are the game's own
+ * (css/ui.css, css/uicomponents.css) or sit between them:
+ *
+ *   #0e1010  header, wells      #151717  page          #1c1e1f  panels
+ *   #232626  buttons            #303434  hover         #3a3f3f  lines
+ *   #ffffff  text               #b4bebe  secondary text
+ *   #bd0000  the primary action and "you're in", nothing else (and hover, like the game)
+ *   #5fd98f  open               #ffdb4a  live, warnings
+ *
+ * Text is never smaller than 1rem.
+ */
 
-.dp-head {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.6rem 0.9rem;
-    background-color: rgba(255, 255, 255, 0.06);
-    cursor: pointer;
-}
-
-.dp-title {
-    font-size: 1.15rem;
-    font-weight: bold;
-    letter-spacing: 0.08rem;
-}
-
-.dp-toggle {
-    font-size: 1.2rem;
-    opacity: 0.7;
-}
-
-.dp-hero {
-    display: flex;
-    flex-direction: column;
-    padding: 0.7rem 0.9rem;
-    border-bottom: 0.0625rem solid rgba(255, 255, 255, 0.12);
-}
-
-.dp-hero-label {
-    font-size: 0.8rem;
-    opacity: 0.7;
-    letter-spacing: 0.06rem;
-}
-
-.dp-hero-time {
-    font-family: 'rajdhani-numerals-mono', 'rajdhani', sans-serif;
-    font-size: 2.4rem;
-    font-weight: bold;
-    color: #e4002b;
-}
-
-.dp-hero-name {
-    font-size: 0.95rem;
-}
-
-.dp-list {
-    display: flex;
-    flex-direction: column;
-    padding: 0.3rem 0;
-}
-
-.dp-row {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    padding: 0.35rem 0.9rem;
-}
-
-.dp-time {
-    width: 3.6rem;
-    font-family: 'rajdhani-numerals-mono', 'rajdhani', sans-serif;
-    font-size: 1.1rem;
-    font-weight: bold;
-}
-
-.dp-info {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 auto;
-    min-width: 0;
-}
-
-.dp-series {
-    font-size: 1rem;
-    font-weight: bold;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.dp-sub {
-    font-size: 0.8rem;
-    opacity: 0.7;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.dp-side {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    margin-left: 0.6rem;
-}
-
-.dp-status {
-    font-size: 0.75rem;
-    font-weight: bold;
-    letter-spacing: 0.05rem;
-    opacity: 0.8;
-}
-
-.dp-count {
-    font-size: 0.8rem;
-    opacity: 0.6;
-}
-
-.dp-open .dp-status { color: #3ddc84; opacity: 1; }
-.dp-registered .dp-status { color: #e4002b; opacity: 1; }
-.dp-in_progress .dp-status { color: #ffb300; opacity: 1; }
-.dp-registered { background-color: rgba(228, 0, 43, 0.12); }
-
-.dp-note {
-    padding: 0.5rem 0.9rem;
-    font-size: 0.85rem;
-    opacity: 0.75;
-}
-
-.dp-warn {
-    color: #ffb300;
-    opacity: 1;
-}
-
-.dp-user {
-    flex: 1 1 auto;
-    margin: 0 0.8rem;
-    font-size: 0.8rem;
-    opacity: 0.6;
-    text-align: right;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.dp-row,
-.dp-hero,
-.dp-car,
-.dp-btn {
-    cursor: pointer;
-}
-
-.dp-row:hover,
-.dp-car:hover {
-    background-color: rgba(255, 255, 255, 0.08);
-}
-
-.dp-btn {
-    display: flex;
-    flex-direction: row;
-    justify-content: center;
-    align-items: center;
-    padding: 0.55rem 1rem;
-    margin-top: 0.4rem;
-    font-size: 0.95rem;
-    font-weight: bold;
-    letter-spacing: 0.06rem;
-    background-color: rgba(255, 255, 255, 0.12);
-}
-
-.dp-btn:hover { background-color: rgba(255, 255, 255, 0.22); }
-.dp-btn--primary { background-color: #e4002b; }
-.dp-btn--primary:hover { background-color: #ff1f48; }
-.dp-btn--join { background-color: #1f9d55; }
-.dp-btn--join:hover { background-color: #27c06a; }
-.dp-btn--danger { background-color: #b00020; }
-.dp-btn--ghost { background-color: rgba(255, 255, 255, 0.06); border: 0.0625rem solid rgba(255, 255, 255, 0.25); }
-.dp-btn--sm { padding: 0.3rem 0.7rem; margin-top: 0; font-size: 0.8rem; }
-
-.dp-detail-head {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.6rem 0.9rem 0 0.9rem;
-}
-
-.dp-title-sm {
-    font-size: 0.95rem;
-    font-weight: bold;
-    letter-spacing: 0.06rem;
-}
-
-.dp-detail {
-    display: flex;
-    flex-direction: column;
-    padding: 0.6rem 0.9rem;
-}
-
-.dp-detail-series {
-    font-size: 1.5rem;
-    font-weight: bold;
-}
-
-.dp-detail-track {
-    font-size: 1rem;
-    opacity: 0.8;
-    margin-bottom: 0.5rem;
-}
-
-.dp-facts {
-    display: flex;
-    flex-direction: column;
-}
-
-.dp-fact {
-    display: flex;
-    flex-direction: row;
-    padding: 0.15rem 0;
-}
-
-.dp-fact-label {
-    width: 8rem;
-    font-size: 0.8rem;
-    opacity: 0.6;
-    letter-spacing: 0.05rem;
-}
-
-.dp-fact-value {
-    flex: 1 1 auto;
-    font-size: 0.9rem;
-}
-
-.dp-actions {
-    display: flex;
-    flex-direction: column;
-    padding: 0.2rem 0.9rem 0.7rem 0.9rem;
-}
-
-.dp-servers {
-    display: flex;
-    flex-direction: column;
-    padding: 0.5rem 0.9rem 0.8rem 0.9rem;
-    border-top: 0.0625rem solid rgba(255, 255, 255, 0.12);
-}
-
-.dp-servers-title {
-    font-size: 0.75rem;
-    opacity: 0.6;
-    letter-spacing: 0.06rem;
-    margin-bottom: 0.3rem;
-}
-
-.dp-server {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.2rem 0;
-}
-
-.dp-server-name {
-    flex: 1 1 auto;
-    font-size: 0.85rem;
-    margin-right: 0.6rem;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.dp-cars {
-    display: flex;
-    flex-direction: column;
-    padding: 0.3rem 0;
-}
-
-.dp-car {
-    padding: 0.45rem 0.9rem;
-    font-size: 0.95rem;
-    border-left: 0.2rem solid transparent;
-}
-
-.dp-car.is-selected {
-    border-left-color: #e4002b;
-    background-color: rgba(228, 0, 43, 0.15);
-    font-weight: bold;
-}
-
-.dp-busy {
-    padding: 0.5rem 0.9rem;
-    font-size: 0.85rem;
-    color: #ffb300;
-}
-
-.dp-toast {
-    padding: 0.6rem 0.9rem;
-    font-size: 0.9rem;
-    background-color: rgba(255, 255, 255, 0.1);
-}
-
-.dp-toast--error { background-color: rgba(176, 0, 32, 0.6); }
-.dp-toast--success { background-color: rgba(31, 157, 85, 0.55); }
-
-.dp-status.dp-open { color: #3ddc84; opacity: 1; }
-.dp-status.dp-registered { color: #e4002b; opacity: 1; }
-.dp-status.dp-in_progress { color: #ffb300; opacity: 1; }
-
-.dp-user {
-    display: flex;
-    flex-direction: row;
-    justify-content: flex-end;
-    align-items: center;
-    opacity: 0.9;
-}
-
-.dp-rating {
-    margin-left: 0.6rem;
-    font-family: 'rajdhani-numerals-mono', 'rajdhani', sans-serif;
-    font-size: 0.85rem;
-    font-weight: bold;
-}
-
-.dp-rank {
-    margin-left: 0.3rem;
-    padding: 0 0.3rem;
-    font-size: 0.7rem;
-    font-weight: bold;
-    background-color: rgba(255, 255, 255, 0.15);
-}
-
-.dp-rank--bronze { background-color: #8c5a2b; }
-.dp-rank--silver { background-color: #7d8791; }
-.dp-rank--gold { background-color: #b8912b; }
-.dp-rank--platinum { background-color: #4a8fa8; }
-
-.dp-update {
-    color: #ffffff;
-    opacity: 1;
-    background-color: rgba(31, 120, 200, 0.45);
-}
-
-/* ---- layout C: chip on the main menu + full-screen portal ---- */
+/* ---- main menu chip ---- */
 
 .dp-chip {
     position: absolute;
@@ -354,15 +24,16 @@
     display: flex;
     flex-direction: row;
     align-items: center;
-    padding: 0.55rem 0.9rem;
-    background-color: rgba(12, 14, 18, 0.88);
-    border-left: 0.25rem solid #e4002b;
+    padding: 0.8rem 1.2rem;
+    background-color: #151717;
+    border-left: 0.25rem solid #bd0000;
     font-family: var(--font-family-main), 'rajdhani', sans-serif;
+    font-weight: 500;
     color: #ffffff;
     cursor: pointer;
 }
 
-.dp-chip:hover { background-color: rgba(30, 33, 40, 0.95); }
+.dp-chip:hover { background-color: #232626; }
 
 .dp-chip-text {
     display: flex;
@@ -370,24 +41,35 @@
 }
 
 .dp-chip-label {
-    font-size: 0.85rem;
-    font-weight: bold;
-    letter-spacing: 0.06rem;
+    font-size: 1rem;
+    line-height: 1.3rem;
+    font-weight: 600;
+    letter-spacing: 0.05rem;
+    color: #b4bebe;
+}
+
+.dp-chip-name {
+    font-size: 1.25rem;
+    line-height: 1.6rem;
+    font-weight: 600;
 }
 
 .dp-chip-sub {
-    font-size: 0.8rem;
-    opacity: 0.75;
+    font-size: 1.1rem;
+    line-height: 1.5rem;
 }
 
 .dp-chip-time {
+    margin-left: 1.6rem;
     font-family: 'rajdhani-numerals-mono', 'rajdhani', sans-serif;
-    font-size: 1.6rem;
-    font-weight: bold;
-    color: #e4002b;
+    font-size: 2rem;
+    line-height: 2.2rem;
+    font-weight: 600;
 }
 
-.dp-chip-join { margin-left: 0.9rem; }
+.dp-chip-join { margin-left: 1.4rem; }
+
+/* ---- portal frame ---- */
 
 .dp-portal {
     position: absolute;
@@ -398,303 +80,539 @@
     z-index: 2000;
     display: flex;
     flex-direction: column;
-    padding: 3rem 5rem;
-    box-sizing: border-box;
-    background-color: rgba(8, 10, 13, 0.95);
+    background-color: #151717;
     font-family: var(--font-family-main), 'rajdhani', sans-serif;
+    font-weight: 500;
+    font-size: 1.15rem;
     color: #ffffff;
-    font-size: 1.1rem;
 }
 
 .dp-portal-head {
     display: flex;
     flex-direction: row;
     align-items: center;
-    padding-bottom: 1rem;
-    margin-bottom: 1rem;
-    border-bottom: 0.125rem solid #e4002b;
+    flex-shrink: 0;
+    padding: 1.1rem 4rem;
+    background-color: #0e1010;
+    border-bottom: 0.0625rem solid #3a3f3f;
 }
 
 .dp-portal-title {
-    font-size: 2.2rem;
-    font-weight: bold;
-    letter-spacing: 0.12rem;
+    font-size: 2rem;
+    line-height: 2.4rem;
+    font-weight: 600;
+    letter-spacing: 0.1rem;
 }
 
-.dp-portal-head .dp-user { font-size: 1rem; }
-.dp-portal-head .dp-rating { font-size: 1.1rem; margin-left: 1rem; }
-.dp-head-btn { margin-top: 0; margin-left: 1rem; }
+.dp-user {
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-end;
+    align-items: center;
+    flex: 1 1 auto;
+}
+
+.dp-username { font-size: 1.2rem; font-weight: 600; }
+
+.dp-rating {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-left: 1.6rem;
+    font-size: 1.2rem;
+    font-weight: 600;
+}
+
+.dp-rating-label { margin-right: 0.45rem; font-size: 1rem; color: #b4bebe; }
+
+.dp-rank {
+    margin-left: 0.5rem;
+    padding: 0.05rem 0.5rem;
+    font-size: 1rem;
+    font-weight: 600;
+    background-color: #303434;
+}
+
+.dp-rank--bronze { background-color: #7d4f25; }
+.dp-rank--silver { background-color: #5e676f; }
+.dp-rank--gold { background-color: #80621a; }
+.dp-rank--platinum { background-color: #35708a; }
+
+.dp-head-btn { margin-left: 1.6rem; }
 
 .dp-portal-body {
     display: flex;
     flex-direction: row;
     flex: 1 1 auto;
     min-height: 0;
+    padding: 1.5rem 4rem 2rem 4rem;
 }
+
+/* ---- notes and banners ---- */
+
+.dp-note {
+    font-size: 1.15rem;
+    line-height: 1.6rem;
+    color: #b4bebe;
+}
+
+.dp-empty { padding: 2rem 4rem; }
+
+.dp-banner {
+    flex-shrink: 0;
+    margin: 1rem 4rem 0 4rem;
+    padding: 0.7rem 1.2rem;
+    font-size: 1.15rem;
+    line-height: 1.5rem;
+    background-color: #232626;
+    border-left: 0.25rem solid #b4bebe;
+}
+
+.dp-banner--warn { border-left-color: #ffdb4a; }
+.dp-warn { color: #ffdb4a; }
+
+/* ---- race list ---- */
 
 .dp-portal-list {
     display: flex;
     flex-direction: column;
-    width: 40rem;
-    margin-right: 2rem;
+    flex-shrink: 0;
+    width: 44rem;
+    margin-right: 1.5rem;
 }
+
+.dp-col-title {
+    flex-shrink: 0;
+    padding-bottom: 0.5rem;
+    font-size: 1.05rem;
+    line-height: 1.4rem;
+    font-weight: 600;
+    letter-spacing: 0.08rem;
+    color: #b4bebe;
+}
+
+.dp-col-title--day { padding-top: 0.7rem; }
+
+.dp-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.dp-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+    height: 3.45rem;
+    margin-bottom: 0.2rem;
+    padding: 0 1rem;
+    box-sizing: border-box;
+    background-color: #1c1e1f;
+    border-left: 0.25rem solid #1c1e1f;
+    cursor: pointer;
+}
+
+.dp-row:hover { background-color: #303434; border-left-color: #303434; }
+
+.dp-row.is-selected,
+.dp-row.is-selected:hover {
+    background-color: #303434;
+    border-left-color: #ffffff;
+}
+
+.dp-time {
+    flex-shrink: 0;
+    width: 5rem;
+    font-family: 'rajdhani-numerals-mono', 'rajdhani', sans-serif;
+    font-size: 1.45rem;
+    font-weight: 600;
+}
+
+.dp-info {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.dp-series {
+    font-size: 1.2rem;
+    line-height: 1.45rem;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dp-sub {
+    font-size: 1.05rem;
+    line-height: 1.35rem;
+    color: #b4bebe;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dp-count {
+    flex-shrink: 0;
+    width: 4rem;
+    margin-left: 0.8rem;
+    font-size: 1.1rem;
+    text-align: right;
+    color: #b4bebe;
+}
+
+/* ---- status tags ---- */
+
+.dp-tag {
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 7.2rem;
+    padding: 0.15rem 0;
+    box-sizing: border-box;
+    font-size: 1rem;
+    line-height: 1.3rem;
+    font-weight: 600;
+    letter-spacing: 0.05rem;
+    color: #b4bebe;
+    background-color: #0e1010;
+}
+
+.dp-row .dp-tag { margin-left: 1rem; }
+
+.dp-tag--open { color: #5fd98f; background-color: #12301f; }
+.dp-tag--registered { color: #ffffff; background-color: #bd0000; }
+.dp-tag--in_progress { color: #151717; background-color: #ffdb4a; }
+
+/* ---- race detail ---- */
 
 .dp-portal-detail {
     display: flex;
     flex-direction: column;
-    flex: 1 1 auto;
-    max-width: 56rem;
-    background-color: rgba(255, 255, 255, 0.04);
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 1.6rem 2rem;
+    background-color: #1c1e1f;
 }
 
-.dp-col-title {
-    font-size: 0.85rem;
-    opacity: 0.6;
-    letter-spacing: 0.08rem;
-    padding: 0 0.9rem 0.3rem 0.9rem;
+/* The title block, over the race's picture when there is one: it runs to the panel's edges. */
+.dp-cover {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    flex-shrink: 0;
+    margin: -1.6rem -2rem 0 -2rem;
+    padding: 1.6rem 2rem 0 2rem;
 }
 
-.dp-row.is-selected {
-    background-color: rgba(255, 255, 255, 0.12);
-    border-left: 0.2rem solid #e4002b;
+.dp-cover.has-pic { height: 17rem; padding-bottom: 1.2rem; box-sizing: border-box; }
+
+.dp-cover-pic,
+.dp-cover-fade {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
 }
 
-.dp-row { border-left: 0.2rem solid transparent; }
+.dp-cover-pic { background-size: cover; background-position: center; }
 
-.dp-portal .dp-detail-series { font-size: 2rem; }
-.dp-portal .dp-fact-label { width: 10rem; font-size: 0.9rem; }
-.dp-portal .dp-fact-value { font-size: 1.05rem; }
-
-.dp-desc {
-    margin-top: 0.8rem;
-    font-size: 0.95rem;
-    opacity: 0.75;
+/* Darker towards the bottom, where the text sits, and into the panel's own colour. */
+.dp-cover-fade {
+    background-image: linear-gradient(180deg, rgba(28, 30, 31, 0.15) 0%, rgba(28, 30, 31, 0.8) 55%, #1c1e1f 100%);
 }
 
-/* ---- match the game's look: black buttons with white text, solid backdrop ---- */
-
-.dp-portal { background-color: rgba(0, 0, 0, 0.9); }
-.dp-chip { background-color: rgba(0, 0, 0, 0.9); }
-.dp-chip:hover { background-color: rgba(0, 0, 0, 1); }
-.dp-portal-detail { background-color: rgba(255, 255, 255, 0.05); }
-
-.dp-btn,
-.dp-btn--primary,
-.dp-btn--join,
-.dp-btn--danger,
-.dp-btn--ghost {
-    background-color: #000000;
-    color: #ffffff;
-    border: 0.0625rem solid rgba(255, 255, 255, 0.3);
-}
-
-.dp-btn:hover,
-.dp-btn--primary:hover,
-.dp-btn--join:hover,
-.dp-btn--ghost:hover {
-    background-color: #ffffff;
-    color: #000000;
-    border-color: #ffffff;
-}
-
-/* The action's meaning stays visible as an accent on the left edge. */
-.dp-btn--primary { border-left: 0.25rem solid #e4002b; }
-.dp-btn--join { border-left: 0.25rem solid #1f9d55; }
-.dp-btn--danger { border-left: 0.25rem solid #b00020; color: #ff6b81; }
-.dp-btn--danger:hover { background-color: #b00020; color: #ffffff; border-color: #b00020; }
-
-/* ---- softer black, bigger buttons, reworked race detail ---- */
-
-.dp-portal { background-color: rgba(22, 24, 28, 0.92); }
-.dp-chip { background-color: rgba(22, 24, 28, 0.92); }
-.dp-chip:hover { background-color: rgba(34, 37, 43, 0.98); }
-.dp-portal-detail { background-color: rgba(255, 255, 255, 0.04); padding: 1.4rem 1.6rem; }
-
-.dp-btn,
-.dp-btn--primary,
-.dp-btn--join,
-.dp-btn--ghost { background-color: #1a1c20; }
-.dp-btn--danger { background-color: #1a1c20; }
-
-.dp-btn--md { padding: 0.55rem 1.4rem; margin-top: 0; font-size: 1rem; min-width: 6rem; }
-.dp-btn--lg { padding: 0.8rem 1.2rem; font-size: 1.15rem; letter-spacing: 0.06rem; }
+.dp-cover .dp-dhero { position: relative; }
+.dp-cover.has-pic .dp-detail-track,
+.dp-cover.has-pic .dp-dhero-clock,
+.dp-cover.has-pic .dp-label { color: #d3dada; }
 
 .dp-dhero {
     display: flex;
     flex-direction: row;
     align-items: flex-end;
     justify-content: space-between;
-    padding-bottom: 1rem;
-    border-bottom: 0.0625rem solid rgba(255, 255, 255, 0.12);
+    flex-shrink: 0;
 }
 
-.dp-dhero-text { display: flex; flex-direction: column; flex: 1 1 auto; }
-
-.dp-pill {
-    align-self: flex-start;
-    font-size: 0.8rem;
-    font-weight: bold;
-    letter-spacing: 0.08rem;
-    padding: 0.15rem 0.5rem;
-    margin-bottom: 0.4rem;
-    background-color: rgba(255, 255, 255, 0.08);
+.dp-dhero-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    flex: 1 1 0;
+    min-width: 0;
 }
 
-.dp-portal .dp-detail-series { font-size: 2.2rem; line-height: 2.4rem; }
-.dp-portal .dp-detail-track { font-size: 1.15rem; margin-bottom: 0; }
+.dp-detail-series {
+    margin-top: 0.7rem;
+    font-size: 2.4rem;
+    line-height: 2.7rem;
+    font-weight: 600;
+}
+
+.dp-detail-track {
+    font-size: 1.4rem;
+    line-height: 1.9rem;
+    color: #b4bebe;
+}
 
 .dp-dhero-when {
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    margin-left: 1.5rem;
+    flex-shrink: 0;
+    margin-left: 2rem;
 }
 
 .dp-dhero-count {
     font-family: 'rajdhani-numerals-mono', 'rajdhani', sans-serif;
-    font-size: 2.4rem;
-    line-height: 2.6rem;
-    font-weight: bold;
+    font-size: 3.2rem;
+    line-height: 3.4rem;
+    font-weight: 600;
 }
 
-.dp-dhero-clock { font-size: 1rem; opacity: 0.7; }
+.dp-label {
+    font-size: 1rem;
+    line-height: 1.4rem;
+    font-weight: 600;
+    letter-spacing: 0.06rem;
+    color: #b4bebe;
+}
 
-.dp-tiles {
+.dp-dhero-clock { font-size: 1.2rem; line-height: 1.9rem; color: #b4bebe; }
+
+/* The event at a glance: practice, qualifying and race side by side. */
+.dp-sessions {
     display: flex;
     flex-direction: row;
-    flex-wrap: wrap;
-    margin: 0.6rem -0.3rem 0 -0.3rem;
+    flex-shrink: 0;
+    margin-top: 1.4rem;
 }
 
-.dp-tile {
+.dp-session {
     display: flex;
     flex-direction: column;
-    width: 48%;
-    margin: 0.3rem 1%;
-    padding: 0.6rem 0.8rem;
-    box-sizing: border-box;
-    background-color: rgba(255, 255, 255, 0.05);
+    flex: 1 1 0;
+    margin-right: 0.3rem;
+    padding: 0.7rem 1.1rem;
+    background-color: #0e1010;
 }
 
-.dp-tile-label {
-    font-size: 0.8rem;
-    letter-spacing: 0.08rem;
-    opacity: 0.6;
+.dp-session:last-child { margin-right: 0; }
+.dp-session-value { font-size: 1.6rem; line-height: 1.9rem; font-weight: 600; }
+
+.dp-facts {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    margin-top: 0.9rem;
 }
 
-.dp-tile-value { font-size: 1.15rem; font-weight: bold; }
-
-.dp-portal .dp-desc { margin-top: 0.8rem; font-size: 1rem; line-height: 1.4rem; }
-.dp-portal .dp-actions { padding: 1rem 0 0.6rem 0; }
-.dp-portal .dp-servers { padding: 0.8rem 0 0 0; margin-top: 0.4rem; }
-.dp-portal .dp-servers-title { font-size: 0.85rem; margin-bottom: 0.5rem; }
-.dp-portal .dp-server { padding: 0.35rem 0; }
-.dp-portal .dp-server-name { font-size: 1.05rem; }
-.dp-portal .dp-detail-head { padding: 0 0 0.8rem 0; }
-.dp-portal .dp-note { padding-left: 0; padding-right: 0; }
-
-/* Hover is the game's red, like its own buttons. */
-.dp-btn:hover,
-.dp-btn--primary:hover,
-.dp-btn--join:hover,
-.dp-btn--ghost:hover,
-.dp-btn--danger:hover {
-    background-color: #e4002b;
-    color: #ffffff;
-    border-color: #e4002b;
-}
-
-/* ---- car picker, in the same style as the race detail ---- */
-
-.dp-portal .dp-cars { padding: 0.8rem 0 0 0; }
-
-.dp-portal .dp-car {
+.dp-fact {
     display: flex;
     flex-direction: row;
     align-items: center;
-    margin-bottom: 0.4rem;
-    padding: 0.7rem 0.9rem;
-    font-size: 1.1rem;
-    background-color: rgba(255, 255, 255, 0.05);
-    border-left: 0.25rem solid transparent;
+    padding: 0.5rem 0;
+    border-bottom: 0.0625rem solid #3a3f3f;
 }
 
-.dp-portal .dp-car:hover { background-color: rgba(255, 255, 255, 0.1); }
+.dp-fact .dp-label { flex-shrink: 0; width: 14rem; }
+.dp-fact-value { flex: 1 1 0; font-size: 1.2rem; line-height: 1.5rem; font-weight: 600; }
 
-.dp-portal .dp-car.is-selected {
-    background-color: rgba(228, 0, 43, 0.18);
-    border-left-color: #e4002b;
-    font-weight: bold;
+.dp-desc {
+    margin-top: 1rem;
+    font-size: 1.15rem;
+    line-height: 1.6rem;
+    color: #d3dada;
 }
 
-.dp-car-mark {
-    width: 0.9rem;
-    height: 0.9rem;
-    margin-right: 0.8rem;
-    border: 0.125rem solid rgba(255, 255, 255, 0.5);
-    border-radius: 50%;
+.dp-actions {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    margin-top: 1.4rem;
+}
+
+.dp-actions--row { flex-direction: row; justify-content: space-between; }
+.dp-actions--row .dp-btn { width: 49%; }
+
+/* ---- practice servers ---- */
+
+.dp-servers {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    margin-top: 1.4rem;
+}
+
+.dp-servers-head {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.5rem;
+}
+
+.dp-server {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 0.3rem;
+    padding: 0.4rem 0.4rem 0.4rem 1.1rem;
+    background-color: #0e1010;
+}
+
+.dp-server-name {
+    flex: 1 1 0;
+    min-width: 0;
+    margin-right: 1rem;
+    font-size: 1.2rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* ---- buttons ---- */
+
+.dp-btn {
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    flex-shrink: 0;
+    padding: 0.5rem 1.6rem;
     box-sizing: border-box;
+    font-size: 1.1rem;
+    line-height: 1.5rem;
+    font-weight: 600;
+    letter-spacing: 0.05rem;
+    white-space: nowrap;
+    color: #ffffff;
+    background-color: #232626;
+    border: 0.0625rem solid #6b7575;
+    cursor: pointer;
 }
 
-.dp-car.is-selected .dp-car-mark {
-    border-color: #e4002b;
-    background-color: #e4002b;
-}
+/* Hover is the game's red, like its own buttons. */
+.dp-btn:hover { background-color: #bd0000; border-color: #bd0000; }
 
-.dp-car-name { flex: 1 1 auto; }
+/* For what you rarely want: there, but not asking to be pressed. */
+.dp-btn--quiet { align-self: flex-start; color: #b4bebe; background-color: #1c1e1f; border-color: #3a3f3f; }
+.dp-btn--quiet:hover { color: #ffffff; }
 
-.dp-dhero .dp-btn { margin-top: 0; margin-left: 1.5rem; }
+/* One filled button per screen: the thing you most likely came to do. */
+.dp-btn--primary { background-color: #bd0000; border-color: #bd0000; }
+.dp-btn--primary:hover { color: #151717; background-color: #ffffff; border-color: #ffffff; }
 
-.dp-backrow { display: flex; flex-direction: row; margin-bottom: 0.8rem; }
-.dp-backrow .dp-btn { margin-top: 0; }
-
-/* ---- withdraw confirmation, progress on the pressed button, toasts ---- */
-
-.dp-pill--danger { background-color: rgba(228, 0, 43, 0.25); color: #ff8a9b; }
-
-.dp-actions--row { flex-direction: row; }
-.dp-btn--half { flex: 1 1 0; }
-.dp-actions--row .dp-btn--half + .dp-btn--half { margin-left: 0.8rem; }
+.dp-btn--lg { padding: 0.9rem 1.6rem; font-size: 1.3rem; line-height: 1.7rem; }
 
 @keyframes dp-pulse {
     0% { opacity: 1; }
-    50% { opacity: 0.55; }
+    50% { opacity: 0.7; }
     100% { opacity: 1; }
 }
 
 .dp-btn.is-busy,
 .dp-btn.is-busy:hover {
-    background-color: #e4002b;
-    border-color: #e4002b;
     color: #ffffff;
+    background-color: #bd0000;
+    border-color: #bd0000;
     cursor: default;
     animation: dp-pulse 1.2s ease-in-out infinite;
 }
 
+/* The game's own disabled button. */
 .dp-btn.is-idle,
 .dp-btn.is-idle:hover {
-    opacity: 0.4;
-    background-color: #1a1c20;
-    border-color: rgba(255, 255, 255, 0.3);
+    color: #adb8b8;
+    background-color: #232626;
+    border-color: #232626;
     cursor: default;
 }
 
-.dp-portal .dp-toast {
+/* ---- car picker ---- */
+
+.dp-backrow { display: flex; flex-direction: row; flex-shrink: 0; margin-bottom: 1.4rem; }
+
+.dp-cars {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    margin-top: 1.4rem;
+}
+
+.dp-car {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    width: 49.5%;
+    margin-bottom: 0.4rem;
+    padding: 0.7rem 1rem;
+    box-sizing: border-box;
+    font-size: 1.2rem;
+    line-height: 1.5rem;
+    background-color: #0e1010;
+    border: 0.125rem solid #0e1010;
+    cursor: pointer;
+}
+
+/* Long lists go tighter, since the portal cannot scroll. */
+.dp-cars--dense .dp-car { padding: 0.25rem 0.8rem; margin-bottom: 0.3rem; font-size: 1.1rem; }
+
+.dp-car:hover { background-color: #303434; border-color: #303434; }
+
+.dp-car.is-selected,
+.dp-car.is-selected:hover {
+    background-color: #303434;
+    border-color: #ffffff;
+    font-weight: 600;
+}
+
+.dp-car-mark {
+    flex-shrink: 0;
+    width: 1.1rem;
+    height: 1.1rem;
+    margin-right: 0.9rem;
+    border: 0.125rem solid #b4bebe;
+    border-radius: 50%;
+    box-sizing: border-box;
+}
+
+.dp-car.is-selected .dp-car-mark { border-width: 0.3rem; border-color: #ffffff; background-color: #151717; }
+
+.dp-car-name {
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* ---- progress and toasts ---- */
+
+.dp-busy { margin-top: 1rem; font-size: 1.15rem; color: #ffdb4a; }
+
+.dp-toast {
     position: absolute;
     left: 50%;
     bottom: 2.5rem;
-    width: 36rem;
-    margin-left: -18rem;
-    padding: 0.9rem 1.2rem;
-    font-size: 1.1rem;
+    width: 44rem;
+    margin-left: -22rem;
+    padding: 1rem 1.4rem;
+    box-sizing: border-box;
+    font-size: 1.25rem;
+    line-height: 1.6rem;
+    font-weight: 600;
     text-align: center;
-    background-color: rgba(40, 43, 50, 0.98);
-    border-left: 0.3rem solid #ffffff;
+    color: #151717;
+    background-color: #ffffff;
+    border-left: 0.5rem solid #6b7575;
 }
 
-.dp-portal .dp-toast--success { border-left-color: #1f9d55; }
-.dp-portal .dp-toast--error { border-left-color: #e4002b; }
-
-.dp-btn--half { flex: 0 0 auto; width: 48%; min-width: 0; white-space: nowrap; box-sizing: border-box; }
-.dp-actions--row { justify-content: space-between; }
-.dp-actions--row .dp-btn--half + .dp-btn--half { margin-left: 0; }
+.dp-toast--success { border-left-color: #1f9d55; }
+.dp-toast--error { border-left-color: #bd0000; }

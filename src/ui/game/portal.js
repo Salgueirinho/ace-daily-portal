@@ -26,6 +26,7 @@
     var SILENT_MS = 12000;
     var REQUEST_TIMEOUT_MS = 25000;
     var LIST_MAX = 14;
+    var CARS_ROOMY = 18;    // with more cars than this, the picker's rows get tighter
 
     var current = document.currentScript;
     var via = (current && current.getAttribute("data-via")) || "unknown";
@@ -57,7 +58,9 @@
         toast: null,        // { text, tone, until }
         pending: {},
         outbox: [],
-        counter: 0
+        counter: 0,
+        drawn: {},          // what each root shows now, see draw()
+        ticks: {}           // the countdowns in each root: [{ node, at }]
     };
     window.DailyPortal = st;
 
@@ -262,15 +265,7 @@
         var m = Math.floor((s % 3600) / 60);
         return (h > 0 ? h + ":" + pad2(m) : String(m)) + ":" + pad2(s % 60);
     };
-    var len = function (x) { return x ? x.value + " " + x.unit : null; };
-    var formatOf = function (r) {
-        var s = r.sessions || {};
-        var parts = [];
-        if (s.practice) { parts.push("P " + len(s.practice)); }
-        if (s.qualifying) { parts.push("Q " + len(s.qualifying)); }
-        if (s.race) { parts.push("R " + len(s.race)); }
-        return parts.join(" · ");
-    };
+    var startOf = function (r) { return Date.parse(r.startTime); };
     var trackOf = function (r) { return r.trackLayout ? r.track + " " + r.trackLayout : r.track; };
 
     var STATUS = {
@@ -389,146 +384,214 @@
         if (value !== undefined) { b.setAttribute("data-value", value); }
         return b;
     };
+    var tag = function (status) {
+        return el("div", "dp-tag dp-tag--" + status, STATUS[status] || status);
+    };
+    /** A countdown that draw() keeps current without rebuilding what is around it. */
+    var ticking = function (root, cls, at, now) {
+        var node = el("div", cls, countdown(at - now));
+        st.ticks[root].push({ node: node, at: at });
+        return node;
+    };
     var fact = function (parent, label, value) {
         if (!value && value !== 0) { return; }
         var f = el("div", "dp-fact");
-        f.appendChild(el("div", "dp-fact-label", label));
+        f.appendChild(el("div", "dp-label", label));
         f.appendChild(el("div", "dp-fact-value", value));
         parent.appendChild(f);
     };
 
-    var ratingsEl = function () {
+    var rating = function (label, value, rank) {
+        var node = el("div", "dp-rating");
+        node.appendChild(el("div", "dp-rating-label", label));
+        node.appendChild(el("div", "", value));
+        if (rank) { node.appendChild(el("div", "dp-rank dp-rank--" + String(rank).toLowerCase(), rank)); }
+        return node;
+    };
+
+    var userEl = function () {
         var a = auth();
         var user = el("div", "dp-user");
-        var r = a.authenticated ? a.ratings : null;
-        if (r && (r.grid !== null || r.safety !== null)) {
-            if (r.grid !== null && r.grid !== undefined) {
-                user.appendChild(el("span", "dp-rating", "GR " + r.grid));
-                if (r.gridRank) { user.appendChild(el("span", "dp-rank dp-rank--" + String(r.gridRank).toLowerCase(), r.gridRank)); }
-            }
-            if (r.safety !== null && r.safety !== undefined) {
-                user.appendChild(el("span", "dp-rating", "SR " + Number(r.safety).toFixed(1)));
-            }
-        } else if (a.authenticated) {
-            user.textContent = a.username || "SIGNED IN";
-        }
+        if (!a.authenticated) { return user; }
+        var r = a.ratings || {};
+        var grid = r.grid !== null && r.grid !== undefined;
+        var safety = r.safety !== null && r.safety !== undefined;
+        if (a.username || (!grid && !safety)) { user.appendChild(el("div", "dp-username", a.username || "SIGNED IN")); }
+        if (grid) { user.appendChild(rating("GRID", r.grid, r.gridRank)); }
+        if (safety) { user.appendChild(rating("SAFETY", Number(r.safety).toFixed(1))); }
         return user;
     };
 
     var banners = function (root) {
         if (!online()) {
-            root.appendChild(el("div", "dp-note dp-warn", "The companion app is not running (last seen " + clock(new Date(st.written).toISOString()) + ")."));
+            root.appendChild(el("div", "dp-banner dp-banner--warn", "The companion app is not running (last seen " + clock(new Date(st.written).toISOString()) + ")."));
         }
         var snap = snapshot();
         if (snap.races && snap.races.stale) {
-            root.appendChild(el("div", "dp-note dp-warn", "ACEVO.GG CHANGED: the race list can't be read right now."));
+            root.appendChild(el("div", "dp-banner dp-banner--warn", "acevo.gg has changed: the race list can't be read right now."));
         }
         var companion = snap.companion || {};
         if (companion.update && companion.update.latest) {
-            root.appendChild(el("div", "dp-note dp-update",
-                "UPDATE AVAILABLE: version " + companion.update.latest +
-                ". Download it from github.com/Salgueirinho/ace-daily-portal/releases"));
+            root.appendChild(el("div", "dp-banner",
+                "Version " + companion.update.latest +
+                " is available. Download it from github.com/Salgueirinho/ace-daily-portal/releases"));
         }
     };
 
-    var renderList = function (root) {
+    var renderList = function (root, now) {
         var list = el("div", "dp-list");
-        var items = upcoming().slice(0, LIST_MAX);
+        var all = upcoming();
+        var items = all.slice(0, LIST_MAX);
+        var day = new Date(now).toDateString();
+        var next = new Date(now);
+        next.setDate(next.getDate() + 1);
+        root.appendChild(el("div", "dp-col-title", "UP NEXT"));
         items.forEach(function (r) {
-            var row = el("div", "dp-row dp-" + r.status + (r.id === st.raceId ? " is-selected" : ""));
+            // Races on a later day get a heading; one already running stays under UP NEXT.
+            var d = new Date(r.startTime);
+            if (d.getTime() > now && d.toDateString() !== day) {
+                day = d.toDateString();
+                list.appendChild(el("div", "dp-col-title dp-col-title--day",
+                    day === next.toDateString() ? "TOMORROW" : pad2(d.getDate()) + "/" + pad2(d.getMonth() + 1)));
+            }
+            var row = el("div", "dp-row" + (r.id === st.raceId ? " is-selected" : ""));
             row.setAttribute("data-action", "select");
             row.setAttribute("data-value", r.id);
             row.appendChild(el("div", "dp-time", clock(r.startTime)));
             var info = el("div", "dp-info");
             info.appendChild(el("div", "dp-series", r.series));
-            info.appendChild(el("div", "dp-sub", trackOf(r) + (formatOf(r) ? " · " + formatOf(r) : "")));
+            info.appendChild(el("div", "dp-sub", trackOf(r)));
             row.appendChild(info);
-            var side = el("div", "dp-side");
-            side.appendChild(el("div", "dp-status", STATUS[r.status] || r.status));
-            side.appendChild(el("div", "dp-count", r.registeredCount + (r.maxEntries ? "/" + r.maxEntries : "")));
-            row.appendChild(side);
+            row.appendChild(el("div", "dp-count", r.registeredCount + (r.maxEntries ? "/" + r.maxEntries : "")));
+            row.appendChild(tag(r.status));
             list.appendChild(row);
         });
         if (!items.length) { list.appendChild(el("div", "dp-note", "No upcoming races.")); }
+        if (all.length > items.length) { list.appendChild(el("div", "dp-note", "+ " + (all.length - items.length) + " later")); }
         root.appendChild(list);
     };
 
-    var tile = function (parent, label, value, cls) {
-        if (!value && value !== 0) { return; }
-        var t = el("div", "dp-tile " + (cls || ""));
-        t.appendChild(el("div", "dp-tile-label", label));
-        t.appendChild(el("div", "dp-tile-value", value));
-        parent.appendChild(t);
+    var renderSessions = function (root, race) {
+        var s = race.sessions || {};
+        var box = el("div", "dp-sessions");
+        var add = function (label, length, cls) {
+            if (!length) { return; }
+            var node = el("div", "dp-session " + (cls || ""));
+            node.appendChild(el("div", "dp-label", label));
+            node.appendChild(el("div", "dp-session-value", length.value + " " + length.unit));
+            box.appendChild(node);
+        };
+        add("PRACTICE", s.practice);
+        add("QUALIFYING", s.qualifying);
+        add("RACE", s.race);
+        if (box.firstChild) { root.appendChild(box); }
+    };
+
+    /** What you can do about this race now, or why there is nothing to do. */
+    var renderActions = function (root, race) {
+        var actions = el("div", "dp-actions");
+        var note = function (text) { actions.appendChild(el("div", "dp-note", text)); };
+        if (race.status === "registered") {
+            if (race.raceServer && race.raceServer.join) {
+                actions.appendChild(button("JOIN RACE SERVER", "join-race", race.id, "dp-btn--primary dp-btn--lg"));
+            } else if (race.raceServerOpensAt) {
+                note("You're registered. The race server opens at " + clock(race.raceServerOpensAt) + ".");
+            } else {
+                note("You're registered. The race server appears here shortly before the start.");
+            }
+        } else if (race.status === "open") {
+            actions.appendChild(auth().authenticated ? button("REGISTER FOR THIS RACE", "book", undefined, "dp-btn--primary dp-btn--lg")
+                : button("SIGN IN WITH STEAM TO REGISTER", "sign-in", undefined, "dp-btn--primary dp-btn--lg"));
+        } else if (race.status === "scheduled") {
+            note("Registration opens at " + clock(race.registrationOpens) + ".");
+        } else if (race.status === "closed") {
+            note("Registration is closed.");
+        } else if (race.status === "in_progress") {
+            note("This race is under way.");
+        }
+        if (actions.firstChild) { root.appendChild(actions); }
+    };
+
+    /** The race's picture behind its title, when the companion has saved one for the game. */
+    var cover = function (race, hero) {
+        var pic = (snapshot().thumbs || {})[race.id];
+        var node = el("div", "dp-cover" + (pic ? " has-pic" : ""));
+        if (pic) {
+            var img = el("div", "dp-cover-pic");
+            img.style.backgroundImage = "url('" + pic + "')";
+            node.appendChild(img);
+            node.appendChild(el("div", "dp-cover-fade"));
+        }
+        node.appendChild(hero);
+        return node;
     };
 
     var renderDetail = function (root, race, now) {
         var hero = el("div", "dp-dhero");
         var heroText = el("div", "dp-dhero-text");
-        heroText.appendChild(el("div", "dp-pill dp-" + race.status, STATUS[race.status] || race.status));
+        heroText.appendChild(tag(race.status));
         heroText.appendChild(el("div", "dp-detail-series", race.series));
         heroText.appendChild(el("div", "dp-detail-track", trackOf(race)));
         hero.appendChild(heroText);
         var when = el("div", "dp-dhero-when");
-        when.appendChild(el("div", "dp-tile-label", "STARTS IN"));
-        when.appendChild(el("div", "dp-dhero-count", countdown(Date.parse(race.startTime) - now)));
-        when.appendChild(el("div", "dp-dhero-clock", clock(race.startTime)));
-        hero.appendChild(when);
-        root.appendChild(hero);
-
-        var tiles = el("div", "dp-tiles");
-        tile(tiles, "FORMAT", formatOf(race));
-        tile(tiles, "CLASS", race.carClass);
-        tile(tiles, "CONDITIONS", race.conditions);
-        tile(tiles, "DRIVERS", race.registeredCount + (race.maxEntries ? " / " + race.maxEntries : ""));
-        if (race.status === "scheduled") { tile(tiles, "REGISTRATION OPENS", clock(race.registrationOpens)); }
-        root.appendChild(tiles);
-        if (race.description) { root.appendChild(el("div", "dp-desc", race.description)); }
-
-        var actions = el("div", "dp-actions");
-        var signedIn = auth().authenticated;
-        if (race.status === "registered") {
-            if (race.raceServer && race.raceServer.join) {
-                actions.appendChild(button("JOIN RACE SERVER", "join-race", race.id, "dp-btn--join dp-btn--lg"));
-            } else if (race.raceServerOpensAt) {
-                actions.appendChild(el("div", "dp-note", "You're registered. The race server opens at " + clock(race.raceServerOpensAt) + "."));
-            } else {
-                actions.appendChild(el("div", "dp-note", "You're registered. The race server appears here shortly before the start."));
-            }
-            actions.appendChild(button("WITHDRAW", "withdraw", undefined, "dp-btn--ghost"));
-        } else if (race.status === "open") {
-            actions.appendChild(signedIn ? button("REGISTER FOR THIS RACE", "book", undefined, "dp-btn--primary dp-btn--lg")
-                : button("SIGN IN WITH STEAM TO REGISTER", "sign-in", undefined, "dp-btn--primary dp-btn--lg"));
+        if (startOf(race) > now) {
+            when.appendChild(el("div", "dp-label", "STARTS IN"));
+            when.appendChild(ticking("portal", "dp-dhero-count", startOf(race), now));
+            when.appendChild(el("div", "dp-dhero-clock", "at " + clock(race.startTime)));
+        } else {
+            when.appendChild(el("div", "dp-label", "STARTED AT"));
+            when.appendChild(el("div", "dp-dhero-count", clock(race.startTime)));
         }
-        root.appendChild(actions);
+        hero.appendChild(when);
+        root.appendChild(cover(race, hero));
+
+        renderSessions(root, race);
+        renderActions(root, race);
+
+        var facts = el("div", "dp-facts");
+        fact(facts, "CLASS", race.carClass);
+        fact(facts, "CONDITIONS", race.conditions);
+        fact(facts, "DRIVERS", race.registeredCount + (race.maxEntries ? " of " + race.maxEntries : ""));
+        root.appendChild(facts);
+        if (race.description) { root.appendChild(el("div", "dp-desc", race.description)); }
 
         var practice = race.practiceServers || [];
         if (practice.length) {
             var box = el("div", "dp-servers");
-            box.appendChild(el("div", "dp-servers-title", "PRACTICE SERVERS · OPEN TO ALL"));
+            var head = el("div", "dp-servers-head");
+            head.appendChild(el("div", "dp-label", "PRACTICE SERVERS"));
+            head.appendChild(el("div", "dp-note", "Open to everyone, no registration needed"));
+            box.appendChild(head);
             practice.forEach(function (p, i) {
                 var line = el("div", "dp-server");
                 line.appendChild(el("div", "dp-server-name", p.name || "Practice server " + (i + 1)));
-                line.appendChild(button("JOIN", "join-practice", String(i), "dp-btn--ghost dp-btn--md"));
+                line.appendChild(button("JOIN", "join-practice", String(i)));
                 box.appendChild(line);
             });
             root.appendChild(box);
         }
+
+        // Kept away from the main action, so it isn't pressed by mistake.
+        if (race.status === "registered") {
+            var leave = el("div", "dp-actions");
+            leave.appendChild(button("WITHDRAW FROM THIS RACE", "withdraw", undefined, "dp-btn--quiet"));
+            root.appendChild(leave);
+        }
+    };
+
+    /** The top of the screens reached from the race detail: a way back, and which race this is. */
+    var renderStepHead = function (root, race, title) {
+        var top = el("div", "dp-backrow");
+        top.appendChild(button("‹ BACK TO RACE", "back"));
+        root.appendChild(top);
+        root.appendChild(el("div", "dp-label", race.series + " · " + trackOf(race) + " · " + clock(race.startTime)));
+        root.appendChild(el("div", "dp-detail-series", title));
     };
 
     var renderCars = function (root, race) {
-        var hero = el("div", "dp-dhero");
-        var heroText = el("div", "dp-dhero-text");
-        heroText.appendChild(el("div", "dp-pill", "CHOOSE YOUR CAR"));
-        heroText.appendChild(el("div", "dp-detail-series", race.series));
-        heroText.appendChild(el("div", "dp-detail-track", trackOf(race) + " · " + clock(race.startTime)));
-        hero.appendChild(heroText);
-        var top = el("div", "dp-backrow");
-        top.appendChild(button("‹ BACK TO RACE", "back", undefined, "dp-btn--ghost dp-btn--md"));
-        root.appendChild(top);
-        root.appendChild(hero);
-
-        var list = el("div", "dp-cars");
+        renderStepHead(root, race, "Choose your car");
         var cars = (st.form && st.form.cars) || [];
+        var list = el("div", "dp-cars" + (cars.length > CARS_ROOMY ? " dp-cars--dense" : ""));
         cars.forEach(function (c) {
             var row = el("div", "dp-car" + (c.id === st.carId ? " is-selected" : ""));
             row.setAttribute("data-action", "car");
@@ -539,79 +602,65 @@
         });
         if (!cars.length) { list.appendChild(el("div", "dp-note", "acevo.gg offered no cars for this race.")); }
         root.appendChild(list);
+        if (!cars.length) { return; }
         var actions = el("div", "dp-actions");
-        if (cars.length) { actions.appendChild(button("CONFIRM REGISTRATION", "confirm-book", undefined, "dp-btn--primary dp-btn--lg")); }
+        actions.appendChild(button("CONFIRM REGISTRATION", "confirm-book", undefined, "dp-btn--primary dp-btn--lg"));
         root.appendChild(actions);
     };
 
     var renderConfirmWithdraw = function (root, race) {
-        var top = el("div", "dp-backrow");
-        top.appendChild(button("‹ BACK TO RACE", "back", undefined, "dp-btn--ghost dp-btn--md"));
-        root.appendChild(top);
-
-        var hero = el("div", "dp-dhero");
-        var heroText = el("div", "dp-dhero-text");
-        heroText.appendChild(el("div", "dp-pill dp-pill--danger", "WITHDRAW"));
-        heroText.appendChild(el("div", "dp-detail-series", race.series));
-        heroText.appendChild(el("div", "dp-detail-track", trackOf(race) + " · " + clock(race.startTime)));
-        hero.appendChild(heroText);
-        root.appendChild(hero);
-
+        renderStepHead(root, race, "Withdraw from this race?");
         root.appendChild(el("div", "dp-desc", "You'll give up your spot on the grid. You can register again while registration is still open."));
         var actions = el("div", "dp-actions dp-actions--row");
-        actions.appendChild(button("KEEP MY SPOT", "back", undefined, "dp-btn--ghost dp-btn--lg dp-btn--half"));
-        actions.appendChild(button("YES, WITHDRAW", "confirm-withdraw", undefined, "dp-btn--danger dp-btn--lg dp-btn--half"));
+        actions.appendChild(button("KEEP MY SPOT", "back", undefined, "dp-btn--lg"));
+        actions.appendChild(button("YES, WITHDRAW", "confirm-withdraw", undefined, "dp-btn--primary dp-btn--lg"));
         root.appendChild(actions);
     };
 
     /** The small chip on the main menu: your next race, or how many are open. */
     var renderChip = function (root, now) {
-        root.innerHTML = "";
         root.style.display = st.open ? "none" : "flex";
         root.setAttribute("data-action", "open-portal");
         var text = el("div", "dp-chip-text");
         var mine = st.doc ? booked() : null;
+        text.appendChild(el("div", "dp-chip-label", mine ? "YOUR NEXT RACE" : "DAILY RACES"));
         if (!st.doc) {
-            text.appendChild(el("div", "dp-chip-label", "DAILY RACES"));
             text.appendChild(el("div", "dp-chip-sub", "Waiting for the companion…"));
         } else if (mine) {
-            text.appendChild(el("div", "dp-chip-label", "NEXT RACE · " + mine.series));
-            text.appendChild(el("div", "dp-chip-time", countdown(Date.parse(mine.startTime) - now)));
+            text.appendChild(el("div", "dp-chip-name", mine.series));
         } else {
             var open = upcoming().filter(function (r) { return r.status === "open"; }).length;
-            text.appendChild(el("div", "dp-chip-label", "DAILY RACES"));
             text.appendChild(el("div", "dp-chip-sub", open + " open for registration"));
         }
         if (st.doc && !online()) { text.appendChild(el("div", "dp-chip-sub dp-warn", "Companion not running")); }
         root.appendChild(text);
+        if (mine) { root.appendChild(ticking("chip", "dp-chip-time", startOf(mine), now)); }
         if (mine && mine.raceServer && mine.raceServer.join) {
-            root.appendChild(button("JOIN", "join-race", mine.id, "dp-btn--join dp-btn--sm dp-chip-join"));
+            root.appendChild(button("JOIN", "join-race", mine.id, "dp-btn--primary dp-chip-join"));
         }
     };
 
     /** The full portal, opened from the chip or the game's DAILY RACING PORTAL tile. */
     var renderPortal = function (root, now) {
-        root.innerHTML = "";
         root.style.display = st.open ? "flex" : "none";
         if (!st.open) { return; }
 
         var head = el("div", "dp-portal-head");
         head.appendChild(el("div", "dp-portal-title", "DAILY RACING PORTAL"));
-        head.appendChild(ratingsEl());
-        if (st.doc && !auth().authenticated) { head.appendChild(button("SIGN IN WITH STEAM", "sign-in", undefined, "dp-btn--ghost dp-btn--sm dp-head-btn")); }
-        head.appendChild(button("CLOSE", "close", undefined, "dp-btn--ghost dp-btn--md dp-head-btn"));
+        head.appendChild(userEl());
+        if (st.doc && !auth().authenticated) { head.appendChild(button("SIGN IN WITH STEAM", "sign-in", undefined, "dp-head-btn")); }
+        head.appendChild(button("CLOSE", "close", undefined, "dp-head-btn"));
         root.appendChild(head);
 
         if (!st.doc) {
-            root.appendChild(el("div", "dp-note", "Waiting for the companion app… Start AC EVO from Steam so it runs alongside."));
+            root.appendChild(el("div", "dp-note dp-empty", "Waiting for the companion app… Start AC EVO from Steam so it runs alongside."));
             return;
         }
         banners(root);
 
         var cols = el("div", "dp-portal-body");
         var left = el("div", "dp-portal-list");
-        left.appendChild(el("div", "dp-col-title", "UP NEXT"));
-        renderList(left);
+        renderList(left, now);
         cols.appendChild(left);
 
         var right = el("div", "dp-portal-detail");
@@ -626,10 +675,44 @@
         if (st.toast && st.toast.until > now) { root.appendChild(el("div", "dp-toast dp-toast--" + st.toast.tone, st.toast.text)); }
     };
 
+    /** Everything the chip and the portal show, apart from the running countdowns. */
+    var shown = function (now) {
+        var snap = snapshot();
+        var race = st.raceId ? findRace(st.raceId) : null;
+        return JSON.stringify([
+            Boolean(st.doc), online(), st.open, st.view, st.raceId, st.form, st.carId, st.busy, st.busyAction,
+            st.toast && st.toast.until > now ? st.toast : null,
+            races(), Boolean(snap.races && snap.races.stale), snap.thumbs, snap.auth, snap.companion && snap.companion.update,
+            upcoming().map(function (r) { return r.id; }),
+            Boolean(race) && startOf(race) > now,
+            new Date(now).toDateString()
+        ]);
+    };
+
+    /**
+     * Rebuilding replaces the element under the cursor, and a click whose press and release
+     * land on different elements is lost. So rebuild only when something changed; the
+     * countdowns are updated in place.
+     */
+    var draw = function (name, root, build, now, key) {
+        if (st.drawn[name] !== key) {
+            st.drawn[name] = key;
+            st.ticks[name] = [];
+            root.innerHTML = "";
+            build(root, now);
+            return;
+        }
+        st.ticks[name].forEach(function (t) {
+            var text = countdown(t.at - now);
+            if (t.node.textContent !== text) { t.node.textContent = text; }
+        });
+    };
+
     var render = function () {
         var now = Date.now();
-        if (st.chip) { renderChip(st.chip, now); }
-        if (st.root) { renderPortal(st.root, now); }
+        var key = shown(now);
+        if (st.chip) { draw("chip", st.chip, renderChip, now, key); }
+        if (st.root) { draw("portal", st.root, renderPortal, now, key); }
     };
 
     // ------------------------------------------------------------------ mount
@@ -668,7 +751,9 @@
         if (e.key === "Escape" || e.keyCode === 27) {
             e.stopPropagation();
             e.preventDefault();
-            st.open = false;
+            // One step back at a time: out of the car list or the withdraw question first.
+            if (st.view !== "detail" && !st.busy) { st.view = "detail"; }
+            else { st.open = false; }
             render();
         }
     };
