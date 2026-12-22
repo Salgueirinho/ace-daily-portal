@@ -2,6 +2,8 @@
  * ACE Daily Portal, in game. Loaded on every UI page by our package (the boot line in
  * cohtml.js, or the tag in menu.html). On the main menu: a small chip with your next race,
  * and the full portal, opened from the chip or the game's own Racing > DAILY RACING PORTAL tile.
+ * On the other menus and in a session: race alerts. While driving: a countdown to your next race.
+ * The game shows one page at a time, so what was already announced is kept in localStorage.
  *
  * Coherent Gameface rules: plain functions (no classes, no `this`), flexbox only (no grid /
  * gap), no Intl, no text-transform, no overflow scrolling.
@@ -19,10 +21,24 @@
     var LOG = "[DailyPortal]";
     var BRIDGE_URL = "dailyportal-live/bridge.json";
     var OUTBOX_KEY = "dailyportal.outbox";
-    var PAGES = { "menu.html": true };
+    var MENU_PAGE = "menu.html";        // the chip and the portal
+    var HUD_PAGE = "hud.html";          // driving
+    var SESSION_PAGES = { "hud.html": true, "ingame.html": true };
+    var PAGES = {
+        "menu.html": true, "multiplayer.html": true, "singleplayer.html": true, "vehicles.html": true,
+        "settings.html": true, "drivercenter.html": true, "gallery.html": true, "drivingacademy.html": true,
+        "partshop.html": true, "paintshop.html": true, "hud.html": true, "ingame.html": true
+    };
     var JOIN_PAGES = { "menu.html": true, "multiplayer.html": true };
     var POLL_MS = 1000;
     var POLL_BUSY_MS = 250;
+    var POLL_SESSION_MS = 5000;         // go easy on the game while driving
+    var ALERT_MAX_AGE_MS = 120000;
+    var ALERT_MS = 10000;
+    var ALERT_JOIN_MS = 30000;          // the one with a JOIN button stays longer
+    var ALERTS_KEY = "dailyportal.alerted";
+    var JOINED_KEY = "dailyportal.joined";
+    var SOON_MS = 600000;
     var SILENT_MS = 12000;
     var REQUEST_TIMEOUT_MS = 25000;
     var LIST_MAX = 14;
@@ -48,6 +64,9 @@
         root: null,
         open: false,
         chip: null,
+        next: null,         // the countdown while driving
+        alertBox: null,
+        alerts: [],         // { id, kind, raceId, title, body, until }
         view: "detail",     // detail | cars | confirm-withdraw (inside the portal)
         raceId: null,
         form: null,         // { raceId, cars, selectedCarId }
@@ -66,6 +85,29 @@
 
     log("loaded on " + page + " through " + via);
     if (!PAGES[page]) { return; }
+
+    // ------------------------------------------------------------------ kept between pages
+
+    var recall = function (key, fallback) {
+        try {
+            var text = window.localStorage.getItem(key);
+            return text ? JSON.parse(text) : fallback;
+        } catch (e) {
+            return fallback;
+        }
+    };
+    var remember = function (key, value) {
+        try {
+            if (value === null) { window.localStorage.removeItem(key); }
+            else { window.localStorage.setItem(key, JSON.stringify(value)); }
+        } catch (e) {
+            log("could not store " + key + ": " + e);
+        }
+    };
+
+    // Back on the main menu, you have left whatever server you joined.
+    if (page === MENU_PAGE) { remember(JOINED_KEY, null); }
+    var joinedRace = recall(JOINED_KEY, null);
 
     // ------------------------------------------------------------------ transport
 
@@ -184,9 +226,10 @@
                 } catch (e) {
                     // caught mid-write: the next read gets the whole file
                 }
+                takeAlerts();
             }
             render();
-            schedulePoll(Object.keys(st.pending).length ? POLL_BUSY_MS : POLL_MS);
+            schedulePoll(Object.keys(st.pending).length ? POLL_BUSY_MS : SESSION_PAGES[page] ? POLL_SESSION_MS : POLL_MS);
         };
         try {
             xhr.open("GET", BRIDGE_URL, true);
@@ -207,7 +250,7 @@
     // log when acevo.gg pushes a join): the menu opens the server list on that server with
     // its password set. Only from the menus; in a session the player must leave first.
 
-    var joinServer = function (server) {
+    var joinServer = function (server, raceId) {
         var target = String((server && server.join) || "").replace(/^join:/, "");
         if (!/^[\w.-]+:\d+\|/.test(target)) {
             toast("That server has no join details yet.", "error");
@@ -222,6 +265,8 @@
             return;
         }
         log("joining " + target.replace(/\|.*/, "|***"));
+        // On its own server, a race needs no countdown or alerts.
+        remember(JOINED_KEY, raceId || null);
         window.engine.trigger("UIGameModeEvent", {
             command: "goto",
             parameters: ["multiplayer.html", "multiplayer/serverlist/" + target, "false", "true"]
@@ -280,6 +325,11 @@
     // ------------------------------------------------------------------ actions
 
     var toast = function (text, tone) {
+        if (!st.root) {     // no portal on this page: say it as an alert
+            st.alerts.push({ id: "toast-" + Date.now(), kind: tone || "info", title: text, body: "", until: Date.now() + ALERT_MS });
+            render();
+            return;
+        }
         st.toast = { text: text, tone: tone || "info", until: Date.now() + 5000 };
         render();
     };
@@ -353,6 +403,12 @@
         var race = findRace(st.raceId);
         if (action === "open-portal") { openPortal(); return; }
         else if (action === "close") { st.open = false; }
+        else if (action === "alert-close") { dropAlert(value); }
+        else if (action === "alert-open") {
+            openPortal();
+            if (findRace(value)) { st.raceId = value; }
+            st.alerts = st.alerts.filter(function (a) { return a.raceId !== value; });
+        }
         else if (action === "select") { st.raceId = value; st.view = "detail"; }
         else if (action === "back") { st.view = "detail"; }
         else if (action === "book" && race) { openCars(race); }
@@ -363,10 +419,79 @@
         else if (action === "sign-in") { signIn(); }
         else if (action === "join-race") {
             var target = findRace(value) || race;
-            if (target) { joinServer(target.raceServer); }
+            if (target) { joinServer(target.raceServer, target.id); }
         }
         else if (action === "join-practice" && race) { joinServer((race.practiceServers || [])[Number(value)]); }
         render();
+    };
+
+    // ------------------------------------------------------------------ alerts
+    //
+    // The companion decides what is worth announcing (src/server/notifications.ts) and keeps
+    // each event in the snapshot for two minutes; every page shows the ones not shown yet.
+
+    /** The game's own UI sounds, as its components play them. */
+    var sound = function (type) {
+        if (!window.engine || typeof window.engine.trigger !== "function") { return; }
+        var command = "UIAudioRequestAudioEvent";
+        try { window.engine.trigger("OnUICommand", command, { type: type, __Type: command }); } catch (e) { log("sound failed: " + e); }
+    };
+
+    /**
+     * While driving, use the game's own notification panel, as its "vehicle refuelled" does.
+     * Its handler is not ours to rely on, so check that the message arrived and draw our own if not.
+     */
+    var showNative = function (alert) {
+        var panel = document.querySelector("ks-notificationpanel");
+        if (page !== HUD_PAGE || !panel || !window.engine) { return false; }
+        try {
+            window.engine.trigger("UINotification", {
+                type: "UIInternalNotification_Simple",
+                priority: "UINotificationPriorityType_High",
+                extra: alert.title + " ",
+                value: alert.body,
+                time_to_hide: ALERT_MS
+            });
+        } catch (e) {
+            log("the game's notification failed: " + e);
+            return false;
+        }
+        setTimeout(function () {
+            var arrived = String(panel.textContent || "").indexOf(alert.body) >= 0;
+            log("alert " + alert.id + (arrived ? " shown by the game" : " not shown by the game, drawing it"));
+            if (!arrived) { st.alerts.push(alert); render(); }
+        }, 700);
+        return true;
+    };
+
+    var dropAlert = function (id) {
+        st.alerts = st.alerts.filter(function (a) { return a.id !== id; });
+    };
+
+    var takeAlerts = function () {
+        var events = (snapshot().notifications || {}).events || [];
+        var now = Date.now();
+        var seen = recall(ALERTS_KEY, {});
+        var fresh = events.filter(function (e) { return e && e.id && !seen[e.id] && now - e.at < ALERT_MAX_AGE_MS; });
+        if (!fresh.length) { return; }
+        Object.keys(seen).forEach(function (id) { if (now - seen[id] > 2 * ALERT_MAX_AGE_MS) { delete seen[id]; } });
+        fresh.forEach(function (e) {
+            // Not a distraction worth having in a session; it is still news back in the menus.
+            if (e.kind === "registration-open" && SESSION_PAGES[page]) { return; }
+            seen[e.id] = now;
+            if (joinedRace && e.raceId === joinedRace) { return; }
+            var race = findRace(e.raceId);
+            var alert = {
+                id: e.id, kind: e.kind, raceId: e.raceId, title: e.title,
+                body: e.kind === "server-open" && race ? race.series + " · " + trackOf(race) : e.body,
+                until: now + (e.kind === "server-open" ? ALERT_JOIN_MS : ALERT_MS)
+            };
+            log("alert " + e.id);
+            if (e.kind === "server-open") { sound("GUI_CONFIRM"); }
+            else if (e.kind === "starting") { sound("GUI_WARNING"); }
+            if (!showNative(alert)) { st.alerts.push(alert); }
+        });
+        remember(ALERTS_KEY, seen);
     };
 
     // ------------------------------------------------------------------ rendering
@@ -675,6 +800,48 @@
         if (st.toast && st.toast.until > now) { root.appendChild(el("div", "dp-toast dp-toast--" + st.toast.tone, st.toast.text)); }
     };
 
+    var renderAlerts = function (root) {
+        st.alerts.slice(-3).forEach(function (a) {
+            var race = a.raceId ? findRace(a.raceId) : null;
+            var node = el("div", "dp-alert dp-alert--" + a.kind);
+            var text = el("div", "dp-alert-text");
+            text.appendChild(el("div", "dp-alert-title", a.title));
+            if (a.body) { text.appendChild(el("div", "dp-alert-body", a.body)); }
+            node.appendChild(text);
+            if (!SESSION_PAGES[page]) {
+                if (a.kind === "server-open" && JOIN_PAGES[page] && race && race.raceServer && race.raceServer.join) {
+                    node.appendChild(button("JOIN", "join-race", race.id, "dp-btn--primary dp-alert-btn"));
+                } else if (race && page === MENU_PAGE) {
+                    node.appendChild(button("VIEW", "alert-open", race.id, "dp-alert-btn"));
+                }
+                node.appendChild(button("DISMISS", "alert-close", a.id, "dp-alert-btn"));
+            }
+            root.appendChild(node);
+        });
+    };
+
+    /** Your next race that has not started, unless you are already on its server. */
+    var nextRace = function (now) {
+        if (!online()) { return null; }
+        var list = upcoming().filter(function (r) {
+            return r.status === "registered" && startOf(r) > now && r.id !== joinedRace;
+        });
+        return list[0] || null;
+    };
+
+    /** The countdown while driving. */
+    var renderNext = function (root, now) {
+        var race = nextRace(now);
+        root.style.display = race ? "flex" : "none";
+        if (!race) { return; }
+        var open = race.raceServer && race.raceServer.join;
+        var text = el("div", "dp-next-text");
+        text.appendChild(el("div", "dp-next-label" + (open ? " dp-warn" : ""), open ? "SERVER OPEN" : "YOUR NEXT RACE"));
+        text.appendChild(el("div", "dp-next-name", race.series));
+        root.appendChild(text);
+        root.appendChild(ticking("next", "dp-next-time" + (startOf(race) - now <= SOON_MS ? " dp-warn" : ""), startOf(race), now));
+    };
+
     /** Everything the chip and the portal show, apart from the running countdowns. */
     var shown = function (now) {
         var snap = snapshot();
@@ -710,9 +877,23 @@
 
     var render = function () {
         var now = Date.now();
-        var key = shown(now);
-        if (st.chip) { draw("chip", st.chip, renderChip, now, key); }
-        if (st.root) { draw("portal", st.root, renderPortal, now, key); }
+        if (st.root) {
+            var key = shown(now);
+            draw("chip", st.chip, renderChip, now, key);
+            draw("portal", st.root, renderPortal, now, key);
+        }
+        if (st.next) {
+            var race = nextRace(now);
+            draw("next", st.next, renderNext, now, race
+                ? JSON.stringify([race.id, race.series, race.startTime, Boolean(race.raceServer), startOf(race) - now <= SOON_MS]) : "none");
+        }
+        if (st.alertBox) {
+            st.alerts = st.alerts.filter(function (a) { return a.until > now; });
+            draw("alerts", st.alertBox, renderAlerts, now, JSON.stringify([st.busy, st.alerts.map(function (a) {
+                var r = a.raceId ? findRace(a.raceId) : null;
+                return [a.id, Boolean(r && r.raceServer)];
+            })]));
+        }
     };
 
     // ------------------------------------------------------------------ mount
@@ -728,7 +909,7 @@
                 handle(action, node.getAttribute("data-value") || undefined);
                 return;
             }
-            if (node === st.root || node === st.chip) { return; }
+            if (node === st.root || node === st.chip || node === st.alertBox) { return; }
             node = node.parentNode;
         }
     };
@@ -765,21 +946,31 @@
         css.href = "dailyportal/portal.css";
         document.head.appendChild(css);
 
-        st.chip = el("div", "dp-chip");
-        st.chip.addEventListener("click", onClick);
-        document.body.appendChild(st.chip);
+        if (page === MENU_PAGE) {
+            st.chip = el("div", "dp-chip");
+            st.chip.addEventListener("click", onClick);
+            document.body.appendChild(st.chip);
 
-        st.root = el("div", "dp-portal");
-        st.root.addEventListener("click", onClick);
-        document.body.appendChild(st.root);
+            st.root = el("div", "dp-portal");
+            st.root.addEventListener("click", onClick);
+            document.body.appendChild(st.root);
 
-        document.addEventListener("keydown", onKey, true);
+            document.addEventListener("keydown", onKey, true);
+            hookTile();
+            setInterval(hookTile, 500);
+            log("chip mounted");
+        }
+        if (page === HUD_PAGE) {
+            st.next = el("div", "dp-next");
+            document.body.appendChild(st.next);
+        }
+        st.alertBox = el("div", "dp-alerts" + (SESSION_PAGES[page] ? " dp-alerts--session" : ""));
+        st.alertBox.addEventListener("click", onClick);
+        document.body.appendChild(st.alertBox);
+
         render();
         poll();
-        hookTile();
-        setInterval(hookTile, 500);
         setInterval(render, 1000);
-        log("chip mounted");
     };
 
     if (document.body) { mount(); } else { document.addEventListener("DOMContentLoaded", mount); }

@@ -616,3 +616,95 @@
 
 .dp-toast--success { border-left-color: #1f9d55; }
 .dp-toast--error { border-left-color: #bd0000; }
+
+/* ---- race alerts, on every page ---- */
+
+.dp-alerts {
+    position: absolute;
+    top: 8rem;
+    right: 2rem;
+    z-index: 3000;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    font-family: var(--font-family-main), 'rajdhani', sans-serif;
+    font-weight: 500;
+    color: #ffffff;
+}
+
+.dp-alerts--session { top: 9.5rem; pointer-events: none; }
+
+.dp-alert {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    width: 38rem;
+    margin-bottom: 0.6rem;
+    padding: 0.9rem 1.2rem;
+    box-sizing: border-box;
+    background-color: #151717;
+    border: 0.0625rem solid #3a3f3f;
+    border-left: 0.375rem solid #b4bebe;
+}
+
+.dp-alert--registration-open { border-left-color: #5fd98f; }
+.dp-alert--starting { border-left-color: #ffdb4a; }
+.dp-alert--server-open,
+.dp-alert--error { border-left-color: #bd0000; }
+
+.dp-alert-text {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.dp-alert-title { font-size: 1.3rem; line-height: 1.7rem; font-weight: 600; }
+.dp-alert-body { font-size: 1.1rem; line-height: 1.5rem; color: #d3dada; }
+.dp-alert-btn { margin-left: 0.7rem; padding: 0.4rem 1.1rem; }
+
+/* ---- next race countdown, while driving ---- */
+
+/* Between the game's server info and its own notifications, which start at 12rem. */
+.dp-next {
+    position: absolute;
+    top: 4.5rem;
+    right: 2rem;
+    z-index: 90;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 0.5rem 1rem;
+    background-color: #151717;
+    font-family: var(--font-family-main), 'rajdhani', sans-serif;
+    font-weight: 500;
+    color: #ffffff;
+    pointer-events: none;
+}
+
+.dp-next-text { display: flex; flex-direction: column; }
+.dp-next-label { font-size: 1rem; line-height: 1.25rem; font-weight: 600; letter-spacing: 0.05rem; color: #b4bebe; }
+.dp-next-label.dp-warn { color: #ffdb4a; }
+
+.dp-next-name {
+    max-width: 16rem;
+    font-size: 1.15rem;
+    line-height: 1.45rem;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dp-next-time {
+    margin-left: 1.4rem;
+    font-family: 'rajdhani-numerals-mono', 'rajdhani', sans-serif;
+    font-size: 1.8rem;
+    line-height: 2rem;
+    font-weight: 600;
+}
+
+/* Follow the game: gone with the rest of the HUD, and on the middle screen of a triple setup. */
+body.hide-hud .dp-next { display: none !important; }
+body.is-triple-screen .dp-next,
+body.is-triple-screen .dp-alerts { right: calc(33vw + 2rem); }
