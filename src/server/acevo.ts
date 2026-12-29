@@ -33,12 +33,22 @@ function getHeaders(session: AuthSession): Record<string, string> {
   return headers;
 }
 
+/**
+ * The address of an acevo.gg page. Some paths come from links in its pages, and requests carry
+ * the player's cookies, so anything that would lead to another site is refused.
+ */
+export function acevoUrl(path: string): string {
+  const url = new URL(path, ACEVO_BASE);
+  if (url.origin !== ACEVO_BASE) throw new Error("acevo.gg linked to another site");
+  return url.href;
+}
+
 async function fetchHtml(
   path: string,
   session: AuthSession,
   extraHeaders?: Record<string, string>,
 ): Promise<{ ok: boolean; html: string; url: string; headers: Headers }> {
-  const url = `${ACEVO_BASE}${path}`;
+  const url = acevoUrl(path);
   const headers = { ...getHeaders(session), ...extraHeaders };
   const res = await fetchWithRetry(url, { headers }, { attempts: 3, timeoutMs: 15_000 });
   const html = await res.text();
@@ -1163,7 +1173,7 @@ async function postForm(
     params.append(key, value);
   }
 
-  const res = await fetch(`${ACEVO_BASE}${path}`, {
+  const res = await fetch(acevoUrl(path), {
     method: "POST",
     headers,
     body: params.toString(),
@@ -1190,7 +1200,7 @@ async function deleteResource(
   headers["Content-Type"] = "application/x-www-form-urlencoded";
   headers.Referer = referer ?? `${ACEVO_BASE}${path}`;
 
-  const res = await fetch(`${ACEVO_BASE}${path}`, {
+  const res = await fetch(acevoUrl(path), {
     method: "POST",
     headers,
     body: new URLSearchParams({ _method: "delete", authenticity_token: token }).toString(),
