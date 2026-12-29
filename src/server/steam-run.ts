@@ -104,13 +104,19 @@ function gameRunning(): boolean {
   }
 }
 
-async function companionAlreadyRunning(port: string): Promise<boolean> {
+export async function companionAlreadyRunning(port: string): Promise<boolean> {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1000) });
     return response.ok;
   } catch {
     return false;
   }
+}
+
+/** What the wrapper does with the companion this session: leave it off, reuse one, or start one. */
+export function companionDecision(startWithGame: boolean, alreadyRunning: boolean): "off" | "reuse" | "start" {
+  if (!startWithGame) return "off";
+  return alreadyRunning ? "reuse" : "start";
 }
 
 /**
@@ -146,7 +152,11 @@ export async function steamRun(): Promise<number> {
 
   try {
     const port = process.env.ACE_DAILY_PORTAL_PORT || "41920";
-    if (await companionAlreadyRunning(port)) console.log("[steam-run] a companion is already running; using it");
+    const { loadSettings } = await import("./settings.ts");
+    const startWithGame = loadSettings().startWithGame;
+    const decision = companionDecision(startWithGame, startWithGame && (await companionAlreadyRunning(port)));
+    if (decision === "off") console.log('[steam-run] "Start with game" is off: only the game runs');
+    else if (decision === "reuse") console.log("[steam-run] a companion is already running; using it");
     else await import("./index.ts");
   } catch (err) {
     console.error(`[steam-run] companion failed to start: ${err}`);

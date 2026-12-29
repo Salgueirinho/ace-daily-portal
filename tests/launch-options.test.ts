@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   addToLaunchOptions,
+  launchOptionEnv,
   linuxLaunchOption,
   linuxWrapper,
   posixQuote,
@@ -133,5 +134,24 @@ describe("Linux wrapper", () => {
     const path = wrapperPath("/home/me/.local/share/ACE Daily Portal");
     expect(path).toBe("/home/me/.local/share/ACE Daily Portal/steam-launch.sh");
     expect(linuxLaunchOption(path)).toBe("'/home/me/.local/share/ACE Daily Portal/steam-launch.sh' %command%");
+  });
+});
+
+describe("launchOptionEnv", () => {
+  test("reads back the port and save folder the companion is started with", () => {
+    const line = windowsLaunchOption({
+      command: ["C:\\DP\\DailyPortal.exe"],
+      port: 5000,
+      savedGamesDir: "D:\\My Saves\\ACE",
+    });
+    const env = { ACE_DAILY_PORTAL_PORT: "5000", ACE_SAVED_GAMES_DIR: "D:\\My Saves\\ACE" };
+    expect(launchOptionEnv(line)).toEqual(env);
+    expect(launchOptionEnv(`${line} -novid`)).toEqual(env);
+  });
+
+  test("is empty without settings, and null when the companion is not there", () => {
+    expect(launchOptionEnv(windowsLaunchOption({ command: ["C:\\DP\\DailyPortal.exe"] }))).toEqual({});
+    expect(launchOptionEnv("")).toBeNull();
+    expect(launchOptionEnv('"C:\\Other.exe" "--env=ACE_DAILY_PORTAL_PORT=1" --steam-run %command%')).toBeNull();
   });
 });

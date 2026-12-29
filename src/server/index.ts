@@ -1,8 +1,11 @@
 import { join } from "node:path";
 import { serve } from "bun";
 import { lastEnsure } from "../game/ensure.ts";
+import { UI_FILES } from "../game/package.ts";
+import previewHtml from "../ui/game/preview.html" with { type: "text" };
 import { checkSession } from "./acevo.ts";
 import {
+  acevoHealth,
   driverRatings,
   getDailyRace,
   getRaceClassification,
@@ -20,16 +23,22 @@ import { aceSavedGamesDir, startBridge } from "./bridge.ts";
 import { HOST, PORT, SELF } from "./config.ts";
 import { desktopNotify } from "./desktop-notify.ts";
 import { loadSeen, NotificationCenter, saveSeen } from "./notifications.ts";
+import { dataDir, IS_COMPILED } from "./paths.ts";
+import { hostAllowed, protect, readLimitedBody, sameSite } from "./request-guard.ts";
+import { installUpdate } from "./self-update.ts";
+import { loadSettings, saveSettings } from "./settings.ts";
 import { cancelSteamLogin, onSteamLoginChange, startSteamLogin, steamLoginState } from "./steam-login.ts";
 import { thumbCache } from "./thumbs.ts";
+import { shellOpen, startTray } from "./tray.ts";
+import { trayMenu } from "./tray-menu.ts";
 import type { ApiResponse } from "./types.ts";
-import { checkForUpdate, VERSION } from "./version.ts";
+import { checkForUpdate, checkForUpdateNow, DEV_VERSION, knownUpdate, type UpdateInfo, VERSION } from "./version.ts";
 
 /**
- * Only our own pages may call this server from a browser. Anything that changes state
- * (sign-in, register, withdraw) from another origin is refused, so a random website open in
- * the player's browser cannot act on their acevo.gg account through it. Requests without an
- * Origin (scripts, the game) are local and allowed.
+ * Only our own pages may call this server from a browser. Anything from another origin or site
+ * is refused (see sameSite), so a random website open in the player's browser cannot act on the
+ * player's acevo.gg account or read their answers through it. Requests without either header
+ * (scripts, the game) are local and allowed.
  */
 const ALLOWED_ORIGINS = new Set([SELF, `http://localhost:${PORT}`]);
 
@@ -44,9 +53,8 @@ function withCors(headers: Headers, request: Request): Headers {
   return headers;
 }
 
-function originAllowed(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  return !origin || ALLOWED_ORIGINS.has(origin);
+function tooLarge(request: Request): Response {
+  return json({ success: false, error: "Request too large" }, 413, request);
 }
 
 function json<T>(data: ApiResponse<T>, status = 200, request: Request): Response {
@@ -71,9 +79,11 @@ function authStatus() {
   };
 }
 
-async function readJson(request: Request): Promise<Record<string, unknown>> {
+/** Parsed JSON body; null when the body is too large to be one of ours. */
+async function readJson(request: Request): Promise<Record<string, unknown> | null> {
+  const text = await readLimitedBody(request);
+  if (text === null) return null;
   try {
-    const text = await request.text();
     return text ? JSON.parse(text) : {};
   } catch {
     return {};
@@ -88,10 +98,6 @@ async function route(request: Request): Promise<Response> {
 
   if (method === "OPTIONS") {
     return new Response(null, { status: 204, headers: withCors(new Headers(), request) });
-  }
-
-  if (method !== "GET" && !originAllowed(request)) {
-    return json({ success: false, error: "Requests from other websites are not allowed" }, 403, request);
   }
 
   if (path === "/health" && method === "GET") {
@@ -121,9 +127,14 @@ async function route(request: Request): Promise<Response> {
   // them once acevo.gg confirms they are signed in.
   if (path === "/auth/cookies" && method === "POST") {
     const type = request.headers.get("content-type") || "";
-    const raw = type.includes("application/json")
-      ? String((await readJson(request)).cookies || "")
-      : await request.text();
+    let raw: string | null;
+    if (type.includes("application/json")) {
+      const body = await readJson(request);
+      raw = body === null ? null : String(body.cookies || "");
+    } else {
+      raw = await readLimitedBody(request);
+    }
+    if (raw === null) return tooLarge(request);
     const cookies = parseCookieInput(raw);
     if (!cookies) return json({ success: false, error: "Paste your acevo.gg cookies first." }, 400, request);
 
@@ -189,6 +200,7 @@ async function route(request: Request): Promise<Response> {
   const registerMatch = path.match(/^\/api\/daily-races\/([^/]+)\/register$/);
   if (registerMatch && method === "POST") {
     const body = await readJson(request);
+    if (body === null) return tooLarge(request);
     const carId = typeof body.carId === "string" ? body.carId : undefined;
     return json(await registerForRace(decodeURIComponent(registerMatch[1]), carId), 200, request);
   }
@@ -216,14 +228,27 @@ async function dispatch(method: string, path: string, body: unknown): Promise<{ 
 /**
  * /dev/ serves the in-game panel in a browser with the same relative layout as the game
  * (dailyportal/portal.js, dailyportal-live/bridge.json) on a stand-in menu page. Without
- * the game's STORAGE the panel posts its outbox to /dev/outbox instead.
+ * the game's STORAGE the panel posts its outbox to /dev/outbox instead. "Open portal" in the
+ * tray menu opens it with #open, which goes straight to the panel.
+ *
+ * The exe serves the files built into it; a source checkout reads them again on every load.
  */
 const GAME_UI = join(import.meta.dir, "..", "ui", "game");
 async function devPreview(request: Request, path: string): Promise<Response | null> {
-  if (path === "/dev" || path === "/dev/") return Response.redirect(`${SELF}/dev/menu.html`, 302);
-  if (path === "/dev/menu.html") return new Response(Bun.file(join(GAME_UI, "preview.html")));
+  if (path === "/dev" || path === "/dev/") {
+    return new Response(null, { status: 302, headers: { Location: `${SELF}/dev/menu.html` } });
+  }
+  if (path === "/dev/menu.html") {
+    const page = IS_COMPILED ? previewHtml : Bun.file(join(GAME_UI, "preview.html"));
+    return new Response(page, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+  }
   const asset = path.match(/^\/dev\/dailyportal\/(portal\.(?:js|css))$/);
-  if (asset) return new Response(Bun.file(join(GAME_UI, asset[1])), { headers: { "Cache-Control": "no-store" } });
+  if (asset) {
+    const file = Bun.file(join(GAME_UI, asset[1]));
+    return new Response(IS_COMPILED ? UI_FILES[asset[1]] : file, {
+      headers: { "Content-Type": file.type, "Cache-Control": "no-store" },
+    });
+  }
   if (path === "/dev/dailyportal-live/bridge.json" && bridge) {
     const file = Bun.file(join(bridge.appDir, "bridge.json"));
     if (await file.exists()) return new Response(file, { headers: { "Cache-Control": "no-store" } });
@@ -233,8 +258,9 @@ async function devPreview(request: Request, path: string): Promise<Response | nu
     const file = Bun.file(join(bridge.appDir, "thumbs", thumb[1]));
     if (await file.exists()) return new Response(file);
   }
-  if (path === "/dev/outbox" && request.method === "POST" && bridge && originAllowed(request)) {
+  if (path === "/dev/outbox" && request.method === "POST" && bridge) {
     const body = await readJson(request);
+    if (body === null) return tooLarge(request);
     bridge.inject(Array.isArray(body.requests) ? (body.requests as Parameters<typeof bridge.inject>[0]) : []);
     return json({ success: true }, 200, request);
   }
@@ -245,12 +271,15 @@ const server = serve({
   hostname: HOST,
   port: PORT,
   async fetch(request) {
-    const path = new URL(request.url).pathname;
-    if (path.startsWith("/dev")) {
-      const response = await devPreview(request, path);
-      if (response) return response;
+    if (!hostAllowed(request.headers.get("host"))) {
+      return protect(json({ success: false, error: "Unknown host" }, 403, request));
     }
-    return route(request);
+    if (!sameSite(request.headers)) {
+      return protect(json({ success: false, error: "Requests from other websites are not allowed" }, 403, request));
+    }
+    const path = new URL(request.url).pathname;
+    const page = path.startsWith("/dev") ? await devPreview(request, path) : null;
+    return protect(page ?? (await route(request)));
   },
 });
 
@@ -297,7 +326,7 @@ const refreshNotifications = async () => {
     notificationsBusy = false;
   }
 };
-setInterval(() => void refreshNotifications(), 15_000);
+const notificationsTimer = setInterval(() => void refreshNotifications(), 15_000);
 void refreshNotifications();
 
 // A sign-in reaches the game on the next bridge write, not the next heartbeat.
@@ -319,7 +348,114 @@ const tellAboutUpdate = async () => {
     desktopNotify("ACE Daily Portal update", `Version ${update.latest} is available: download it from GitHub.`);
   }
 };
-setInterval(() => void tellAboutUpdate(), 6 * 60 * 60_000);
+const updateTimer = setInterval(() => void tellAboutUpdate(), 6 * 60 * 60_000);
 void tellAboutUpdate();
+
+/**
+ * "Close" in the tray menu. Stops everything the companion does but leaves the process alone:
+ * started by Steam, it has to stay until the game exits. On its own, nothing is left to keep
+ * it running and it ends by itself.
+ */
+function stopCompanion(): void {
+  console.log("The companion was closed");
+  tray?.stop();
+  clearInterval(notificationsTimer);
+  clearInterval(updateTimer);
+  cancelSteamLogin();
+  bridge?.stop();
+  void server.stop(true);
+}
+
+/** Tray actions have no console: a failure the player should know about becomes a notification. */
+function trayFailed(title: string, err: unknown): void {
+  const message = err instanceof Error ? err.message : String(err);
+  console.error(`[tray] ${title}: ${message}`);
+  tray?.notify(title, message);
+}
+
+/** "Check for updates" in the tray menu: always answers, unlike the quiet check above. */
+async function checkUpdatesFromTray(): Promise<void> {
+  if (VERSION === DEV_VERSION) {
+    tray?.notify("Check for updates", "This is a development build, so there is no version to compare.");
+    return;
+  }
+  const { checked, info, reason } = await checkForUpdateNow();
+  if (!checked) {
+    const why =
+      reason === "rate-limited"
+        ? "GitHub is limiting requests right now. Try again in a few minutes."
+        : "Could not reach GitHub. Try again later.";
+    tray?.notify("Check for updates", why);
+  } else if (info) {
+    toldAbout = info.latest;
+    tray?.notify("Update available", `Version ${info.latest} is out. Install it from this icon's menu.`);
+  } else tray?.notify("Check for updates", `You have the latest version (${VERSION}).`);
+}
+
+let installingUpdate = "";
+
+/** "Install version X": fetch the release, check its checksum, and put it in place. */
+async function installUpdateFromTray(update: UpdateInfo): Promise<void> {
+  if (!IS_COMPILED) {
+    if (!shellOpen(update.url)) tray?.notify("Update available", `Version ${update.latest} is on GitHub.`);
+    return;
+  }
+  if (installingUpdate === update.latest) return;
+  installingUpdate = update.latest;
+  try {
+    const { deferred } = await installUpdate(update, join(dataDir(), "DailyPortal.exe"));
+    tray?.notify(
+      `Version ${update.latest} installed`,
+      deferred
+        ? "Close AC EVO and the companion, then open the game again to use it."
+        : "The next time you open the companion it will be the new version.",
+    );
+  } catch (err) {
+    trayFailed("Could not install the update", err);
+  } finally {
+    installingUpdate = "";
+  }
+}
+
+const tray = startTray({
+  tooltip: `ACE Daily Portal ${VERSION}`,
+  onClose: stopCompanion,
+  menu: () =>
+    trayMenu(
+      {
+        version: VERSION,
+        health: acevoHealth(),
+        auth: getAuthStatus(),
+        update: knownUpdate(),
+        startWithGame: loadSettings().startWithGame,
+      },
+      {
+        openPortal: () => {
+          if (!shellOpen(`${SELF}/dev/menu.html#open`))
+            tray?.notify("Could not open the portal", "Open it from a browser instead.");
+        },
+        openLogs: () => {
+          if (!shellOpen(dataDir())) trayFailed("Could not open the logs folder", new Error(dataDir()));
+        },
+        checkForUpdates: () => void checkUpdatesFromTray(),
+        download: (update) => void installUpdateFromTray(update),
+        setStartWithGame: (on) => {
+          try {
+            saveSettings({ ...loadSettings(), startWithGame: on });
+          } catch (err) {
+            trayFailed("Could not save the setting", err);
+            return;
+          }
+          if (!on) {
+            tray?.notify(
+              "The companion won't start with AC EVO",
+              "To open it yourself, run DailyPortal.exe and pick Open companion.",
+            );
+          }
+        },
+        close: stopCompanion,
+      },
+    ),
+});
 
 console.log(`ACE Daily Portal ${VERSION} on ${SELF} (port ${server.port})`);

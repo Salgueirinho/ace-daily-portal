@@ -1,7 +1,8 @@
 /**
  * DailyPortal.exe (and `bun run src/server/entry.ts`):
  *
- *   (no arguments)        install; if already installed, ask: repair / update or uninstall
+ *   (no arguments)        install; if already installed, ask: open the companion, repair / update or uninstall
+ *   companion             open the companion without asking (an older exe starts the installed one)
  *   setup                 install (or repair) without asking
  *   --steam-run <cmd>     Steam's wrapper mode: check the package, start the game, run the companion
  *   uninstall             undo the setup
@@ -12,8 +13,8 @@
  * The packaged exe has no console window, so its output goes to companion.log in the data folder
  * (a command typed in a terminal attaches to it instead).
  */
-import { appendFileSync } from "node:fs";
 import { join } from "node:path";
+import { appendLog } from "./log-file.ts";
 import { dataDir, IS_COMPILED } from "./paths.ts";
 import { STEAM_RUN, steamRun } from "./steam-run.ts";
 import { VERSION } from "./version.ts";
@@ -28,7 +29,7 @@ function logToFile(): void {
     (level: string) =>
     (...parts: unknown[]) => {
       try {
-        appendFileSync(file, `${new Date().toISOString()} ${level} ${parts.map(String).join(" ")}\n`);
+        appendLog(file, `${new Date().toISOString()} ${level} ${parts.map(String).join(" ")}\n`);
       } catch {
         // nowhere to write: drop it
       }
@@ -39,7 +40,7 @@ function logToFile(): void {
 }
 
 if (IS_COMPILED) {
-  if (steamMode || args.length === 0) logToFile();
+  if (steamMode || args.length === 0 || args[0] === "companion") logToFile();
   else attachParentConsole();
 }
 
@@ -51,7 +52,12 @@ if (command === STEAM_RUN) {
   console.log(`ACE Daily Portal ${VERSION}`);
 } else if (command === "start") {
   const { start } = await import("./setup.ts");
-  process.exit(await start());
+  const code = await start();
+  if (code !== null) process.exit(code);
+} else if (command === "companion") {
+  const { openCompanion } = await import("./setup.ts");
+  const code = await openCompanion();
+  if (code !== null) process.exit(code);
 } else if (command === "setup") {
   const { setup } = await import("./setup.ts");
   process.exit(await setup());
@@ -77,6 +83,6 @@ if (command === STEAM_RUN) {
 } else if (command === "server") {
   await import("./index.ts");
 } else {
-  console.log("Usage: DailyPortal.exe [setup | uninstall | check | server | --version]");
+  console.log("Usage: DailyPortal.exe [companion | setup | uninstall | check | server | --version]");
   process.exit(1);
 }

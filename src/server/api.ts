@@ -140,12 +140,22 @@ function writeDiskCache(who: string, races: DailyRace[]): void {
   }
 }
 
+/** How the last read of acevo.gg went. "changed": it answered with pages the portal cannot read. */
+export type AcevoHealth = "unknown" | "ok" | "unreachable" | "changed";
+let health: AcevoHealth = "unknown";
+
+export function acevoHealth(): AcevoHealth {
+  return health;
+}
+
 function refresh(session: AuthSession | null): Promise<{ races?: DailyRace[]; error?: string; stale?: boolean }> {
   const who = session?.cookies || ANON_KEY;
   if (inFlight && inFlight.who === who && inFlight.generation === generation) return inFlight.promise;
   const startedAt = generation;
   const promise = fetchDailyRaces(session)
     .then((result) => {
+      // An expired session is an answer too: the public pages are read next.
+      if (!result.expired) health = result.success ? "ok" : result.stale ? "changed" : "unreachable";
       if (result.success && result.races) {
         parserStale = null;
         if (startedAt === generation) {
