@@ -38,12 +38,16 @@ export function sha256(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
+/** How much of a download is in, from 0 to 100. */
+export type OnProgress = (percent: number) => void;
+
 /** Download at most `maxBytes`, giving up when nothing arrives for `stallMs`. */
 export async function download(
   url: string,
   maxBytes: number,
   fetchImpl: Fetcher = fetch,
   stallMs = STALL_MS,
+  onProgress?: OnProgress,
 ): Promise<Uint8Array> {
   const controller = new AbortController();
   const inTime = async <T>(step: Promise<T>): Promise<T> => {
@@ -59,9 +63,12 @@ export async function download(
   };
   try {
     const response = await inTime(fetchImpl(url, { signal: controller.signal }));
+    // A release made on GitHub is public some minutes before its files are built and attached.
+    if (response.status === 404) throw new Error("its files are not on GitHub yet. Try again in a few minutes");
     if (!response.ok) throw new Error(`download failed (${response.status})`);
     const chunks: Uint8Array[] = [];
     let size = 0;
+    const total = Number(response.headers.get("content-length"));
     const reader = response.body?.getReader();
     while (reader) {
       const { done, value } = await inTime(reader.read());
@@ -69,6 +76,7 @@ export async function download(
       size += value.length;
       if (size > maxBytes) throw new Error("the update is larger than expected");
       chunks.push(value);
+      if (total > 0) onProgress?.(Math.min(100, Math.floor((size / total) * 100)));
     }
     return new Uint8Array(Buffer.concat(chunks, size));
   } finally {
@@ -84,11 +92,12 @@ export async function installUpdate(
   info: UpdateInfo,
   target: string,
   fetchImpl: Fetcher = fetch,
+  onProgress?: OnProgress,
 ): Promise<{ deferred: boolean }> {
   const sums = await download(assetUrl(info.latest, SUMS_NAME), MAX_SUMS_BYTES, fetchImpl);
   const expected = checksumFor(new TextDecoder().decode(sums), EXE_NAME);
   if (!expected) throw new Error(`the release has no checksum for ${EXE_NAME}`);
-  const exe = await download(assetUrl(info.latest, EXE_NAME), MAX_EXE_BYTES, fetchImpl);
+  const exe = await download(assetUrl(info.latest, EXE_NAME), MAX_EXE_BYTES, fetchImpl, STALL_MS, onProgress);
   if (sha256(exe) !== expected) throw new Error("the downloaded update did not match its checksum");
   const dir = mkdtempSync(join(tmpdir(), "ace-daily-portal-update-"));
   try {

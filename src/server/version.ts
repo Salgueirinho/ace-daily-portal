@@ -3,7 +3,8 @@
  *
  * package.json stays on 0.0.0 in the repository; the release workflow stamps the tag's version
  * before building. A development build (0.0.0) is never told about updates. There is no
- * automatic update: the panel and a desktop notification point the player at the release page.
+ * automatic update: the panel and a desktop notification point the player at the tray icon, which
+ * installs it on a click (see self-update.ts).
  */
 import pkg from "../../package.json";
 

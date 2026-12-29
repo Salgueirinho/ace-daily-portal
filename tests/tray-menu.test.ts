@@ -10,6 +10,7 @@ const STATE: MenuState = {
   health: "ok",
   auth: { authenticated: true },
   update: null,
+  progress: null,
   startWithGame: true,
 };
 
@@ -59,6 +60,34 @@ describe("trayMenu", () => {
     expect(find("Check for updates")).toBeUndefined();
     find("Install version 1.3.0")?.onClick?.();
     expect(calls).toEqual([update.url]);
+  });
+});
+
+describe("the update in the menu", () => {
+  const update = { current: "1.2.0", latest: "1.3.0", url: "https://example.test/release" };
+  const about = (state: Partial<MenuState>) =>
+    menu({ update, ...state })
+      .items.filter((item) => /version|update/i.test(item.label))
+      .map((item) => `${item.label}${item.disabled ? " (off)" : ""}`);
+
+  test("shows how far the download is, and cannot be started twice", () => {
+    expect(about({ progress: { state: "downloading", version: "1.3.0", percent: 42 } })).toEqual([
+      "Downloading version 1.3.0… 42% (off)",
+    ]);
+  });
+
+  test("says a restart is needed, and still finds later versions", () => {
+    const progress = { state: "installed", version: "1.3.0" } as const;
+    const done = "Version 1.3.0 installed: restart to use it (off)";
+    expect(about({ progress })).toEqual([done, "Check for updates"]);
+    expect(about({ progress, update: { ...update, latest: "1.4.0" } })).toEqual([done, "Install version 1.4.0"]);
+  });
+
+  test("says why it failed, and offers it again", () => {
+    expect(about({ progress: { state: "failed", version: "1.3.0", reason: "the download stopped" } })).toEqual([
+      "Update failed: the download stopped (off)",
+      "Install version 1.3.0",
+    ]);
   });
 });
 
