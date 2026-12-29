@@ -99,9 +99,12 @@ export function thumbCache(
       if (races.length) {
         for (const [name, file] of saved) {
           if (used.has(name) || busy.has(name)) continue;
-          saved.delete(name);
-          const path = join(dir, file);
-          if (existsSync(path)) rmSync(path, { force: true });
+          try {
+            rmSync(join(dir, file), { force: true });
+            saved.delete(name);
+          } catch {
+            // in use: the next sync tries again
+          }
         }
       }
       return paths;

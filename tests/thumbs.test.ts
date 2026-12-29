@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { thumbAllowed, thumbCache, thumbName } from "../src/server/thumbs.ts";
@@ -66,6 +66,21 @@ describe("race pictures", () => {
     const old = join(t.dir, "thumbs", "old.jpg");
     t.cache.sync([]);
     expect(existsSync(old)).toBe(true);
+    t.cache.sync([{ id: "a", thumbnail: PIC }]);
+    expect(existsSync(old)).toBe(false);
+  });
+
+  test("a picture that cannot be deleted is tried again and breaks nothing", () => {
+    // A folder in its place: deleting it fails like a file the game holds open.
+    const t = setup(
+      () => image(),
+      (dir) => mkdirSync(join(dir, "thumbs", "old.jpg"), { recursive: true }),
+    );
+    const old = join(t.dir, "thumbs", "old.jpg");
+    expect(t.cache.sync([{ id: "a", thumbnail: PIC }])).toEqual({});
+    expect(existsSync(old)).toBe(true);
+    rmdirSync(old);
+    writeFileSync(old, "x");
     t.cache.sync([{ id: "a", thumbnail: PIC }]);
     expect(existsSync(old)).toBe(false);
   });

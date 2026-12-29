@@ -67,6 +67,7 @@
         next: null,         // the countdown while driving
         alertBox: null,
         alerts: [],         // { id, kind, raceId, title, body, until }
+        alerted: {},        // event id -> when shown; also in localStorage, which may not work
         view: "detail",     // detail | cars | confirm-withdraw (inside the portal)
         raceId: null,
         form: null,         // { raceId, cars, selectedCarId }
@@ -472,6 +473,7 @@
         var events = (snapshot().notifications || {}).events || [];
         var now = Date.now();
         var seen = recall(ALERTS_KEY, {});
+        Object.keys(st.alerted).forEach(function (id) { seen[id] = st.alerted[id]; });
         var fresh = events.filter(function (e) { return e && e.id && !seen[e.id] && now - e.at < ALERT_MAX_AGE_MS; });
         if (!fresh.length) { return; }
         Object.keys(seen).forEach(function (id) { if (now - seen[id] > 2 * ALERT_MAX_AGE_MS) { delete seen[id]; } });
@@ -491,6 +493,7 @@
             else if (e.kind === "starting") { sound("GUI_WARNING"); }
             if (!showNative(alert)) { st.alerts.push(alert); }
         });
+        st.alerted = seen;
         remember(ALERTS_KEY, seen);
     };
 
