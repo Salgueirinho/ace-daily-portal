@@ -1,31 +1,77 @@
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dataDir } from "./paths.ts";
+import { protectText, unprotectText } from "./secret.ts";
 import type { AuthSession } from "./types.ts";
 
 const SESSION_PATH = join(dataDir(), "session.json");
 
-export function loadSession(): AuthSession {
-  if (!existsSync(SESSION_PATH)) {
+/** session.json: on Windows the cookies are encrypted for this account (see secret.ts). */
+interface StoredSession extends AuthSession {
+  protectedCookies?: string;
+}
+
+/** The last decrypted value: the session is read on every request. */
+let decrypted: { from: string; cookies: string } | null = null;
+
+/** A session Windows would not encrypt: its cookies are never written, so it lasts until we exit. */
+let unsaved: { path: string; session: AuthSession } | null = null;
+
+export function loadSession(path = SESSION_PATH): AuthSession {
+  if (unsaved?.path === path) return unsaved.session;
+  if (!existsSync(path)) {
     return { authenticated: false };
   }
   try {
-    return JSON.parse(readFileSync(SESSION_PATH, "utf-8")) as AuthSession;
+    const { protectedCookies, ...session } = JSON.parse(readFileSync(path, "utf-8")) as StoredSession;
+    if (!protectedCookies) {
+      // Saved by an earlier version: encrypt it now, without asking for a new sign-in.
+      if (session.cookies && process.platform === "win32") upgradeSession(session, path);
+      return session;
+    }
+    if (decrypted?.from !== protectedCookies) {
+      const cookies = unprotectText(protectedCookies);
+      // A file copied from another PC or account: only a new sign-in helps.
+      if (!cookies) return { authenticated: false, expired: true };
+      decrypted = { from: protectedCookies, cookies };
+    }
+    return { ...session, cookies: decrypted.cookies };
   } catch {
     return { authenticated: false };
   }
 }
 
-export function saveSession(session: AuthSession): void {
-  // Atomic write, and 0600 where the platform honours modes: the file holds live cookies.
-  const temporary = `${SESSION_PATH}.tmp`;
-  writeFileSync(temporary, JSON.stringify(session, null, 2), { mode: 0o600 });
-  renameSync(temporary, SESSION_PATH);
+function upgradeSession(session: AuthSession, path: string): void {
   try {
-    chmodSync(SESSION_PATH, 0o600);
+    writeSession(session, path);
   } catch {
-    // Windows has no POSIX mode; the per-user profile is the protection there.
+    // read-only or in use: it still works as it is, and the next read tries again
   }
+}
+
+function writeSession(session: AuthSession, path: string, encrypt = protectText): void {
+  const { cookies, ...rest } = session;
+  const protectedCookies = cookies ? encrypt(cookies) : null;
+  const refused = Boolean(cookies) && !protectedCookies && process.platform === "win32";
+  let stored: StoredSession = protectedCookies ? { ...rest, protectedCookies } : session;
+  if (refused) {
+    console.error("[auth] Windows could not encrypt the session: it is kept in memory until the companion closes");
+    stored = { ...rest, authenticated: false, expired: true };
+  }
+  // Atomic write, and 0600 where the platform honours modes: the file holds live cookies.
+  const temporary = `${path}.tmp`;
+  writeFileSync(temporary, JSON.stringify(stored, null, 2), { mode: 0o600 });
+  renameSync(temporary, path);
+  unsaved = refused ? { path, session } : null;
+  try {
+    chmodSync(path, 0o600);
+  } catch {
+    // Windows has no POSIX mode; the encryption and the per-user profile protect it there.
+  }
+}
+
+export function saveSession(session: AuthSession, path = SESSION_PATH, encrypt = protectText): void {
+  writeSession(session, path, encrypt);
   for (const listener of sessionListeners) listener();
 }
 

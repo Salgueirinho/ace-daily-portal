@@ -7,8 +7,13 @@
  */
 import { notificationsEnabled } from "./notifications.ts";
 
-function powershellString(value: string): string {
-  return `'${value.replace(/'/g, "''")}'`;
+/**
+ * Text as a PowerShell expression. It travels as base64, so nothing in it is read as script:
+ * race names come from a website, and PowerShell also ends a string at typographic quotes.
+ */
+function powershellText(value: string): string {
+  const encoded = Buffer.from(value, "utf-8").toString("base64");
+  return `[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encoded}'))`;
 }
 
 export function windowsToastScript(title: string, body: string): string {
@@ -17,8 +22,8 @@ export function windowsToastScript(title: string, body: string): string {
     "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null",
     "$xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)",
     '$texts = $xml.GetElementsByTagName("text")',
-    `$texts.Item(0).AppendChild($xml.CreateTextNode(${powershellString(title)})) | Out-Null`,
-    `$texts.Item(1).AppendChild($xml.CreateTextNode(${powershellString(body)})) | Out-Null`,
+    `$texts.Item(0).AppendChild($xml.CreateTextNode(${powershellText(title)})) | Out-Null`,
+    `$texts.Item(1).AppendChild($xml.CreateTextNode(${powershellText(body)})) | Out-Null`,
     "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)",
     // The Windows PowerShell shortcut's AppUserModelID exists on stock Windows 10/11.
     "$appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe'",

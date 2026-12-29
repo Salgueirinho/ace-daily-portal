@@ -192,7 +192,8 @@ describe("seen persistence", () => {
 
 describe("desktop notifications", () => {
   test("Windows command is a hidden PowerShell toast", () => {
-    const command = notificationCommand("win32", "Registration open", "It's ready");
+    const body = "Driver\u2019s Cup \u2019) ; 'x' $(y)";
+    const command = notificationCommand("win32", "Registration open", body);
     expect(command?.[0]).toBe("powershell.exe");
     // The helper shares the companion's console: -WindowStyle Hidden would hide that window.
     expect(command).not.toContain("-WindowStyle");
@@ -200,7 +201,10 @@ describe("desktop notifications", () => {
     const encoded = command?.at(-1) ?? "";
     const script = Buffer.from(encoded, "base64").toString("utf16le");
     expect(script).toContain("CreateToastNotifier");
-    expect(script).toContain("'It''s ready'");
+    // Text from acevo.gg must never be part of the script, whatever quotes it uses.
+    expect(script).not.toContain("Cup");
+    expect(script).not.toContain("\u2019");
+    expect(script).toContain(Buffer.from(body, "utf-8").toString("base64"));
   });
 
   test("Linux command; nothing on other platforms", () => {

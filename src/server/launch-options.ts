@@ -13,7 +13,7 @@
  * The builders are pure so the quoting (spaces, ampersands, quotes) can be unit-tested.
  */
 import { posix } from "node:path";
-import { STEAM_RUN } from "./steam-run.ts";
+import { parseSteamRun, STEAM_RUN } from "./steam-run.ts";
 
 export interface LaunchContext {
   /** What to start: the exe (compiled) or bun + main.ts (source). */
@@ -91,6 +91,13 @@ export function removeFromLaunchOptions(existing: string): string | null {
   if (!ours) return null;
   const rest = existing.slice(ours.length).trim();
   return rest === COMMAND ? "" : rest;
+}
+
+/** The companion's own settings (port, save folder) in the launch options; null when it is not in them. */
+export function launchOptionEnv(existing: string): Record<string, string> | null {
+  const ours = ourPrefix(existing);
+  if (!ours) return null;
+  return parseSteamRun(ours + COMMAND)?.env ?? {};
 }
 
 function envPrefix(context: LaunchContext): string {

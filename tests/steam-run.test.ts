@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseSteamRun, runCommand } from "../src/server/steam-run.ts";
+import { companionDecision, parseSteamRun, runCommand } from "../src/server/steam-run.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -94,4 +94,11 @@ describe.if(process.platform === "win32")("runCommand", () => {
   test("a missing program is an error, not a hang", async () => {
     await expect(runCommand({ program: "C:\\no such\\game.exe", rest: "", env: {} })).rejects.toThrow();
   });
+});
+
+test("companionDecision honours Start with game and an already running companion", () => {
+  expect(companionDecision(false, false)).toBe("off");
+  expect(companionDecision(false, true)).toBe("off");
+  expect(companionDecision(true, true)).toBe("reuse");
+  expect(companionDecision(true, false)).toBe("start");
 });

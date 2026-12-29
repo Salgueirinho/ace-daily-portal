@@ -6,6 +6,10 @@ on:
     tags: ["v*"]
   pull_request:
 
+# Read-only unless a job asks for more.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -15,6 +19,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
@@ -23,8 +29,11 @@ jobs:
 
       - name: Build DailyPortal.exe
         shell: pwsh
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "" }
+          $tag = if ($env:REF_TYPE -eq "tag") { $env:REF_NAME } else { "" }
           bun run build:exe $tag
 
       - name: Smoke-test the exe

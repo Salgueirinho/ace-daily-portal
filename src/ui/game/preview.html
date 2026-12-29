@@ -14,5 +14,18 @@
 <!-- Like the game's ks-btnbasic: a press calls the element's onPressed. -->
 <div id="btnPortal" class="stand-in" style="position:absolute;left:2rem;bottom:2rem;border:1px solid #555;cursor:pointer"
      onclick="this.onPressed ? this.onPressed() : alert('would open acevo.gg in the browser')">RACING &gt; DAILY RACING PORTAL</div>
+<script>
+    // From the tray's "Open portal": fit the window and go straight to the panel.
+    if (location.hash === '#open') {
+        document.querySelectorAll('.stand-in').forEach(function (e) { e.style.display = 'none'; });
+        var fit = function () { document.body.style.zoom = Math.min(innerWidth / 1920, innerHeight / 1080); };
+        fit();
+        addEventListener('resize', fit);
+        var tile = document.getElementById('btnPortal');
+        var wait = setInterval(function () {
+            if (tile.onPressed) { clearInterval(wait); tile.onPressed(); }
+        }, 50);
+    }
+</script>
 </body>
 </html>
