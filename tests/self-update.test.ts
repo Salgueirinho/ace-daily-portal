@@ -83,7 +83,9 @@ describe("installUpdate", () => {
     await expect(installUpdate(INFO, target, releaseFetch(new Uint8Array(), "x  other.exe\n"))).rejects.toThrow(
       "no checksum",
     );
-    await expect(installUpdate(INFO, target, releaseFetch(new Uint8Array(), "", 404))).rejects.toThrow("404");
+    await expect(installUpdate(INFO, target, releaseFetch(new Uint8Array(), "", 404))).rejects.toThrow(
+      "not on GitHub yet",
+    );
     expect(readFileSync(target, "utf-8")).toBe("old version");
   });
 });
@@ -112,6 +114,21 @@ describe("download", () => {
   test("one that stops, or never answers, is given up on", async () => {
     await expect(download("https://x.test", 1000, slow(2, 5, false), 100)).rejects.toThrow("stopped");
     await expect(download("https://x.test", 1000, () => new Promise(() => {}), 50)).rejects.toThrow("stopped");
+  });
+
+  test("reports how far it is when the size is known", async () => {
+    const seen: number[] = [];
+    const known = async () => new Response((await slow(4, 1)()).body, { headers: { "content-length": "40" } });
+    await download("https://x.test", 1000, known, 1000, (percent) => seen.push(percent));
+    expect(seen.at(-1)).toBe(100);
+    expect(seen).toEqual([...seen].sort((a, b) => a - b));
+    await download("https://x.test", 1000, slow(2, 1), 1000, () => seen.push(-1));
+    expect(seen).not.toContain(-1);
+  });
+
+  test("a release whose files are not there yet says so", async () => {
+    const missing = async () => new Response("", { status: 404 });
+    await expect(download("https://x.test", 1000, missing)).rejects.toThrow("not on GitHub yet");
   });
 
   test("stops as soon as the limit is passed", async () => {

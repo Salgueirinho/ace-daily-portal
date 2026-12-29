@@ -30,7 +30,7 @@ import { loadSettings, saveSettings } from "./settings.ts";
 import { cancelSteamLogin, onSteamLoginChange, startSteamLogin, steamLoginState } from "./steam-login.ts";
 import { thumbCache } from "./thumbs.ts";
 import { shellOpen, startTray } from "./tray.ts";
-import { trayMenu } from "./tray-menu.ts";
+import { trayMenu, type UpdateProgress } from "./tray-menu.ts";
 import type { ApiResponse } from "./types.ts";
 import { checkForUpdate, checkForUpdateNow, DEV_VERSION, knownUpdate, type UpdateInfo, VERSION } from "./version.ts";
 
@@ -307,7 +307,7 @@ const bridge = startBridge({
       races,
       thumbs: thumbs.sync(races.data ?? []),
       notifications: { events: notifications.recentEvents() },
-      companion: { version: VERSION, update: await checkForUpdate(), package: lastEnsure() },
+      companion: { version: VERSION, update: await updateToOffer(), package: lastEnsure() },
     };
   },
 });
@@ -339,13 +339,25 @@ onSteamLoginChange((state) => {
   bridge?.poke();
 });
 
+/** The one-click update, for the tray menu. */
+let updateProgress: UpdateProgress | null = null;
+
+/** A newer release, unless it is already installed and only waits for a restart. */
+async function updateToOffer(): Promise<UpdateInfo | null> {
+  const update = await checkForUpdate();
+  return updateProgress?.state === "installed" && updateProgress.version === update?.latest ? null : update;
+}
+
 // One desktop notification per newer release; the panel keeps showing it.
 let toldAbout = "";
 const tellAboutUpdate = async () => {
-  const update = await checkForUpdate();
+  const update = await updateToOffer();
   if (update && update.latest !== toldAbout) {
     toldAbout = update.latest;
-    desktopNotify("ACE Daily Portal update", `Version ${update.latest} is available: download it from GitHub.`);
+    desktopNotify(
+      "ACE Daily Portal update",
+      `Version ${update.latest} is available: install it from the icon by the clock.`,
+    );
   }
 };
 const updateTimer = setInterval(() => void tellAboutUpdate(), 6 * 60 * 60_000);
@@ -386,13 +398,13 @@ async function checkUpdatesFromTray(): Promise<void> {
         ? "GitHub is limiting requests right now. Try again in a few minutes."
         : "Could not reach GitHub. Try again later.";
     tray?.notify("Check for updates", why);
+  } else if (info && updateProgress?.state === "installed" && updateProgress.version === info.latest) {
+    tray?.notify("Check for updates", `Version ${info.latest} is installed. Restart the companion to use it.`);
   } else if (info) {
     toldAbout = info.latest;
     tray?.notify("Update available", `Version ${info.latest} is out. Install it from this icon's menu.`);
   } else tray?.notify("Check for updates", `You have the latest version (${VERSION}).`);
 }
-
-let installingUpdate = "";
 
 /** "Install version X": fetch the release, check its checksum, and put it in place. */
 async function installUpdateFromTray(update: UpdateInfo): Promise<void> {
@@ -400,10 +412,18 @@ async function installUpdateFromTray(update: UpdateInfo): Promise<void> {
     if (!shellOpen(update.url)) tray?.notify("Update available", `Version ${update.latest} is on GitHub.`);
     return;
   }
-  if (installingUpdate === update.latest) return;
-  installingUpdate = update.latest;
+  if (updateProgress?.state === "downloading") return;
+  const version = update.latest;
+  updateProgress = { state: "downloading", version, percent: 0 };
+  console.log(`[update] downloading version ${version}`);
+  tray?.notify(`Downloading version ${version}`, "This icon's menu shows how far it is.");
   try {
-    const { deferred } = await installUpdate(update, join(dataDir(), "DailyPortal.exe"));
+    const { deferred } = await installUpdate(update, join(dataDir(), "DailyPortal.exe"), fetch, (percent) => {
+      updateProgress = { state: "downloading", version, percent };
+    });
+    updateProgress = { state: "installed", version };
+    console.log(`[update] version ${version} installed`);
+    bridge?.poke();
     tray?.notify(
       `Version ${update.latest} installed`,
       deferred
@@ -411,9 +431,8 @@ async function installUpdateFromTray(update: UpdateInfo): Promise<void> {
         : "The next time you open the companion it will be the new version.",
     );
   } catch (err) {
+    updateProgress = { state: "failed", version, reason: err instanceof Error ? err.message : String(err) };
     trayFailed("Could not install the update", err);
-  } finally {
-    installingUpdate = "";
   }
 }
 
@@ -427,6 +446,7 @@ const tray = startTray({
         health: acevoHealth(),
         auth: getAuthStatus(),
         update: knownUpdate(),
+        progress: updateProgress,
         startWithGame: loadSettings().startWithGame,
       },
       {

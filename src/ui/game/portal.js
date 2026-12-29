@@ -562,7 +562,7 @@
         if (companion.update && companion.update.latest) {
             root.appendChild(el("div", "dp-banner",
                 "Version " + companion.update.latest +
-                " is available. Download it from github.com/Salgueirinho/ace-daily-portal/releases"));
+                " is available. To install it, right-click the companion's icon by the Windows clock."));
         }
     };
 
