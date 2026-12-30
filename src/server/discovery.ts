@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, normalize } from "node:path";
+import { registryText } from "./windows-registry.ts";
 
 /** Assetto Corsa EVO's Steam App ID (its Proton prefix lives under compatdata/3058630). */
 export const ACE_APP_ID = "3058630";
@@ -11,6 +12,24 @@ export interface DiscoveryResult {
 }
 
 type Env = Record<string, string | undefined>;
+
+type ReadRegistry = typeof registryText;
+
+/** Where Windows says Steam is: it can be installed on any drive. */
+export function registeredSteamDirs(read: ReadRegistry = registryText): string[] {
+  const dirs = [
+    read("HKCU", "Software\\Valve\\Steam", "SteamPath"),
+    read("HKLM", "SOFTWARE\\WOW6432Node\\Valve\\Steam", "InstallPath"),
+  ];
+  // Steam writes the first one as "d:/steam".
+  return dirs.filter((dir) => dir !== null).map((dir) => dir.replace(/\//g, "\\"));
+}
+
+/** Where Windows says AC EVO is, from its entry under "Installed apps". */
+export function registeredGameDir(read: ReadRegistry = registryText): string | null {
+  const key = `SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Steam App ${ACE_APP_ID}`;
+  return read("HKLM", key, "InstallLocation");
+}
 
 /** Steam folders to look in, before reading `libraryfolders.vdf`. */
 export function steamRoots(platform: NodeJS.Platform = process.platform, env: Env = process.env): string[] {
@@ -46,7 +65,9 @@ export function parseLibraryFolders(vdf: string): string[] {
 
 /** Steam roots plus every extra library listed by each root's libraryfolders.vdf. */
 export function steamLibraries(platform: NodeJS.Platform = process.platform, env: Env = process.env): string[] {
-  const libraries = new Set(steamRoots(platform, env));
+  // The registry describes this PC, not the one a test passes in.
+  const registered = env === process.env ? registeredSteamDirs() : [];
+  const libraries = new Set([...registered, ...steamRoots(platform, env)]);
   for (const root of [...libraries]) {
     const file = join(root, "steamapps", "libraryfolders.vdf");
     try {
@@ -118,6 +139,8 @@ function gameCandidates(): string[] {
     seen.add(key);
     candidates.push(candidate);
   };
+  const registered = registeredGameDir();
+  if (registered) add(registered);
   for (const candidate of GAME_CANDIDATES) add(candidate);
   for (const library of steamLibraries()) add(join(library, "steamapps", "common", "Assetto Corsa EVO"));
   return candidates;
