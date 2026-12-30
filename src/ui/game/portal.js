@@ -1,7 +1,9 @@
 /*
  * ACE Daily Portal, in game. Loaded on every UI page by our package (the boot line in
- * cohtml.js, or the tag in menu.html). On the main menu: a small chip with your next race,
- * and the full portal, opened from the chip or the game's own Racing > DAILY RACING PORTAL tile.
+ * cohtml.js, or the tag in menu.html). On the main menu: a small chip that tells you your next
+ * race, and the full portal, opened from a DAILY RACES button between RACING and FREE ROAM or from
+ * the game's own Racing > DAILY RACING PORTAL tile.
+ * In a session: the portal again, from a DAILY RACES button in the pause menu and the pitlane.
  * On the other menus and in a session: race alerts. While driving: a countdown to your next race.
  * The game shows one page at a time, so what was already announced is kept in localStorage.
  *
@@ -23,6 +25,8 @@
     var OUTBOX_KEY = "dailyportal.outbox";
     var MENU_PAGE = "menu.html";        // the chip and the portal
     var HUD_PAGE = "hud.html";          // driving
+    var INGAME_PAGE = "ingame.html";    // the pause menu, the pitlane and the other screens of a session
+    var DIALOG_CLASS = "ks-modaldialog-active";
     var SESSION_PAGES = { "hud.html": true, "ingame.html": true };
     var PAGES = {
         "menu.html": true, "multiplayer.html": true, "singleplayer.html": true, "vehicles.html": true,
@@ -38,11 +42,17 @@
     var ALERT_JOIN_MS = 30000;          // the one with a JOIN button stays longer
     var ALERTS_KEY = "dailyportal.alerted";
     var JOINED_KEY = "dailyportal.joined";
+    var CARS_KEY = "dailyportal.cars";
+    var CARS_DELAY_MS = 300;    // how long a race stays selected before its cars are loaded
     var SOON_MS = 600000;
     var SILENT_MS = 12000;
     var REQUEST_TIMEOUT_MS = 25000;
-    var LIST_MAX = 14;
-    var CARS_ROOMY = 18;    // with more cars than this, the picker's rows get tighter
+    // The portal cannot scroll, so the race list stops where its column does. In rem, as in portal.css.
+    var LIST_ROOM = 49;
+    var ROW_ROOM = 3.4;
+    var HEADING_ROOM = 2.2;
+    var BANNER_ROOM = 3.4;
+    var CARS_ROOMY = 16;    // with more cars than this, the picker goes to three tighter columns
 
     var current = document.currentScript;
     var via = (current && current.getAttribute("data-via")) || "unknown";
@@ -68,10 +78,10 @@
         alertBox: null,
         alerts: [],         // { id, kind, raceId, title, body, until }
         alerted: {},        // event id -> when shown; also in localStorage, which may not work
-        view: "detail",     // detail | cars | confirm-withdraw (inside the portal)
+        view: "detail",     // detail, or a pop-up over it: cars | confirm-withdraw
         raceId: null,
-        form: null,         // { raceId, cars, selectedCarId }
-        carId: null,
+        forms: {},          // race id -> its cars, see ensureCars()
+        cars: { picked: {}, booked: {} },   // class -> car picked last, race id -> car registered with
         busy: "",
         busyAction: null,   // the button that started it, which shows the progress
         pressed: null,
@@ -109,6 +119,8 @@
     // Back on the main menu, you have left whatever server you joined.
     if (page === MENU_PAGE) { remember(JOINED_KEY, null); }
     var joinedRace = recall(JOINED_KEY, null);
+    var savedCars = recall(CARS_KEY, null);
+    if (savedCars && savedCars.picked && savedCars.booked) { st.cars = savedCars; }
 
     // ------------------------------------------------------------------ transport
 
@@ -230,7 +242,7 @@
                 takeAlerts();
             }
             render();
-            schedulePoll(Object.keys(st.pending).length ? POLL_BUSY_MS : SESSION_PAGES[page] ? POLL_SESSION_MS : POLL_MS);
+            schedulePoll(Object.keys(st.pending).length ? POLL_BUSY_MS : SESSION_PAGES[page] && !st.open ? POLL_SESSION_MS : POLL_MS);
         };
         try {
             xhr.open("GET", BRIDGE_URL, true);
@@ -351,23 +363,79 @@
         });
     };
 
-    var openCars = function (race) {
-        if (st.form && st.form.raceId === race.id) {
-            st.view = "cars";
-            render();
-            return;
-        }
-        run("LOADING CARS…", api("GET", "/api/daily-races/" + encodeURIComponent(race.id) + "/register-form"), function (form) {
-            st.form = { raceId: race.id, cars: form.cars || [], selectedCarId: form.selectedCarId };
-            st.carId = form.selectedCarId || (form.cars && form.cars[0] && form.cars[0].id) || null;
-            st.view = "cars";
-        });
+    /** The cars of the race on screen: { state: "loading" | "ready" | "failed", cars, carId, error }. */
+    var formOf = function (race) { return (race && st.forms[race.id]) || null; };
+
+    var carOf = function (form) {
+        return (form && form.cars || []).filter(function (c) { return c.id === form.carId; })[0] || null;
+    };
+
+    /** acevo.gg names cars "Ferrari 296 GT3 - GT3"; the class is on the page already. */
+    var carName = function (fullName, race) {
+        var tail = " - " + race.carClass;
+        var name = String(fullName);
+        return name.length > tail.length && name.slice(-tail.length) === tail ? name.slice(0, -tail.length) : name;
+    };
+
+    /** The game's own picture of a car, by its full name on acevo.gg: "<car> - <setup>". */
+    var carPicture = function (fullName) {
+        var all = window.__dailyPortalCars || {};
+        var cut = fullName.lastIndexOf(" - ");
+        var list = all[fullName] || (cut > 0 && all[fullName.slice(0, cut)]);
+        if (!list || !list.length) { return null; }
+        var setup = fullName.slice(cut + 3);
+        var match = list.filter(function (p) { return p[0] === setup; })[0] || list[0];
+        return "/thumbnail_bypreset/" + match[1];
+    };
+
+    /** Cars are loaded when their race comes on screen, so that registering takes one press. */
+    var ensureCars = function () {
+        var race = st.open && st.raceId ? findRace(st.raceId) : null;
+        if (!race || race.status !== "open" || !auth().authenticated || !online() || st.busy || formOf(race)) { return; }
+        var form = { state: "loading", cars: [], carId: null, error: "" };
+        st.forms[race.id] = form;
+        setTimeout(function () {
+            // Only passing by: don't ask acevo.gg for every race on the way.
+            if (st.raceId !== race.id || !st.open) {
+                if (st.forms[race.id] === form) { delete st.forms[race.id]; }
+                return;
+            }
+            api("GET", "/api/daily-races/" + encodeURIComponent(race.id) + "/register-form").then(function (data) {
+                form.state = "ready";
+                form.cars = data.cars || [];
+                form.carId = data.selectedCarId || (form.cars[0] && form.cars[0].id) || null;
+                // The car picked last time for this class, when this race has it.
+                var last = st.cars.picked[race.carClass];
+                form.cars.forEach(function (c) { if (c.name === last) { form.carId = c.id; } });
+                render();
+            }, function (err) {
+                form.state = "failed";
+                form.error = err.message || String(err);
+                render();
+            });
+        }, CARS_DELAY_MS);
+    };
+
+    var pickCar = function (race, carId) {
+        var form = formOf(race);
+        if (!form) { return; }
+        form.carId = carId;
+        st.view = "detail";
+        var car = carOf(form);
+        if (car) { st.cars.picked[race.carClass] = car.name; }
+        remember(CARS_KEY, st.cars);
     };
 
     var register = function (race) {
-        run("REGISTERING…", api("POST", "/api/daily-races/" + encodeURIComponent(race.id) + "/register", { carId: st.carId }), function () {
-            st.form = null;
-            st.view = "detail";
+        var form = formOf(race);
+        var car = carOf(form);
+        if (!car) { return; }
+        run("REGISTERING…", api("POST", "/api/daily-races/" + encodeURIComponent(race.id) + "/register", { carId: car.id }), function () {
+            delete st.forms[race.id];
+            // acevo.gg doesn't say which car you're in. Forget the races that are gone.
+            Object.keys(st.cars.booked).forEach(function (id) { if (!findRace(id)) { delete st.cars.booked[id]; } });
+            st.cars.booked[race.id] = car.name;
+            remember(CARS_KEY, st.cars);
             toast("You're registered. See you on the grid.", "success");
         });
     };
@@ -375,6 +443,8 @@
     var withdraw = function (race) {
         run("WITHDRAWING…", api("POST", "/api/daily-races/" + encodeURIComponent(race.id) + "/withdraw"), function () {
             st.view = "detail";
+            delete st.cars.booked[race.id];
+            remember(CARS_KEY, st.cars);
             toast("You've withdrawn from this race.", "info");
         });
     };
@@ -397,13 +467,28 @@
         st.open = true;
         if (!st.raceId || !findRace(st.raceId)) { st.raceId = defaultRace(); }
         st.view = "detail";
+        st.forms = {};
+        holdGameMenu();
+        if (page === INGAME_PAGE) { schedulePoll(0); }      // polled slowly until now
+        render();
+    };
+
+    var closePortal = function () {
+        st.open = false;
+        // Not before every listener has seen the key press that closed us, see onAction.
+        setTimeout(releaseGameMenu, 0);
+    };
+
+    /** One step back at a time: out of the pop-up first. */
+    var stepBack = function () {
+        if (st.view !== "detail" && !st.busy) { st.view = "detail"; }
+        else { closePortal(); }
         render();
     };
 
     var handle = function (action, value) {
         var race = findRace(st.raceId);
-        if (action === "open-portal") { openPortal(); return; }
-        else if (action === "close") { st.open = false; }
+        if (action === "step-back") { stepBack(); return; }
         else if (action === "alert-close") { dropAlert(value); }
         else if (action === "alert-open") {
             openPortal();
@@ -412,9 +497,10 @@
         }
         else if (action === "select") { st.raceId = value; st.view = "detail"; }
         else if (action === "back") { st.view = "detail"; }
-        else if (action === "book" && race) { openCars(race); }
-        else if (action === "car") { st.carId = value; }
-        else if (action === "confirm-book" && race) { register(race); }
+        else if (action === "book" && race) { register(race); }
+        else if (action === "change-car") { st.view = "cars"; }
+        else if (action === "car" && race) { pickCar(race, value); }
+        else if (action === "reload-cars" && race) { delete st.forms[race.id]; }
         else if (action === "withdraw") { st.view = "confirm-withdraw"; }
         else if (action === "confirm-withdraw" && race) { withdraw(race); }
         else if (action === "sign-in") { signIn(); }
@@ -521,18 +607,29 @@
         st.ticks[root].push({ node: node, at: at });
         return node;
     };
+    /** A label and its value side by side, as in the game's track and car tiles. */
     var fact = function (parent, label, value) {
         if (!value && value !== 0) { return; }
         var f = el("div", "dp-fact");
         f.appendChild(el("div", "dp-label", label));
-        f.appendChild(el("div", "dp-fact-value", value));
+        f.appendChild(el("div", "dp-value", value));
         parent.appendChild(f);
+    };
+    /** A label above its value, as in the game's mode tile. */
+    var stat = function (parent, label, value, unit) {
+        var node = el("div", "dp-stat");
+        node.appendChild(el("div", "dp-label", label));
+        var line = el("div", "dp-stat-line");
+        line.appendChild(value.nodeType ? value : el("div", "dp-value", value));
+        if (unit) { line.appendChild(el("div", "dp-unit", unit)); }
+        node.appendChild(line);
+        parent.appendChild(node);
     };
 
     var rating = function (label, value, rank) {
         var node = el("div", "dp-rating");
-        node.appendChild(el("div", "dp-rating-label", label));
-        node.appendChild(el("div", "", value));
+        node.appendChild(el("div", "dp-label", label));
+        node.appendChild(el("div", "dp-value", value));
         if (rank) { node.appendChild(el("div", "dp-rank dp-rank--" + String(rank).toLowerCase(), rank)); }
         return node;
     };
@@ -550,7 +647,9 @@
         return user;
     };
 
+    /** Returns how many it added: each takes room from the race list. */
     var banners = function (root) {
+        var before = root.childNodes.length;
         if (!online()) {
             root.appendChild(el("div", "dp-banner dp-banner--warn", "The companion app is not running (last seen " + clock(new Date(st.written).toISOString()) + ")."));
         }
@@ -564,22 +663,30 @@
                 "Version " + companion.update.latest +
                 " is available. To install it, right-click the companion's icon by the Windows clock."));
         }
+        return root.childNodes.length - before;
     };
 
-    var renderList = function (root, now) {
-        var list = el("div", "dp-list");
+    var renderList = function (root, now, room) {
         var all = upcoming();
-        var items = all.slice(0, LIST_MAX);
         var day = new Date(now).toDateString();
         var next = new Date(now);
         next.setDate(next.getDate() + 1);
-        root.appendChild(el("div", "dp-col-title", "UP NEXT"));
-        items.forEach(function (r) {
+        var left = room - HEADING_ROOM;
+        var count = 0;
+        root.appendChild(el("div", "dp-heading", "UP NEXT"));
+        while (count < all.length) {
+            var r = all[count];
             // Races on a later day get a heading; one already running stays under UP NEXT.
             var d = new Date(r.startTime);
-            if (d.getTime() > now && d.toDateString() !== day) {
+            var newDay = d.getTime() > now && d.toDateString() !== day;
+            var needed = ROW_ROOM + (newDay ? HEADING_ROOM : 0);
+            // Room for "+ 12 later" too, unless this is the last one.
+            if (left < needed + (count < all.length - 1 ? HEADING_ROOM : 0)) { break; }
+            left -= needed;
+            count += 1;
+            if (newDay) {
                 day = d.toDateString();
-                list.appendChild(el("div", "dp-col-title dp-col-title--day",
+                root.appendChild(el("div", "dp-heading",
                     day === next.toDateString() ? "TOMORROW" : pad2(d.getDate()) + "/" + pad2(d.getMonth() + 1)));
             }
             var row = el("div", "dp-row" + (r.id === st.raceId ? " is-selected" : ""));
@@ -592,215 +699,243 @@
             row.appendChild(info);
             row.appendChild(el("div", "dp-count", r.registeredCount + (r.maxEntries ? "/" + r.maxEntries : "")));
             row.appendChild(tag(r.status));
-            list.appendChild(row);
-        });
-        if (!items.length) { list.appendChild(el("div", "dp-note", "No upcoming races.")); }
-        if (all.length > items.length) { list.appendChild(el("div", "dp-note", "+ " + (all.length - items.length) + " later")); }
-        root.appendChild(list);
+            root.appendChild(row);
+        }
+        if (!all.length) { root.appendChild(el("div", "dp-note", "No upcoming races.")); }
+        if (all.length > count) { root.appendChild(el("div", "dp-heading", "+ " + (all.length - count) + " LATER")); }
     };
 
-    var renderSessions = function (root, race) {
+    /** The event, laid out like the game's mode tile: what it is on the left, its numbers on the right. */
+    var renderEvent = function (root, race, now) {
+        var tile = el("div", "dp-tile dp-event");
+        tile.appendChild(el("div", "dp-event-pic"));
+        tile.appendChild(el("div", "dp-event-shade"));
+        var name = el("div", "dp-event-name");
+        name.appendChild(tag(race.status));
+        name.appendChild(el("div", "dp-title", String(race.series).toUpperCase()));
+        tile.appendChild(name);
+
+        var stats = el("div", "dp-stats");
         var s = race.sessions || {};
-        var box = el("div", "dp-sessions");
-        var add = function (label, length, cls) {
-            if (!length) { return; }
-            var node = el("div", "dp-session " + (cls || ""));
-            node.appendChild(el("div", "dp-label", label));
-            node.appendChild(el("div", "dp-session-value", length.value + " " + length.unit));
-            box.appendChild(node);
-        };
-        add("PRACTICE", s.practice);
-        add("QUALIFYING", s.qualifying);
-        add("RACE", s.race);
-        if (box.firstChild) { root.appendChild(box); }
+        if (startOf(race) > now) { stat(stats, "STARTS IN", ticking("portal", "dp-value dp-value--big", startOf(race), now)); }
+        else { stat(stats, "STARTED AT", el("div", "dp-value dp-value--big", clock(race.startTime))); }
+        [["PRACTICE", s.practice], ["QUALIFYING", s.qualifying], ["RACE", s.race]].forEach(function (x) {
+            if (x[1]) { stat(stats, x[0], x[1].value, String(x[1].unit).toUpperCase()); }
+        });
+        tile.appendChild(stats);
+        root.appendChild(tile);
     };
 
-    /** What you can do about this race now, or why there is nothing to do. */
-    var renderActions = function (root, race) {
-        var actions = el("div", "dp-actions");
-        var note = function (text) { actions.appendChild(el("div", "dp-note", text)); };
-        if (race.status === "registered") {
-            if (race.raceServer && race.raceServer.join) {
-                actions.appendChild(button("JOIN RACE SERVER", "join-race", race.id, "dp-btn--primary dp-btn--lg"));
-            } else if (race.raceServerOpensAt) {
-                note("You're registered. The race server opens at " + clock(race.raceServerOpensAt) + ".");
-            } else {
-                note("You're registered. The race server appears here shortly before the start.");
-            }
-        } else if (race.status === "open") {
-            actions.appendChild(auth().authenticated ? button("REGISTER FOR THIS RACE", "book", undefined, "dp-btn--primary dp-btn--lg")
-                : button("SIGN IN WITH STEAM TO REGISTER", "sign-in", undefined, "dp-btn--primary dp-btn--lg"));
-        } else if (race.status === "scheduled") {
-            note("Registration opens at " + clock(race.registrationOpens) + ".");
-        } else if (race.status === "closed") {
-            note("Registration is closed.");
-        } else if (race.status === "in_progress") {
-            note("This race is under way.");
-        }
-        if (actions.firstChild) { root.appendChild(actions); }
-    };
-
-    /** The race's picture behind its title, when the companion has saved one for the game. */
-    var cover = function (race, hero) {
+    /** The track, laid out like the game's own track tile: the facts on a dark panel, the picture beside it. */
+    var renderTrack = function (root, race) {
+        var tile = el("div", "dp-tile dp-track");
+        // The race's picture, when the companion has saved one for the game.
         var pic = (snapshot().thumbs || {})[race.id];
-        var node = el("div", "dp-cover" + (pic ? " has-pic" : ""));
+        var panel = el("div", "dp-track-panel" + (pic ? "" : " dp-track-panel--full"));
+        var name = el("div", "dp-track-name");
+        name.appendChild(el("div", "", race.track));
+        if (race.trackLayout) { name.appendChild(el("div", "dp-track-layout", race.trackLayout)); }
+        panel.appendChild(name);
+        fact(panel, "START", clock(race.startTime));
+        fact(panel, "CLASS", race.carClass);
+        fact(panel, "DRIVERS", race.registeredCount + (race.maxEntries ? " / " + race.maxEntries : ""));
+        fact(panel, "CONDITIONS", race.conditions);
+        tile.appendChild(panel);
         if (pic) {
-            var img = el("div", "dp-cover-pic");
+            var img = el("div", "dp-track-pic");
             img.style.backgroundImage = "url('" + pic + "')";
-            node.appendChild(img);
-            node.appendChild(el("div", "dp-cover-fade"));
+            tile.appendChild(img);
         }
-        node.appendChild(hero);
-        return node;
+        root.appendChild(tile);
     };
 
-    var renderDetail = function (root, race, now) {
-        var hero = el("div", "dp-dhero");
-        var heroText = el("div", "dp-dhero-text");
-        heroText.appendChild(tag(race.status));
-        heroText.appendChild(el("div", "dp-detail-series", race.series));
-        heroText.appendChild(el("div", "dp-detail-track", trackOf(race)));
-        hero.appendChild(heroText);
-        var when = el("div", "dp-dhero-when");
-        if (startOf(race) > now) {
-            when.appendChild(el("div", "dp-label", "STARTS IN"));
-            when.appendChild(ticking("portal", "dp-dhero-count", startOf(race), now));
-            when.appendChild(el("div", "dp-dhero-clock", "at " + clock(race.startTime)));
-        } else {
-            when.appendChild(el("div", "dp-label", "STARTED AT"));
-            when.appendChild(el("div", "dp-dhero-count", clock(race.startTime)));
-        }
-        hero.appendChild(when);
-        root.appendChild(cover(race, hero));
-
-        renderSessions(root, race);
-        renderActions(root, race);
-
-        var facts = el("div", "dp-facts");
-        fact(facts, "CLASS", race.carClass);
-        fact(facts, "CONDITIONS", race.conditions);
-        fact(facts, "DRIVERS", race.registeredCount + (race.maxEntries ? " of " + race.maxEntries : ""));
-        root.appendChild(facts);
-        if (race.description) { root.appendChild(el("div", "dp-desc", race.description)); }
-
-        var practice = race.practiceServers || [];
-        if (practice.length) {
-            var box = el("div", "dp-servers");
-            var head = el("div", "dp-servers-head");
-            head.appendChild(el("div", "dp-label", "PRACTICE SERVERS"));
-            head.appendChild(el("div", "dp-note", "Open to everyone, no registration needed"));
-            box.appendChild(head);
-            practice.forEach(function (p, i) {
-                var line = el("div", "dp-server");
-                line.appendChild(el("div", "dp-server-name", p.name || "Practice server " + (i + 1)));
-                line.appendChild(button("JOIN", "join-practice", String(i)));
-                box.appendChild(line);
-            });
-            root.appendChild(box);
-        }
-
-        // Kept away from the main action, so it isn't pressed by mistake.
-        if (race.status === "registered") {
-            var leave = el("div", "dp-actions");
-            leave.appendChild(button("WITHDRAW FROM THIS RACE", "withdraw", undefined, "dp-btn--quiet"));
-            root.appendChild(leave);
-        }
+    /** The car you'd race, or are registered with. Pressing it changes it, as on the Single Player page. */
+    var renderCar = function (root, race) {
+        var form = formOf(race);
+        var booked = race.status === "registered" ? st.cars.booked[race.id] : null;
+        if (!booked && (race.status !== "open" || !auth().authenticated)) { return; }
+        var car = carOf(form);
+        var name = booked || (car && car.name);
+        var pic = name ? carPicture(name) : null;
+        var choice = !booked && form && form.cars.length > 1;
+        var tile = el("div", "dp-tile dp-mycar" + (choice ? " dp-mycar--choice" : "") + (pic ? " dp-mycar--pic" : ""));
+        if (pic) { tile.style.backgroundImage = "url('" + pic + "')"; }
+        if (choice) { tile.setAttribute("data-action", "change-car"); }
+        tile.appendChild(el("div", "dp-label", "YOUR CAR"));
+        if (name) { tile.appendChild(el("div", "dp-title", carName(name, race))); }
+        else { tile.appendChild(el("div", "dp-note dp-mycar-note", form && form.state === "failed" ? form.error : form && form.state === "ready" ? "None" : "Loading…")); }
+        if (choice) { tile.appendChild(el("div", "dp-mycar-change", "CHANGE CAR")); }
+        root.appendChild(tile);
     };
 
-    /** The top of the screens reached from the race detail: a way back, and which race this is. */
-    var renderStepHead = function (root, race, title) {
-        var top = el("div", "dp-backrow");
-        top.appendChild(button("‹ BACK TO RACE", "back"));
-        root.appendChild(top);
-        root.appendChild(el("div", "dp-label", race.series + " · " + trackOf(race) + " · " + clock(race.startTime)));
-        root.appendChild(el("div", "dp-detail-series", title));
+    var renderPractice = function (root, race) {
+        var servers = race.practiceServers || [];
+        if (!servers.length) { return; }
+        var head = el("div", "dp-servers-head");
+        head.appendChild(el("div", "dp-heading", "PRACTICE SERVERS"));
+        head.appendChild(el("div", "dp-note", JOIN_PAGES[page] ? "Open to everyone, no registration needed" : "Join them from the main menu"));
+        root.appendChild(head);
+        var box = el("div", "dp-pairs");
+        servers.forEach(function (p, i) {
+            var line = el("div", "dp-server");
+            line.appendChild(el("div", "dp-server-name", p.name || "Practice server " + (i + 1)));
+            if (JOIN_PAGES[page]) { line.appendChild(button("JOIN", "join-practice", String(i))); }
+            box.appendChild(line);
+        });
+        root.appendChild(box);
+    };
+
+    var renderDetail = function (root, race) {
+        var tiles = el("div", "dp-tiles");
+        renderTrack(tiles, race);
+        renderCar(tiles, race);
+        root.appendChild(tiles);
+        if (race.description) { root.appendChild(el("div", "dp-tile dp-desc", race.description)); }
+        renderPractice(root, race);
+    };
+
+    /** A pop-up over the page, like the game's own prompts. */
+    var popup = function (root, title, cls) {
+        var shade = el("div", "dp-popup-shade");
+        var box = el("div", "dp-popup" + (cls || ""));
+        box.appendChild(el("div", "dp-popup-title", title));
+        shade.appendChild(box);
+        root.appendChild(shade);
+        return box;
     };
 
     var renderCars = function (root, race) {
-        renderStepHead(root, race, "Choose your car");
-        var cars = (st.form && st.form.cars) || [];
-        var list = el("div", "dp-cars" + (cars.length > CARS_ROOMY ? " dp-cars--dense" : ""));
+        var form = formOf(race);
+        var cars = form.cars;
+        var dense = cars.length > CARS_ROOMY;
+        var box = popup(root, "CHOOSE YOUR CAR", dense ? " dp-popup--wide" : "");
+        var list = el("div", "dp-pairs" + (dense ? " dp-pairs--dense" : ""));
         cars.forEach(function (c) {
-            var row = el("div", "dp-car" + (c.id === st.carId ? " is-selected" : ""));
+            var row = el("div", "dp-car" + (c.id === form.carId ? " is-selected" : ""), carName(c.name, race));
             row.setAttribute("data-action", "car");
             row.setAttribute("data-value", c.id);
-            row.appendChild(el("div", "dp-car-mark"));
-            row.appendChild(el("div", "dp-car-name", c.name));
             list.appendChild(row);
         });
-        if (!cars.length) { list.appendChild(el("div", "dp-note", "acevo.gg offered no cars for this race.")); }
-        root.appendChild(list);
-        if (!cars.length) { return; }
-        var actions = el("div", "dp-actions");
-        actions.appendChild(button("CONFIRM REGISTRATION", "confirm-book", undefined, "dp-btn--primary dp-btn--lg"));
-        root.appendChild(actions);
+        // Two cars on the last line of three would otherwise sit at its two ends.
+        if (dense && cars.length % 3 === 2) { list.appendChild(el("div", "dp-car dp-car--none")); }
+        box.appendChild(list);
+        var foot = el("div", "dp-popup-foot");
+        foot.appendChild(button("CANCEL", "back", undefined, "dp-popup-btn"));
+        box.appendChild(foot);
     };
 
     var renderConfirmWithdraw = function (root, race) {
-        renderStepHead(root, race, "Withdraw from this race?");
-        root.appendChild(el("div", "dp-desc", "You'll give up your spot on the grid. You can register again while registration is still open."));
-        var actions = el("div", "dp-actions dp-actions--row");
-        actions.appendChild(button("KEEP MY SPOT", "back", undefined, "dp-btn--lg"));
-        actions.appendChild(button("YES, WITHDRAW", "confirm-withdraw", undefined, "dp-btn--primary dp-btn--lg"));
-        root.appendChild(actions);
+        var box = popup(root, "WITHDRAW FROM THIS RACE?");
+        box.appendChild(el("div", "dp-popup-text", race.series + ", " + trackOf(race) + ", " + clock(race.startTime)));
+        box.appendChild(el("div", "dp-popup-text dp-note", "You'll give up your spot on the grid. You can register again while registration is still open."));
+        var foot = el("div", "dp-popup-foot");
+        foot.appendChild(button("CANCEL", "back", undefined, "dp-popup-btn"));
+        foot.appendChild(button("WITHDRAW", "confirm-withdraw", undefined, "dp-popup-btn"));
+        box.appendChild(foot);
     };
 
-    /** The small chip on the main menu: your next race, or how many are open. */
+    /** The bar along the bottom, where the game has START SESSION: the next step, or why there is none. */
+    var renderBar = function (root, race) {
+        var bar = el("div", "dp-bar");
+        var note = function (text) { bar.appendChild(el("div", "dp-bar-note", text)); };
+        var go = function (label, action, value) { bar.appendChild(button(label, action, value, "dp-bar-btn dp-bar-btn--go")); };
+        if (!race) {
+            note("Pick a race");
+        } else if (race.status === "registered") {
+            if (race.raceServer && race.raceServer.join) {
+                if (JOIN_PAGES[page]) { go("JOIN RACE SERVER", "join-race", race.id); }
+                else { note("The race server is open. Return to the main menu to join it"); }
+            } else {
+                note(race.raceServerOpensAt ? "You're registered. The race server opens at " + clock(race.raceServerOpensAt)
+                    : "You're registered. The race server appears here shortly before the start");
+            }
+        } else if (race.status === "open") {
+            var form = formOf(race);
+            if (!auth().authenticated) { go("SIGN IN WITH STEAM TO REGISTER", "sign-in"); }
+            else if (form && form.state === "failed") { go("TRY AGAIN", "reload-cars"); }
+            else if (form && form.state === "ready" && !carOf(form)) { note("acevo.gg offered no cars for this race"); }
+            else if (form && form.state === "ready") { go("REGISTER", "book"); }
+            else { note("Loading the cars for this race…"); }
+        } else if (race.status === "scheduled") {
+            note("Registration opens at " + clock(race.registrationOpens));
+        } else if (race.status === "closed") {
+            note("Registration is closed");
+        } else if (race.status === "in_progress") {
+            note("This race is under way");
+        }
+        root.appendChild(bar);
+    };
+
+    /** The small chip on the main menu, only to read: your next race, or how many are open. */
     var renderChip = function (root, now) {
         root.style.display = st.open ? "none" : "flex";
-        root.setAttribute("data-action", "open-portal");
         var text = el("div", "dp-chip-text");
         var mine = st.doc ? booked() : null;
-        text.appendChild(el("div", "dp-chip-label", mine ? "YOUR NEXT RACE" : "DAILY RACES"));
+        var open = Boolean(mine && mine.raceServer && mine.raceServer.join);
+        text.appendChild(el("div", "dp-chip-label" + (open ? " dp-warn" : ""),
+            open ? "SERVER OPEN" : mine ? "YOUR NEXT RACE" : "DAILY RACES"));
         if (!st.doc) {
             text.appendChild(el("div", "dp-chip-sub", "Waiting for the companion…"));
         } else if (mine) {
             text.appendChild(el("div", "dp-chip-name", mine.series));
         } else {
-            var open = upcoming().filter(function (r) { return r.status === "open"; }).length;
-            text.appendChild(el("div", "dp-chip-sub", open + " open for registration"));
+            var count = upcoming().filter(function (r) { return r.status === "open"; }).length;
+            text.appendChild(el("div", "dp-chip-sub", count + " open for registration"));
         }
         if (st.doc && !online()) { text.appendChild(el("div", "dp-chip-sub dp-warn", "Companion not running")); }
         root.appendChild(text);
         if (mine) { root.appendChild(ticking("chip", "dp-chip-time", startOf(mine), now)); }
-        if (mine && mine.raceServer && mine.raceServer.join) {
-            root.appendChild(button("JOIN", "join-race", mine.id, "dp-btn--primary dp-chip-join"));
-        }
     };
 
-    /** The full portal, opened from the chip or the game's DAILY RACING PORTAL tile. */
+    /** The full portal, opened from our button in the game's menus or its DAILY RACING PORTAL tile. */
     var renderPortal = function (root, now) {
         root.style.display = st.open ? "flex" : "none";
+        // The game's own page steps aside, so only the scene shows through, as behind its pages.
+        document.body.classList[st.open ? "add" : "remove"]("dp-open");
         if (!st.open) { return; }
 
-        var head = el("div", "dp-portal-head");
-        head.appendChild(el("div", "dp-portal-title", "DAILY RACING PORTAL"));
+        var race = st.doc && st.raceId ? findRace(st.raceId) : null;
+        var frame = el("div", "dp-frame");
+        root.appendChild(frame);
+
+        // Like the game's page header: its logo, and where you are.
+        var head = el("div", "dp-head");
+        head.appendChild(el("div", "dp-logo"));
+        head.appendChild(el("div", "dp-path", "/Daily Races"));
         head.appendChild(userEl());
         if (st.doc && !auth().authenticated) { head.appendChild(button("SIGN IN WITH STEAM", "sign-in", undefined, "dp-head-btn")); }
-        head.appendChild(button("CLOSE", "close", undefined, "dp-head-btn"));
-        root.appendChild(head);
+        frame.appendChild(head);
 
-        if (!st.doc) {
-            root.appendChild(el("div", "dp-note dp-empty", "Waiting for the companion app… Start AC EVO from Steam so it runs alongside."));
-            return;
+        if (st.doc) {
+            var room = LIST_ROOM - BANNER_ROOM * banners(frame);
+            var cols = el("div", "dp-cols");
+            var left = el("div", "dp-list");
+            renderList(left, now, room);
+            cols.appendChild(left);
+            var right = el("div", "dp-detail");
+            if (race) {
+                renderEvent(right, race, now);
+                renderDetail(right, race);
+            }
+            cols.appendChild(right);
+            frame.appendChild(cols);
+            renderBar(frame, race);
+        } else {
+            var wait = el("div", "dp-cols");
+            wait.appendChild(el("div", "dp-note", "Waiting for the companion app… Start AC EVO from Steam so it runs alongside."));
+            frame.appendChild(wait);
         }
-        banners(root);
 
-        var cols = el("div", "dp-portal-body");
-        var left = el("div", "dp-portal-list");
-        renderList(left, now);
-        cols.appendChild(left);
-
-        var right = el("div", "dp-portal-detail");
-        var race = st.raceId ? findRace(st.raceId) : null;
-        if (!race) { right.appendChild(el("div", "dp-note", "Pick a race on the left.")); }
-        else if (st.view === "cars") { renderCars(right, race); }
-        else if (st.view === "confirm-withdraw") { renderConfirmWithdraw(right, race); }
-        else { renderDetail(right, race, now); }
-        if (st.busy && !st.busyAction) { right.appendChild(el("div", "dp-busy", st.busy)); }
-        cols.appendChild(right);
-        root.appendChild(cols);
-        if (st.toast && st.toast.until > now) { root.appendChild(el("div", "dp-toast dp-toast--" + st.toast.tone, st.toast.text)); }
+        // Like the game's bottom bar. Withdrawing sits here, away from the main action.
+        var foot = el("div", "dp-foot");
+        foot.appendChild(button("BACK", "step-back", undefined, "dp-foot-btn"));
+        if (race && race.status === "registered") {
+            foot.appendChild(button("WITHDRAW FROM THIS RACE", "withdraw", undefined, "dp-foot-btn"));
+        }
+        frame.appendChild(foot);
+        if (race && st.view === "cars") { renderCars(root, race); }
+        else if (race && st.view === "confirm-withdraw") { renderConfirmWithdraw(root, race); }
+        if (st.toast && st.toast.until > now) { frame.appendChild(el("div", "dp-toast dp-toast--" + st.toast.tone, st.toast.text)); }
     };
 
     var renderAlerts = function (root) {
@@ -845,12 +980,20 @@
         root.appendChild(ticking("next", "dp-next-time" + (startOf(race) - now <= SOON_MS ? " dp-warn" : ""), startOf(race), now));
     };
 
+    /** A pop-up closes by itself when its race moved on, or it would swallow the next Esc. */
+    var settleView = function () {
+        var race = st.raceId ? findRace(st.raceId) : null;
+        var form = formOf(race);
+        if (st.view === "cars" && !(race && race.status === "open" && form && form.cars.length)) { st.view = "detail"; }
+        if (st.view === "confirm-withdraw" && !(race && race.status === "registered")) { st.view = "detail"; }
+    };
+
     /** Everything the chip and the portal show, apart from the running countdowns. */
     var shown = function (now) {
         var snap = snapshot();
         var race = st.raceId ? findRace(st.raceId) : null;
         return JSON.stringify([
-            Boolean(st.doc), online(), st.open, st.view, st.raceId, st.form, st.carId, st.busy, st.busyAction,
+            Boolean(st.doc), online(), st.open, st.view, st.raceId, formOf(race), st.cars.booked, st.busy, st.busyAction,
             st.toast && st.toast.until > now ? st.toast : null,
             races(), Boolean(snap.races && snap.races.stale), snap.thumbs, snap.auth, snap.companion && snap.companion.update,
             upcoming().map(function (r) { return r.id; }),
@@ -881,8 +1024,10 @@
     var render = function () {
         var now = Date.now();
         if (st.root) {
+            ensureCars();
+            settleView();
             var key = shown(now);
-            draw("chip", st.chip, renderChip, now, key);
+            if (st.chip) { draw("chip", st.chip, renderChip, now, key); }
             draw("portal", st.root, renderPortal, now, key);
         }
         if (st.next) {
@@ -907,12 +1052,12 @@
             var action = node.getAttribute && node.getAttribute("data-action");
             if (action) {
                 e.stopPropagation();
-                if (st.busy && action !== "close") { return; }
+                if (st.busy && action !== "step-back") { return; }
                 st.pressed = action;
                 handle(action, node.getAttribute("data-value") || undefined);
                 return;
             }
-            if (node === st.root || node === st.chip || node === st.alertBox) { return; }
+            if (node === st.root || node === st.alertBox) { return; }
             node = node.parentNode;
         }
     };
@@ -920,25 +1065,161 @@
     /**
      * The game's main menu already has a DAILY RACING PORTAL tile under Racing, which opens
      * acevo.gg in the browser. We point it at our portal instead. The tile appears once the
-     * page's template has loaded, so keep looking (and re-hook if the page rebuilds it).
+     * page's template has loaded, so keep looking (and re-hook if the page rebuilds it, or sets
+     * its own handler after ours).
      */
+    var onTile = function () { openPortal(); };
     var hookTile = function () {
         var tile = document.getElementById("btnPortal");
-        if (!tile || tile.__dailyPortal) { return; }
-        tile.onPressed = function () { openPortal(); };
-        tile.__dailyPortal = true;
+        if (!tile || tile.onPressed === onTile) { return; }
+        tile.onPressed = onTile;
         log("Racing > DAILY RACING PORTAL tile now opens the portal");
     };
 
+    /** Escape in the browser preview; in the game it comes as an action, see onAction. */
     var onKey = function (e) {
-        if (!st.open) { return; }
+        if (!st.open || window.engine) { return; }
         if (e.key === "Escape" || e.keyCode === 27) {
             e.stopPropagation();
             e.preventDefault();
-            // One step back at a time: out of the car list or the withdraw question first.
-            if (st.view !== "detail" && !st.busy) { st.view = "detail"; }
-            else { st.open = false; }
+            stepBack();
+        }
+    };
+
+    // ------------------------------------------------------------------ the game's menus
+    //
+    // Our button goes in the main menu (<ks-page-main>, menu.html), the pause menu (<ks-pausemenu>)
+    // and the pitlane (<ks-page-pitlane>, both ingame.html). On the game's "cancel" action (Escape,
+    // or B on a controller) the pause menu resumes driving, and the other two ask whether to quit.
+    // While the portal is open none of that should happen:
+    //   - a class on <body>, which the game sets while a dialog is open, stops the pause menu, and
+    //     keeps the buttons of all three out of keyboard and controller navigation;
+    //   - the other two do not look at that class, so we stand in front of their handleQuit.
+
+    // They ask three frames after the action. Counted in frames too, so a stutter changes nothing.
+    var CANCEL_FRAMES = 10;
+    var cancelFrames = 0;
+    var countCancel = function () {
+        cancelFrames -= 1;
+        if (cancelFrames > 0) { requestAnimationFrame(countCancel); }
+    };
+
+    var gameDialogShown = function () {
+        var dialog = document.querySelector("ks-modaldialog");
+        return Boolean(dialog) && dialog.classList.contains("visible");
+    };
+
+    /**
+     * The shoulder buttons step along the main menu's row by selecting the next button, which opens
+     * its submenu. Ours has none and would hold them up, so it passes them on to the far side.
+     */
+    var passOver = function (ours) {
+        ours.toggle = function (on) {
+            var selected = ours.parentNode.querySelector(".selected");
+            var next = document.getElementById(selected && selected.id === "btnFreeroam" ? "btnDrive" : "btnFreeroam");
+            if (!on || !next) { return; }
+            next.focus();
+            next.toggle(true, true);
+        };
+    };
+
+    var MENUS = [
+        {
+            name: "main menu",
+            button: "btnDailyPortalMain",
+            look: "",
+            shown: function () { return Boolean(document.querySelector("ks-page-main")); },
+            before: "ks-page-main #panelMenu #btnFreeroam",
+            added: function (ours) {
+                passOver(ours);
+                // The row and the tiles under it are as wide as the game's own buttons need.
+                document.querySelector("ks-page-main #wrapperMenu").classList.add("dp-has-button");
+            }
+        },
+        {
+            name: "pause menu",
+            button: "btnDailyPortal",
+            look: " rounded-half",
+            shown: function () {
+                var menu = document.querySelector("ks-pausemenu");
+                return Boolean(menu) && menu.classList.contains("visible");
+            },
+            before: "ks-pausemenu #btnReplay"
+        },
+        {
+            name: "pitlane",
+            button: "btnDailyPortalPitlane",
+            look: "",
+            shown: function () { return Boolean(document.querySelector("ks-page-pitlane")); },
+            before: "ks-page-pitlane .menu #btnReplay"
+        }
+    ];
+    /** The menu in front, if any: the pause menu covers the pitlane. */
+    var shownMenu = function () {
+        return MENUS.filter(function (m) { return m.shown(); })[0] || null;
+    };
+
+    var holdGameMenu = function () {
+        document.body.classList.add(DIALOG_CLASS);
+        // Enter presses whatever has the focus, even behind the portal.
+        if (document.activeElement && document.activeElement.blur) { document.activeElement.blur(); }
+    };
+
+    var releaseGameMenu = function () {
+        // Opened again meanwhile, or the class now belongs to a dialog of the game's.
+        if (st.open || gameDialogShown()) { return; }
+        document.body.classList.remove(DIALOG_CLASS);
+        var menu = shownMenu();
+        var ours = menu && document.getElementById(menu.button);
+        if (ours) { ours.focus(); }
+    };
+
+    /** The game's own input actions; the only way we hear of Escape here, so that one press is one step. */
+    var onAction = function (e) {
+        if (!st.open || e.detail !== "cancel") { return; }
+        if (cancelFrames <= 0) { requestAnimationFrame(countCancel); }
+        cancelFrames = CANCEL_FRAMES;
+        stepBack();
+    };
+
+    var guardQuit = function () {
+        var menu = document.querySelector("ks-page-main, ks-page-pitlane");
+        if (!menu || menu.__dailyPortal || typeof menu.handleQuit !== "function") { return; }
+        var ask = menu.handleQuit;
+        menu.handleQuit = function () {
+            // The press that closed the portal, or took it one step back.
+            if (cancelFrames > 0) { return; }
+            // One of the game's listeners can keep the action from reaching ours: it ends up here.
+            if (st.open) { onAction({ detail: "cancel" }); return; }
+            ask.apply(menu, arguments);
+        };
+        menu.__dailyPortal = true;
+    };
+
+    /** Adds our button to each menu once its template has loaded, and again if it is rebuilt. */
+    var hookGameMenus = function () {
+        guardQuit();
+        MENUS.forEach(function (menu) {
+            // Next to a button that is there in every kind of session.
+            var next = document.querySelector(menu.before);
+            if (!next || document.getElementById(menu.button)) { return; }
+            // The game's own button element: it brings the look, the sounds and controller support.
+            var box = document.createElement("div");
+            box.innerHTML = "<ks-btnbasic id='" + menu.button + "' class='focusable" + menu.look + "'>" +
+                "<div slot='name'>DAILY RACES</div></ks-btnbasic>";
+            var ours = box.firstChild;
+            ours.onPressed = function () { openPortal(); };
+            next.parentNode.insertBefore(ours, next);
+            if (menu.added) { menu.added(ours); }
+            log("button added to the " + menu.name);
+        });
+        if (!st.open || !window.engine) { return; }     // the preview has none of these menus
+        // The session moved on, or the game has something to say: get out of the way.
+        if (!shownMenu() || gameDialogShown()) {
+            closePortal();
             render();
+        } else {
+            document.body.classList.add(DIALOG_CLASS);
         }
     };
 
@@ -948,10 +1229,15 @@
         css.type = "text/css";
         css.href = "dailyportal/portal.css";
         document.head.appendChild(css);
+        if (page === MENU_PAGE || page === INGAME_PAGE) {
+            // The game's car pictures by name, see src/game/cars.ts. Without it, tiles have no picture.
+            var cars = document.createElement("script");
+            cars.src = "dailyportal/cars.js";
+            document.head.appendChild(cars);
+        }
 
         if (page === MENU_PAGE) {
             st.chip = el("div", "dp-chip");
-            st.chip.addEventListener("click", onClick);
             document.body.appendChild(st.chip);
 
             st.root = el("div", "dp-portal");
@@ -962,6 +1248,17 @@
             hookTile();
             setInterval(hookTile, 500);
             log("chip mounted");
+        }
+        if (page === INGAME_PAGE) {
+            st.root = el("div", "dp-portal");
+            st.root.addEventListener("click", onClick);
+            document.body.appendChild(st.root);
+
+        }
+        if (st.root) {
+            window.addEventListener("ui.action", onAction, true);
+            hookGameMenus();
+            setInterval(hookGameMenus, 500);
         }
         if (page === HUD_PAGE) {
             st.next = el("div", "dp-next");

@@ -1,20 +1,25 @@
 /*
  * Gameface-safe: flexbox only, no grid/gap/text-transform. Sizes in rem follow the game's scaling.
  *
- * Every surface is opaque and secondary text is a solid grey, never faded with opacity, so
- * nothing depends on what the menu shows behind the portal. The colours are the game's own
- * (css/ui.css, css/uicomponents.css) or sit between them:
+ * The portal is built like the game's Racing > Single Player page (css/ui.css and
+ * css/uicomponents.css, ks-page-singleplayer-hub), with its colours and sizes:
  *
- *   #0e1010  header, wells      #151717  page          #1c1e1f  panels
- *   #232626  buttons            #303434  hover         #3a3f3f  lines
- *   #ffffff  text               #b4bebe  secondary text
- *   #bd0000  the primary action and "you're in", nothing else (and hover, like the game)
- *   #5fd98f  open               #ffdb4a  live, warnings
+ *   rgba(35, 38, 38, 0.9)  over the scene, behind everything
+ *   rgba(21, 23, 23, 0.97) panels       #151717  buttons, alerts
+ *   #ffffff  text, what is selected, the next step
+ *   #adb8b8  labels                     #ffdb4a  values, warnings
+ *   #bd0000  hover, and "you're in"
  *
  * Text is never smaller than 1rem.
  */
 
-/* ---- main menu chip ---- */
+/* ---- main menu ---- */
+
+/* Room for our button: seven of the game's take 58rem, so eight take 66rem, tiles included. */
+ks-page-main #wrapperMenu.dp-has-button #panelMenu,
+ks-page-main #wrapperMenu.dp-has-button #panelSubmenus { width: 66rem; }
+
+/* Only to read; the portal opens from the button. */
 
 .dp-chip {
     position: absolute;
@@ -30,10 +35,8 @@
     font-family: var(--font-family-main), 'rajdhani', sans-serif;
     font-weight: 500;
     color: #ffffff;
-    cursor: pointer;
+    pointer-events: none;
 }
-
-.dp-chip:hover { background-color: #232626; }
 
 .dp-chip-text {
     display: flex;
@@ -47,6 +50,8 @@
     letter-spacing: 0.05rem;
     color: #b4bebe;
 }
+
+.dp-chip-label.dp-warn { color: #ffdb4a; }
 
 .dp-chip-name {
     font-size: 1.25rem;
@@ -67,8 +72,6 @@
     font-weight: 600;
 }
 
-.dp-chip-join { margin-left: 1.4rem; }
-
 /* ---- portal frame ---- */
 
 .dp-portal {
@@ -79,29 +82,61 @@
     height: 100%;
     z-index: 2000;
     display: flex;
-    flex-direction: column;
-    background-color: #151717;
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    background-color: rgba(35, 38, 38, 0.9);
     font-family: var(--font-family-main), 'rajdhani', sans-serif;
     font-weight: 500;
-    font-size: 1.15rem;
+    font-size: 1.125rem;
     color: #ffffff;
 }
 
-.dp-portal-head {
+body.dp-open #main-container,
+body.dp-open ks-pausemenu,
+body.dp-open ks-freeroam-tabs {
+    opacity: 0 !important;
+    transition: none !important;
+}
+
+/* The size of the game's #main-container. */
+.dp-frame {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    width: 116rem;
+    height: 63.5rem;
+}
+
+.dp-head {
     display: flex;
     flex-direction: row;
     align-items: center;
     flex-shrink: 0;
-    padding: 1.1rem 4rem;
-    background-color: #0e1010;
-    border-bottom: 0.0625rem solid #3a3f3f;
+    height: 4rem;
+    margin-bottom: 1rem;
 }
 
-.dp-portal-title {
-    font-size: 2rem;
-    line-height: 2.4rem;
-    font-weight: 600;
-    letter-spacing: 0.1rem;
+.dp-logo {
+    flex-shrink: 0;
+    width: 8rem;
+    height: 4rem;
+    background-image: url('/images/ac2_pos.svg');
+    background-position: center;
+    background-size: contain;
+    background-repeat: no-repeat;
+}
+
+.dp-path {
+    flex-shrink: 0;
+    min-width: 46rem;
+    margin-top: 0.5rem;
+    margin-left: 1.5rem;
+    font-size: 1.5rem;
+    line-height: 2rem;
+    border-bottom: 0.15rem solid #ffffff;
+    white-space: nowrap;
 }
 
 .dp-user {
@@ -112,24 +147,24 @@
     flex: 1 1 auto;
 }
 
-.dp-username { font-size: 1.2rem; font-weight: 600; }
+.dp-username { font-size: 1.25rem; }
 
 .dp-rating {
     display: flex;
     flex-direction: row;
     align-items: center;
-    margin-left: 1.6rem;
-    font-size: 1.2rem;
-    font-weight: 600;
+    margin-left: 2rem;
 }
 
-.dp-rating-label { margin-right: 0.45rem; font-size: 1rem; color: #b4bebe; }
+.dp-rating .dp-label { margin-right: 0.5rem; }
 
 .dp-rank {
     margin-left: 0.5rem;
-    padding: 0.05rem 0.5rem;
+    padding: 0 0.5rem;
     font-size: 1rem;
+    line-height: 1.5rem;
     font-weight: 600;
+    border-radius: 0.375rem;
     background-color: #303434;
 }
 
@@ -138,34 +173,62 @@
 .dp-rank--gold { background-color: #80621a; }
 .dp-rank--platinum { background-color: #35708a; }
 
-.dp-head-btn { margin-left: 1.6rem; }
+.dp-head-btn { margin-left: 2rem; }
 
-.dp-portal-body {
+.dp-cols {
     display: flex;
     flex-direction: row;
     flex: 1 1 auto;
     min-height: 0;
-    padding: 1.5rem 4rem 2rem 4rem;
 }
 
-/* ---- notes and banners ---- */
-
-.dp-note {
-    font-size: 1.15rem;
-    line-height: 1.6rem;
-    color: #b4bebe;
+.dp-foot {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    height: 2.5rem;
+    margin-top: 0.5rem;
 }
 
-.dp-empty { padding: 2rem 4rem; }
+/* ---- text ---- */
+
+.dp-label { font-size: 1rem; line-height: 1.5rem; color: #adb8b8; white-space: nowrap; }
+.dp-value { font-size: 1.125rem; line-height: 1.5rem; color: #ffdb4a; }
+
+.dp-value--big {
+    font-family: 'rajdhani-numerals-mono', 'rajdhani', sans-serif;
+    font-size: 2.25rem;
+    line-height: 2.5rem;
+    font-weight: 600;
+}
+
+.dp-unit { margin-left: 0.25rem; font-size: 0.875rem; color: #cccccc; }
+.dp-title { font-size: 1.75rem; line-height: 2.25rem; text-align: center; }
+.dp-note { font-size: 1.125rem; line-height: 1.6rem; color: #adb8b8; }
+
+.dp-heading {
+    flex-shrink: 0;
+    height: 2.2rem;
+    font-size: 1rem;
+    line-height: 2.2rem;
+    color: #adb8b8;
+}
 
 .dp-banner {
     flex-shrink: 0;
-    margin: 1rem 4rem 0 4rem;
-    padding: 0.7rem 1.2rem;
-    font-size: 1.15rem;
-    line-height: 1.5rem;
-    background-color: #232626;
-    border-left: 0.25rem solid #b4bebe;
+    height: 3rem;
+    margin-bottom: 0.4rem;
+    padding: 0 1.2rem;
+    box-sizing: border-box;
+    font-size: 1.125rem;
+    line-height: 3rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    background-color: #151717;
+    border-left: 0.25rem solid #adb8b8;
 }
 
 .dp-banner--warn { border-left-color: #ffdb4a; }
@@ -173,29 +236,12 @@
 
 /* ---- race list ---- */
 
-.dp-portal-list {
-    display: flex;
-    flex-direction: column;
-    flex-shrink: 0;
-    width: 44rem;
-    margin-right: 1.5rem;
-}
-
-.dp-col-title {
-    flex-shrink: 0;
-    padding-bottom: 0.5rem;
-    font-size: 1.05rem;
-    line-height: 1.4rem;
-    font-weight: 600;
-    letter-spacing: 0.08rem;
-    color: #b4bebe;
-}
-
-.dp-col-title--day { padding-top: 0.7rem; }
-
 .dp-list {
     display: flex;
     flex-direction: column;
+    flex-shrink: 0;
+    width: 42rem;
+    margin-right: 0.5rem;
 }
 
 .dp-row {
@@ -203,28 +249,19 @@
     flex-direction: row;
     align-items: center;
     flex-shrink: 0;
-    height: 3.45rem;
+    height: 3.2rem;
     margin-bottom: 0.2rem;
     padding: 0 1rem;
     box-sizing: border-box;
-    background-color: #1c1e1f;
-    border-left: 0.25rem solid #1c1e1f;
+    background-color: rgba(21, 23, 23, 0.97);
     cursor: pointer;
-}
-
-.dp-row:hover { background-color: #303434; border-left-color: #303434; }
-
-.dp-row.is-selected,
-.dp-row.is-selected:hover {
-    background-color: #303434;
-    border-left-color: #ffffff;
 }
 
 .dp-time {
     flex-shrink: 0;
     width: 5rem;
     font-family: 'rajdhani-numerals-mono', 'rajdhani', sans-serif;
-    font-size: 1.45rem;
+    font-size: 1.375rem;
     font-weight: 600;
 }
 
@@ -236,18 +273,17 @@
 }
 
 .dp-series {
-    font-size: 1.2rem;
-    line-height: 1.45rem;
-    font-weight: 600;
+    font-size: 1.125rem;
+    line-height: 1.4rem;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
 .dp-sub {
-    font-size: 1.05rem;
-    line-height: 1.35rem;
-    color: #b4bebe;
+    font-size: 1rem;
+    line-height: 1.25rem;
+    color: #adb8b8;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -257,10 +293,25 @@
     flex-shrink: 0;
     width: 4rem;
     margin-left: 0.8rem;
-    font-size: 1.1rem;
+    font-size: 1.125rem;
     text-align: right;
-    color: #b4bebe;
+    color: #ffdb4a;
 }
+
+/* Selected is white and hover is red, like the game's buttons. */
+.dp-row:hover,
+.dp-car:hover { background-color: #bd0000; }
+
+.dp-row:hover .dp-sub,
+.dp-row:hover .dp-count { color: #ffffff; }
+
+.dp-row.is-selected,
+.dp-row.is-selected:hover,
+.dp-car.is-selected,
+.dp-car.is-selected:hover { color: #000000; background-color: #ffffff; font-weight: 600; }
+
+.dp-row.is-selected .dp-sub,
+.dp-row.is-selected .dp-count { color: #000000; }
 
 /* ---- status tags ---- */
 
@@ -269,49 +320,44 @@
     flex-direction: row;
     justify-content: center;
     flex-shrink: 0;
-    width: 7.2rem;
-    padding: 0.15rem 0;
+    width: 7.5rem;
     box-sizing: border-box;
     font-size: 1rem;
-    line-height: 1.3rem;
-    font-weight: 600;
-    letter-spacing: 0.05rem;
-    color: #b4bebe;
-    background-color: #0e1010;
+    line-height: 1.5rem;
+    color: #adb8b8;
+    background-color: #232626;
 }
 
 .dp-row .dp-tag { margin-left: 1rem; }
 
-.dp-tag--open { color: #5fd98f; background-color: #12301f; }
+.dp-tag--open { color: #ffffff; }
 .dp-tag--registered { color: #ffffff; background-color: #bd0000; }
-.dp-tag--in_progress { color: #151717; background-color: #ffdb4a; }
+.dp-row:hover .dp-tag--registered { background-color: #151717; }
+.dp-row.is-selected:hover .dp-tag--registered { background-color: #bd0000; }
+.dp-tag--in_progress { color: #232626; background-color: #ffdb4a; font-weight: 600; }
 
-/* ---- race detail ---- */
+/* ---- the race ---- */
 
-.dp-portal-detail {
+.dp-detail {
     display: flex;
     flex-direction: column;
     flex: 1 1 0;
     min-width: 0;
-    padding: 1.6rem 2rem;
-    background-color: #1c1e1f;
 }
 
-/* The title block, over the race's picture when there is one: it runs to the panel's edges. */
-.dp-cover {
+.dp-tile {
     position: relative;
     display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
     flex-shrink: 0;
-    margin: -1.6rem -2rem 0 -2rem;
-    padding: 1.6rem 2rem 0 2rem;
+    margin-bottom: 0.4rem;
+    overflow: hidden;
+    background-color: rgba(21, 23, 23, 0.97);
 }
 
-.dp-cover.has-pic { height: 17rem; padding-bottom: 1.2rem; box-sizing: border-box; }
+.dp-event { flex-direction: row; align-items: center; height: 11rem; }
 
-.dp-cover-pic,
-.dp-cover-fade {
+.dp-event-pic,
+.dp-event-shade {
     position: absolute;
     top: 0;
     left: 0;
@@ -319,162 +365,218 @@
     height: 100%;
 }
 
-.dp-cover-pic { background-size: cover; background-position: center; }
-
-/* Darker towards the bottom, where the text sits, and into the panel's own colour. */
-.dp-cover-fade {
-    background-image: linear-gradient(180deg, rgba(28, 30, 31, 0.15) 0%, rgba(28, 30, 31, 0.8) 55%, #1c1e1f 100%);
+/* The picture on the game's own DAILY RACING PORTAL tile. */
+.dp-event-pic {
+    background-image: url('/images/buttontiles/daily_racing_portal.texture');
+    background-size: cover;
+    background-position: center;
 }
 
-.dp-cover .dp-dhero { position: relative; }
-.dp-cover.has-pic .dp-detail-track,
-.dp-cover.has-pic .dp-dhero-clock,
-.dp-cover.has-pic .dp-label { color: #d3dada; }
+/* Darker than it looks in a browser: the game blends in linear light. */
+.dp-event-shade { background-color: rgba(21, 23, 23, 0.92); }
 
-.dp-dhero {
-    display: flex;
-    flex-direction: row;
-    align-items: flex-end;
-    justify-content: space-between;
-    flex-shrink: 0;
-}
-
-.dp-dhero-text {
+.dp-event-name {
+    position: relative;
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    flex: 1 1 0;
-    min-width: 0;
-}
-
-.dp-detail-series {
-    margin-top: 0.7rem;
-    font-size: 2.4rem;
-    line-height: 2.7rem;
-    font-weight: 600;
-}
-
-.dp-detail-track {
-    font-size: 1.4rem;
-    line-height: 1.9rem;
-    color: #b4bebe;
-}
-
-.dp-dhero-when {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
+    align-items: center;
     flex-shrink: 0;
-    margin-left: 2rem;
+    width: 40%;
 }
 
-.dp-dhero-count {
-    font-family: 'rajdhani-numerals-mono', 'rajdhani', sans-serif;
-    font-size: 3.2rem;
-    line-height: 3.4rem;
-    font-weight: 600;
-}
+.dp-event-name .dp-title { margin-top: 0.4rem; padding: 0 1rem; }
 
-.dp-label {
-    font-size: 1rem;
-    line-height: 1.4rem;
-    font-weight: 600;
-    letter-spacing: 0.06rem;
-    color: #b4bebe;
-}
-
-.dp-dhero-clock { font-size: 1.2rem; line-height: 1.9rem; color: #b4bebe; }
-
-/* The event at a glance: practice, qualifying and race side by side. */
-.dp-sessions {
-    display: flex;
-    flex-direction: row;
-    flex-shrink: 0;
-    margin-top: 1.4rem;
-}
-
-.dp-session {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 0;
-    margin-right: 0.3rem;
-    padding: 0.7rem 1.1rem;
-    background-color: #0e1010;
-}
-
-.dp-session:last-child { margin-right: 0; }
-.dp-session-value { font-size: 1.6rem; line-height: 1.9rem; font-weight: 600; }
-
-.dp-facts {
-    display: flex;
-    flex-direction: column;
-    flex-shrink: 0;
-    margin-top: 0.9rem;
-}
-
-.dp-fact {
+.dp-stats {
+    position: relative;
     display: flex;
     flex-direction: row;
     align-items: center;
-    padding: 0.5rem 0;
-    border-bottom: 0.0625rem solid #3a3f3f;
+    justify-content: space-around;
+    flex: 1 1 0;
+    padding: 0 1.5rem;
 }
 
-.dp-fact .dp-label { flex-shrink: 0; width: 14rem; }
-.dp-fact-value { flex: 1 1 0; font-size: 1.2rem; line-height: 1.5rem; font-weight: 600; }
+.dp-stat { display: flex; flex-direction: column; align-items: center; }
+.dp-stat-line { display: flex; flex-direction: row; align-items: center; height: 2.5rem; }
+
+.dp-track { flex-direction: row; flex: 1 1 0; min-width: 0; }
+
+.dp-track-panel {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 45%;
+    padding: 0 1rem;
+    box-sizing: border-box;
+}
+
+.dp-track-panel--full { width: 100%; }
+
+.dp-track-name {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-bottom: 0.75rem;
+    font-size: 1.375rem;
+    line-height: 1.75rem;
+}
+
+.dp-track-layout { margin-left: 0.35rem; color: #cccccc; }
+
+.dp-track-pic {
+    flex: 1 1 0;
+    background-color: #0e1010;
+    background-size: cover;
+    background-position: center;
+}
+
+.dp-fact { display: flex; flex-direction: row; align-items: flex-start; padding: 0.25rem 0; }
+.dp-fact .dp-label { flex: 0 0 44%; padding-right: 0.5rem; box-sizing: border-box; text-align: right; }
+.dp-fact .dp-value { flex: 1 1 0; min-width: 0; padding-left: 0.5rem; }
 
 .dp-desc {
-    margin-top: 1rem;
-    font-size: 1.15rem;
+    padding: 0.8rem 1.25rem;
+    font-size: 1.125rem;
     line-height: 1.6rem;
-    color: #d3dada;
+    color: #dddddd;
 }
 
-.dp-actions {
-    display: flex;
+/* ---- your car ---- */
+
+/* The one row that gives way when banners or many practice servers need the room. */
+.dp-tiles { display: flex; flex-direction: row; flex-shrink: 1; height: 20.4rem; min-height: 11.9rem; }
+
+.dp-mycar {
     flex-direction: column;
-    flex-shrink: 0;
-    margin-top: 1.4rem;
+    align-items: center;
+    justify-content: center;
+    width: 27rem;
+    margin-left: 0.4rem;
+    padding: 0 0.5rem;
+    box-sizing: border-box;
 }
 
-.dp-actions--row { flex-direction: row; justify-content: space-between; }
-.dp-actions--row .dp-btn { width: 49%; }
+.dp-mycar .dp-title { margin-top: 0.25rem; font-size: 1.375rem; line-height: 1.75rem; }
+.dp-mycar-note { margin-top: 0.25rem; text-align: center; }
+.dp-mycar-change { margin-top: 1.25rem; padding: 0.25rem 1.875rem; font-size: 1.125rem; line-height: 1.75rem; background-color: #4a5151; }
 
-/* ---- practice servers ---- */
-
-.dp-servers {
-    display: flex;
-    flex-direction: column;
-    flex-shrink: 0;
-    margin-top: 1.4rem;
+/* The name above the car, the button below it. */
+.dp-mycar--pic {
+    justify-content: flex-start;
+    padding-top: 1rem;
+    padding-bottom: 1rem;
+    background-size: cover;
+    background-position: 50% 58%;
 }
 
-.dp-servers-head {
+/* Pinned: the game ignores margin-top: auto. */
+.dp-mycar--pic .dp-mycar-change {
+    position: absolute;
+    left: 50%;
+    bottom: 1rem;
+    width: 12rem;
+    margin-top: 0;
+    margin-left: -6rem;
+    padding: 0.25rem 0;
+    box-sizing: border-box;
+    text-align: center;
+}
+
+.dp-mycar--choice { cursor: pointer; }
+.dp-mycar--choice:hover { background-color: #bd0000; }
+.dp-mycar--choice:hover .dp-label { color: #ffffff; }
+.dp-mycar--choice:hover .dp-mycar-change { color: #000000; background-color: #ffffff; }
+
+/* ---- pop-ups, like the game's ks-modaldialog ---- */
+
+.dp-popup-shade {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
     display: flex;
     flex-direction: row;
+    justify-content: center;
     align-items: center;
+    background-color: rgba(35, 38, 38, 0.9);
+}
+
+.dp-popup {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 60rem;
+    padding: 2rem 2.5rem;
+    box-sizing: border-box;
+    background-color: #151717;
+}
+
+.dp-popup--wide { width: 84rem; }
+
+.dp-popup-title {
+    margin-bottom: 1.25rem;
+    padding: 0.5rem;
+    font-size: 1.75rem;
+    line-height: 2.25rem;
+    border-bottom: 1px solid #bd0000;
+}
+
+.dp-popup-text { margin-bottom: 0.5rem; font-size: 1.25rem; line-height: 1.75rem; text-align: center; }
+.dp-popup .dp-pairs { width: 100%; }
+.dp-popup .dp-car { background-color: #232626; }
+.dp-popup .dp-car:hover { background-color: #bd0000; }
+.dp-popup .dp-car.is-selected,
+.dp-popup .dp-car.is-selected:hover { background-color: #ffffff; }
+.dp-popup-foot { display: flex; flex-direction: row; justify-content: center; margin-top: 1.25rem; }
+.dp-popup-btn { min-width: 14rem; margin: 0 0.5rem; padding: 0.6rem 2rem; border: 1px solid #303434; }
+
+/* ---- practice servers and cars ---- */
+
+.dp-servers-head { display: flex; flex-direction: row; align-items: center; justify-content: space-between; flex-shrink: 0; }
+
+.dp-pairs {
+    display: flex;
+    flex-shrink: 0;
+    flex-direction: row;
+    flex-wrap: wrap;
     justify-content: space-between;
-    margin-bottom: 0.5rem;
 }
 
-.dp-server {
+.dp-server,
+.dp-car {
     display: flex;
     flex-direction: row;
     align-items: center;
+    width: 49.7%;
+    height: 3rem;
     margin-bottom: 0.3rem;
-    padding: 0.4rem 0.4rem 0.4rem 1.1rem;
-    background-color: #0e1010;
+    box-sizing: border-box;
+    background-color: rgba(21, 23, 23, 0.97);
 }
+
+.dp-server { padding-left: 1.25rem; }
 
 .dp-server-name {
     flex: 1 1 0;
     min-width: 0;
     margin-right: 1rem;
-    font-size: 1.2rem;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
+
+.dp-server .dp-btn { height: 100%; background-color: #4a5151; }
+.dp-server .dp-btn:hover { background-color: #bd0000; }
+
+.dp-car { justify-content: center; padding: 0 1rem; font-size: 1.25rem; white-space: nowrap; overflow: hidden; cursor: pointer; }
+
+.dp-car--none { visibility: hidden; }
+
+/* Long lists go tighter, since the portal cannot scroll. */
+.dp-pairs--dense .dp-car { width: 33.1%; height: 2.3rem; margin-bottom: 0.25rem; font-size: 1.125rem; }
 
 /* ---- buttons ---- */
 
@@ -484,31 +586,44 @@
     justify-content: center;
     align-items: center;
     flex-shrink: 0;
-    padding: 0.5rem 1.6rem;
+    padding: 0.25rem 1.875rem;
     box-sizing: border-box;
-    font-size: 1.1rem;
-    line-height: 1.5rem;
-    font-weight: 600;
-    letter-spacing: 0.05rem;
+    font-size: 1.125rem;
+    line-height: 1.75rem;
     white-space: nowrap;
     color: #ffffff;
-    background-color: #232626;
-    border: 0.0625rem solid #6b7575;
+    background-color: #151717;
     cursor: pointer;
 }
 
-/* Hover is the game's red, like its own buttons. */
-.dp-btn:hover { background-color: #bd0000; border-color: #bd0000; }
+.dp-btn:hover { background-color: #bd0000; }
 
-/* For what you rarely want: there, but not asking to be pressed. */
-.dp-btn--quiet { align-self: flex-start; color: #b4bebe; background-color: #1c1e1f; border-color: #3a3f3f; }
-.dp-btn--quiet:hover { color: #ffffff; }
+.dp-btn--primary { color: #000000; background-color: #ffffff; }
+.dp-btn--primary:hover { color: #ffffff; }
 
-/* One filled button per screen: the thing you most likely came to do. */
-.dp-btn--primary { background-color: #bd0000; border-color: #bd0000; }
-.dp-btn--primary:hover { color: #151717; background-color: #ffffff; border-color: #ffffff; }
+.dp-foot-btn { font-size: 1.375rem; background-color: rgba(21, 23, 23, 0); }
 
-.dp-btn--lg { padding: 0.9rem 1.6rem; font-size: 1.3rem; line-height: 1.7rem; }
+/* Where the game has START SESSION. */
+.dp-bar {
+    display: flex;
+    flex-direction: row;
+    flex-shrink: 0;
+    height: 6rem;
+}
+
+.dp-bar-btn,
+.dp-bar-note {
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    flex: 1 1 0;
+    font-size: 1.875rem;
+}
+
+.dp-bar-btn--go { color: #000000; background-color: #ffffff; }
+.dp-bar-btn--go:hover { color: #ffffff; background-color: #bd0000; }
+.dp-bar-note { font-size: 1.5rem; color: #adb8b8; background-color: rgba(21, 23, 23, 0.97); }
 
 @keyframes dp-pulse {
     0% { opacity: 1; }
@@ -520,7 +635,6 @@
 .dp-btn.is-busy:hover {
     color: #ffffff;
     background-color: #bd0000;
-    border-color: #bd0000;
     cursor: default;
     animation: dp-pulse 1.2s ease-in-out infinite;
 }
@@ -530,77 +644,19 @@
 .dp-btn.is-idle:hover {
     color: #adb8b8;
     background-color: #232626;
-    border-color: #232626;
     cursor: default;
 }
 
-/* ---- car picker ---- */
+/* BACK keeps working meanwhile. */
+.dp-foot-btn.is-idle { color: #ffffff; background-color: rgba(21, 23, 23, 0); }
 
-.dp-backrow { display: flex; flex-direction: row; flex-shrink: 0; margin-bottom: 1.4rem; }
+/* ---- toasts ---- */
 
-.dp-cars {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    margin-top: 1.4rem;
-}
-
-.dp-car {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    width: 49.5%;
-    margin-bottom: 0.4rem;
-    padding: 0.7rem 1rem;
-    box-sizing: border-box;
-    font-size: 1.2rem;
-    line-height: 1.5rem;
-    background-color: #0e1010;
-    border: 0.125rem solid #0e1010;
-    cursor: pointer;
-}
-
-/* Long lists go tighter, since the portal cannot scroll. */
-.dp-cars--dense .dp-car { padding: 0.25rem 0.8rem; margin-bottom: 0.3rem; font-size: 1.1rem; }
-
-.dp-car:hover { background-color: #303434; border-color: #303434; }
-
-.dp-car.is-selected,
-.dp-car.is-selected:hover {
-    background-color: #303434;
-    border-color: #ffffff;
-    font-weight: 600;
-}
-
-.dp-car-mark {
-    flex-shrink: 0;
-    width: 1.1rem;
-    height: 1.1rem;
-    margin-right: 0.9rem;
-    border: 0.125rem solid #b4bebe;
-    border-radius: 50%;
-    box-sizing: border-box;
-}
-
-.dp-car.is-selected .dp-car-mark { border-width: 0.3rem; border-color: #ffffff; background-color: #151717; }
-
-.dp-car-name {
-    flex: 1 1 0;
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-/* ---- progress and toasts ---- */
-
-.dp-busy { margin-top: 1rem; font-size: 1.15rem; color: #ffdb4a; }
-
+/* Just above the bar. */
 .dp-toast {
     position: absolute;
     left: 50%;
-    bottom: 2.5rem;
+    bottom: 10rem;
     width: 44rem;
     margin-left: -22rem;
     padding: 1rem 1.4rem;
