@@ -21,10 +21,13 @@ import { resolve } from "../kspkg/lookup.ts";
 import { type PackFile, type PackInput, pack, packageHashes } from "../kspkg/pack.ts";
 import portalCss from "../ui/game/portal.css" with { type: "text" };
 import portalJs from "../ui/game/portal.js" with { type: "text" };
+import { type CarPictures, carPictures } from "./cars.ts";
 
 export const PACKAGE_NAME = "DailyPortal.kspkg";
 export const COHTML = "uiresources\\js\\cohtml.js";
 export const MENU = "uiresources\\menu.html";
+/** The game's car pictures by name, for portal.js; made from the player's own content.kspkg. */
+export const CARS = "uiresources\\dailyportal\\cars.js";
 /** Embedded as text, so the compiled exe carries them. */
 export const UI_FILES: Record<string, string> = { "portal.js": portalJs, "portal.css": portalCss };
 const PAD_PARENT = "uiresources\\dailyportal\\pad";
@@ -71,6 +74,7 @@ export function buildPackage(gameDir: string, modsDir: string): BuildResult {
   let stockCohtml: Uint8Array;
   let stockMenu: string;
   let contentHashes: BigUint64Array;
+  let cars: CarPictures = {};
   try {
     const read = (path: string) => {
       const record = content.entries.find((e) => e.path === path);
@@ -80,6 +84,16 @@ export function buildPackage(gameDir: string, modsDir: string): BuildResult {
     stockCohtml = read(COHTML);
     stockMenu = new TextDecoder().decode(read(MENU));
     contentHashes = BigUint64Array.from(content.entries.map((e) => e.hash));
+    try {
+      const byPath = new Map(content.entries.map((e) => [e.path, e]));
+      cars = carPictures(byPath.keys(), (path) => {
+        const record = byPath.get(path);
+        return record ? content.read(record) : null;
+      });
+    } catch (err) {
+      // Only the pictures are lost: no reason to go without the portal.
+      console.warn(`[game] no car pictures: ${err instanceof Error ? err.message : err}`);
+    }
   } finally {
     content.close();
   }
@@ -91,6 +105,7 @@ export function buildPackage(gameDir: string, modsDir: string): BuildResult {
       path: `uiresources\\dailyportal\\${name}`,
       data: new TextEncoder().encode(text),
     })),
+    { path: CARS, data: new TextEncoder().encode(`window.__dailyPortalCars = ${JSON.stringify(cars)};\n`) },
   ];
 
   const others = existsSync(modsDir)

@@ -8,7 +8,9 @@ The [acevo.gg](https://acevo.gg) daily races inside Assetto Corsa EVO's main men
 
 1. Download `DailyPortal.exe` from the [latest release](https://github.com/Salgueirinho/ace-daily-portal/releases/latest).
 2. Run `DailyPortal.exe`. If Steam is open, it shows you a line to paste into AC EVO's launch options, or you can exit Steam and let it add the line itself.
-3. Start AC EVO. Open **Racing > Daily Racing Portal** and sign in with Steam.
+3. Start AC EVO. Pick **Daily Races** in the main menu and sign in with Steam.
+
+During a session, pick **Daily Races** in the pitlane or the Esc menu to check races, register or withdraw. To join a server, go back to the main menu first.
 
 To update, pick **Install version …** from the tray icon's menu, or run a newer `DailyPortal.exe` and pick **Repair / update**. To remove it, run `DailyPortal.exe` again and pick **Uninstall**.
 

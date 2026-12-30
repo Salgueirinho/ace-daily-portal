@@ -235,7 +235,7 @@ export async function setup(): Promise<number> {
   infoBox(
     `${notes.join("\n")}\n\n` +
       "Start AC EVO from Steam as usual: the companion starts with it, shows an icon by the clock and " +
-      "closes with it. Open Racing > Daily Racing Portal in the game and sign in with Steam there.\n\n" +
+      "closes with it. Pick Daily Races in the game's main menu and sign in with Steam there.\n\n" +
       "To update or remove it later, run DailyPortal.exe again and pick Repair or Uninstall.",
     TITLE,
   );

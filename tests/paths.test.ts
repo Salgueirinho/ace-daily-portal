@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { ACE_APP_ID, aceSavedGamesCandidates, parseLibraryFolders, steamRoots } from "../src/server/discovery.ts";
+import {
+  ACE_APP_ID,
+  aceSavedGamesCandidates,
+  parseLibraryFolders,
+  registeredGameDir,
+  registeredSteamDirs,
+  steamRoots,
+} from "../src/server/discovery.ts";
 import { dataDirPath } from "../src/server/paths.ts";
+import { registryText } from "../src/server/windows-registry.ts";
 
 const compatdata = (library: string) =>
   join(library, "steamapps", "compatdata", ACE_APP_ID, "pfx", "drive_c", "users", "steamuser", "Saved Games", "ACE");
@@ -87,5 +95,31 @@ describe("steamRoots", () => {
     expect(roots).toContain(join("/home/me", ".steam", "steam"));
     expect(roots).toContain(join("/home/me", ".local", "share", "Steam"));
     expect(roots).toContain(join("/home/me", ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"));
+  });
+});
+
+describe("Steam outside its usual folder", () => {
+  const registry: Record<string, string> = {
+    "HKCU Software\\Valve\\Steam SteamPath": "d:/jeux vidéo/steam",
+    "HKLM SOFTWARE\\WOW6432Node\\Valve\\Steam InstallPath": "D:\\Jeux vidéo\\Steam",
+    [`HKLM SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Steam App ${ACE_APP_ID} InstallLocation`]:
+      "E:\\Games\\steamapps\\common\\Assetto Corsa EVO",
+  };
+  const read = (hive: string, key: string, name: string) => registry[`${hive} ${key} ${name}`] ?? null;
+
+  test("is found where the registry says", () => {
+    expect(registeredSteamDirs(read)).toEqual(["d:\\jeux vidéo\\steam", "D:\\Jeux vidéo\\Steam"]);
+    expect(registeredGameDir(read)).toBe("E:\\Games\\steamapps\\common\\Assetto Corsa EVO");
+  });
+
+  test("a PC without those entries falls back to the usual folders", () => {
+    expect(registeredSteamDirs(() => null)).toEqual([]);
+    expect(registeredGameDir(() => null)).toBeNull();
+  });
+
+  test.if(process.platform === "win32")("reads a real registry value, and null for a missing one", () => {
+    const key = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+    expect(registryText("HKLM", key, "SystemRoot")?.toLowerCase()).toBe(process.env.SystemRoot?.toLowerCase());
+    expect(registryText("HKLM", key, "ACE Daily Portal")).toBeNull();
   });
 });

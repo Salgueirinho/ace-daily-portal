@@ -10,7 +10,7 @@
  */
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { ACE_APP_ID, steamRoots } from "./discovery.ts";
+import { ACE_APP_ID, registeredSteamDirs, steamRoots } from "./discovery.ts";
 
 const APP_PATH = ["UserLocalConfigStore", "Software", "Valve", "Steam", "apps", ACE_APP_ID];
 const KEY = "LaunchOptions";
@@ -162,21 +162,7 @@ export interface SteamAccount {
 /** Steam's install folder: `ACE_STEAM_DIR`, the registry, then the usual places. */
 export function steamDir(env: Record<string, string | undefined> = process.env): string | null {
   if (env.ACE_STEAM_DIR) return env.ACE_STEAM_DIR;
-  const candidates: string[] = [];
-  if (process.platform === "win32") {
-    try {
-      const out = Bun.spawnSync(["reg.exe", "query", "HKCU\\Software\\Valve\\Steam", "/v", "SteamPath"], {
-        stdout: "pipe",
-        stderr: "ignore",
-        windowsHide: true,
-      }).stdout.toString();
-      const path = out.match(/SteamPath\s+REG_SZ\s+(.+)/)?.[1].trim();
-      if (path) candidates.push(path.replace(/\//g, "\\"));
-    } catch {
-      // no registry access: the usual folders still work
-    }
-  }
-  candidates.push(...steamRoots(process.platform, env));
+  const candidates = [...registeredSteamDirs(), ...steamRoots(process.platform, env)];
   return candidates.find((dir) => existsSync(join(dir, "userdata"))) ?? null;
 }
 
