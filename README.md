@@ -2,7 +2,13 @@
 
 The [acevo.gg](https://acevo.gg) daily races inside Assetto Corsa EVO's main menu. See what's coming up, register with the car you want, and join practice and race servers in one click.
 
-![The Daily Racing Portal: upcoming races on the left, the selected race with its register button and practice servers on the right](docs/portal.jpg)
+![The Daily Races page: upcoming races on the left, the selected race with its track, your car, practice servers and the register button on the right](docs/portal.jpg)
+
+| Main menu | Pitlane |
+| :---: | :---: |
+| ![Daily Races in the main menu, with the number of races open for registration in the corner](docs/main-menu.jpg) | ![Daily Races in the pitlane menu during a practice session](docs/pitlane.jpg) |
+| **In game** | **Pause menu** |
+| ![Driving, with a countdown to your next race in the top right corner](docs/driving.jpg) | ![Daily Races in the pause menu](docs/pause-menu.jpg) |
 
 ## Install
 
