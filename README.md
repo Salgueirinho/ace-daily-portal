@@ -28,6 +28,7 @@ While it runs, its icon sits in the Windows notification area. Right-click it to
 
 - see whether it is connected to acevo.gg and signed in;
 - open the portal in your browser, or the folder with its logs;
+- sign out of acevo.gg, which you can also do in the portal;
 - check for updates and install a newer version;
 - turn **Start with game** off, so it no longer starts with AC EVO. To open it yourself, run `DailyPortal.exe` and pick **Open companion**;
 - close the companion without closing the game.
