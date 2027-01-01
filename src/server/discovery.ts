@@ -31,6 +31,15 @@ export function registeredGameDir(read: ReadRegistry = registryText): string | n
   return read("HKLM", key, "InstallLocation");
 }
 
+/**
+ * Where Windows says Saved Games is, when it was moved: it can be on any drive and have a
+ * translated name, like "Parties enregistrées". Null when it is still in the user's profile.
+ */
+export function registeredSavedGamesDir(read: ReadRegistry = registryText): string | null {
+  const key = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders";
+  return read("HKCU", key, "{4C5C32FF-BB9D-43B0-B5B4-2D72E54EAAA4}");
+}
+
 /** Steam folders to look in, before reading `libraryfolders.vdf`. */
 export function steamRoots(platform: NodeJS.Platform = process.platform, env: Env = process.env): string[] {
   const home = env.HOME || env.USERPROFILE || "";
@@ -88,6 +97,7 @@ export function aceSavedGamesCandidates(
   platform: NodeJS.Platform = process.platform,
   env: Env = process.env,
   libraries: string[] = steamLibraries(platform, env),
+  read: ReadRegistry = registryText,
 ): string[] {
   if (env.ACE_SAVED_GAMES_DIR) return [env.ACE_SAVED_GAMES_DIR];
 
@@ -95,6 +105,8 @@ export function aceSavedGamesCandidates(
   const candidates: string[] = [];
 
   if (platform === "win32") {
+    const registered = registeredSavedGamesDir(read);
+    if (registered) candidates.push(join(registered, "ACE"));
     if (env.USERPROFILE) candidates.push(join(env.USERPROFILE, "Saved Games", "ACE"));
   }
 
