@@ -78,7 +78,7 @@
         alertBox: null,
         alerts: [],         // { id, kind, raceId, title, body, until }
         alerted: {},        // event id -> when shown; also in localStorage, which may not work
-        view: "detail",     // detail, or a pop-up over it: cars | confirm-withdraw
+        view: "detail",     // detail, or a pop-up over it: cars | confirm-withdraw | confirm-sign-out
         raceId: null,
         forms: {},          // race id -> its cars, see ensureCars()
         cars: { picked: {}, booked: {} },   // class -> car picked last, race id -> car registered with
@@ -455,6 +455,14 @@
         });
     };
 
+    var signOut = function () {
+        run("SIGNING OUT…", api("POST", "/auth/logout"), function () {
+            st.view = "detail";
+            st.forms = {};
+            toast("You're signed out of acevo.gg.", "info");
+        });
+    };
+
     var defaultRace = function () {
         var mine = booked();
         if (mine) { return mine.id; }
@@ -504,6 +512,8 @@
         else if (action === "withdraw") { st.view = "confirm-withdraw"; }
         else if (action === "confirm-withdraw" && race) { withdraw(race); }
         else if (action === "sign-in") { signIn(); }
+        else if (action === "sign-out") { st.view = "confirm-sign-out"; }
+        else if (action === "confirm-sign-out") { signOut(); }
         else if (action === "join-race") {
             var target = findRace(value) || race;
             if (target) { joinServer(target.raceServer, target.id); }
@@ -834,6 +844,15 @@
         box.appendChild(foot);
     };
 
+    var renderConfirmSignOut = function (root) {
+        var box = popup(root, "SIGN OUT OF ACEVO.GG?");
+        box.appendChild(el("div", "dp-popup-text dp-note", "Races you've registered for stay registered. Sign in again to see them here."));
+        var foot = el("div", "dp-popup-foot");
+        foot.appendChild(button("CANCEL", "back", undefined, "dp-popup-btn"));
+        foot.appendChild(button("SIGN OUT", "confirm-sign-out", undefined, "dp-popup-btn"));
+        box.appendChild(foot);
+    };
+
     /** The bar along the bottom, where the game has START SESSION: the next step, or why there is none. */
     var renderBar = function (root, race) {
         var bar = el("div", "dp-bar");
@@ -903,7 +922,10 @@
         head.appendChild(el("div", "dp-logo"));
         head.appendChild(el("div", "dp-path", "/Daily Races"));
         head.appendChild(userEl());
-        if (st.doc && !auth().authenticated) { head.appendChild(button("SIGN IN WITH STEAM", "sign-in", undefined, "dp-head-btn")); }
+        if (st.doc) {
+            var signedIn = auth().authenticated;
+            head.appendChild(button(signedIn ? "SIGN OUT" : "SIGN IN WITH STEAM", signedIn ? "sign-out" : "sign-in", undefined, "dp-head-btn"));
+        }
         frame.appendChild(head);
 
         if (st.doc) {
@@ -935,6 +957,7 @@
         frame.appendChild(foot);
         if (race && st.view === "cars") { renderCars(root, race); }
         else if (race && st.view === "confirm-withdraw") { renderConfirmWithdraw(root, race); }
+        else if (st.view === "confirm-sign-out") { renderConfirmSignOut(root); }
         if (st.toast && st.toast.until > now) { frame.appendChild(el("div", "dp-toast dp-toast--" + st.toast.tone, st.toast.text)); }
     };
 
@@ -980,12 +1003,13 @@
         root.appendChild(ticking("next", "dp-next-time" + (startOf(race) - now <= SOON_MS ? " dp-warn" : ""), startOf(race), now));
     };
 
-    /** A pop-up closes by itself when its race moved on, or it would swallow the next Esc. */
+    /** A pop-up closes by itself when its race or the sign-in moved on, or it would swallow the next Esc. */
     var settleView = function () {
         var race = st.raceId ? findRace(st.raceId) : null;
         var form = formOf(race);
         if (st.view === "cars" && !(race && race.status === "open" && form && form.cars.length)) { st.view = "detail"; }
         if (st.view === "confirm-withdraw" && !(race && race.status === "registered")) { st.view = "detail"; }
+        if (st.view === "confirm-sign-out" && !auth().authenticated) { st.view = "detail"; }
     };
 
     /** Everything the chip and the portal show, apart from the running countdowns. */

@@ -21,6 +21,7 @@ function menu(state: Partial<MenuState> = {}) {
     {
       openPortal: () => calls.push("portal"),
       openLogs: () => calls.push("logs"),
+      signOut: () => calls.push("sign out"),
       checkForUpdates: () => calls.push("check"),
       download: (update) => calls.push(update.url),
       setStartWithGame: (on) => calls.push(on),
@@ -52,6 +53,15 @@ describe("trayMenu", () => {
     expect(off.find("Start with game")?.checked).toBe(false);
     off.find("Start with game")?.onClick?.();
     expect([...on.calls, ...off.calls]).toEqual([false, true]);
+  });
+
+  test("signing out is offered only while signed in", () => {
+    const { calls, find } = menu();
+    find("Sign out of acevo.gg")?.onClick?.();
+    expect(calls).toEqual(["sign out"]);
+    for (const auth of [{ authenticated: false }, { authenticated: false, expired: true }]) {
+      expect(menu({ auth }).find("Sign out of acevo.gg")).toBeUndefined();
+    }
   });
 
   test("a known update replaces the check with its install item", () => {

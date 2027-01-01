@@ -79,6 +79,14 @@ function authStatus() {
   };
 }
 
+/** Forget the acevo.gg session, and load the races again as anybody sees them. */
+function signOut(): void {
+  cancelSteamLogin(); // or a sign-in still open would undo this
+  clearSession();
+  invalidateRaceCache();
+  warmRaceCache();
+}
+
 /** Parsed JSON body; null when the body is too large to be one of ours. */
 async function readJson(request: Request): Promise<Record<string, unknown> | null> {
   const text = await readLimitedBody(request);
@@ -148,8 +156,7 @@ async function route(request: Request): Promise<Response> {
   }
 
   if (path === "/auth/logout" && method === "POST") {
-    clearSession();
-    invalidateRaceCache();
+    signOut();
     return json({ success: true, data: { authenticated: false } }, 200, request);
   }
 
@@ -456,6 +463,14 @@ const tray = startTray({
         },
         openLogs: () => {
           if (!shellOpen(dataDir())) trayFailed("Could not open the logs folder", new Error(dataDir()));
+        },
+        signOut: () => {
+          try {
+            signOut();
+            tray?.notify("Signed out of acevo.gg", "To sign in again, open Daily Races.");
+          } catch (err) {
+            trayFailed("Could not sign out", err);
+          }
         },
         checkForUpdates: () => void checkUpdatesFromTray(),
         download: (update) => void installUpdateFromTray(update),

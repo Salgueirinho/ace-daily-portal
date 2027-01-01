@@ -24,6 +24,7 @@ export interface MenuState {
 export interface MenuActions {
   openPortal: () => void;
   openLogs: () => void;
+  signOut: () => void;
   checkForUpdates: () => void;
   download: (update: UpdateInfo) => void;
   setStartWithGame: (on: boolean) => void;
@@ -59,6 +60,7 @@ export function trayMenu(state: MenuState, actions: MenuActions): TrayItem[] {
     "separator",
     { label: "Open portal", onClick: actions.openPortal },
     { label: "Open logs folder", onClick: actions.openLogs },
+    ...(state.auth.authenticated ? [{ label: "Sign out of acevo.gg", onClick: actions.signOut }] : []),
     ...updateItems(state, actions),
     {
       label: "Start with game",
