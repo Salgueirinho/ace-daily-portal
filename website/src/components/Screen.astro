@@ -1,0 +1,35 @@
+---
+/**
+ * A screenshot from src/screens, by file name without its extension. Until the file exists, `dev`
+ * shows a marked space for it and the published site leaves it out.
+ */
+import { Image } from "astro:assets";
+import type { ImageMetadata } from "astro";
+
+interface Props {
+  name: string;
+  alt: string;
+  caption?: string;
+}
+const { name, alt, caption } = Astro.props;
+const files = import.meta.glob<{ default: ImageMetadata }>("../screens/*.{png,jpg,jpeg,webp}", { eager: true });
+const image = Object.entries(files).find(([path]) => path.split("/").pop()?.replace(/\.\w+$/, "") === name)?.[1]
+  .default;
+---
+
+{
+  image ? (
+    <figure class="screen">
+      <Image src={image} alt={alt} />
+      {caption && <figcaption>{caption}</figcaption>}
+    </figure>
+  ) : (
+    import.meta.env.DEV && (
+      <p class="screen-missing">
+        Screenshot to add: <code>src/screens/{name}.png</code>
+        <br />
+        {alt}
+      </p>
+    )
+  )
+}

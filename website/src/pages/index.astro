@@ -1,0 +1,135 @@
+---
+import { Image } from "astro:assets";
+import driving from "../../../docs/driving.jpg";
+import mainMenu from "../../../docs/main-menu.jpg";
+import pauseMenu from "../../../docs/pause-menu.jpg";
+import pitlane from "../../../docs/pitlane.jpg";
+import portal from "../../../docs/portal.jpg";
+import Base from "../layouts/Base.astro";
+import { DOWNLOAD, LATEST, latestRelease, REPO, url } from "../lib/site";
+
+const release = await latestRelease();
+const places = [
+  {
+    image: mainMenu,
+    name: "Main menu",
+    text: "A Daily Races button, with the number of races open for registration in the corner.",
+    alt: "The game's main menu with a Daily Races button",
+  },
+  {
+    image: pitlane,
+    name: "Pitlane",
+    text: "Check what's next or register between practice runs.",
+    alt: "The pitlane menu with a Daily Races button",
+  },
+  {
+    image: driving,
+    name: "On track",
+    text: "A countdown to your next race, so a long practice never makes you late.",
+    alt: "Cockpit view with a countdown to the next race in the top right corner",
+  },
+  {
+    image: pauseMenu,
+    name: "Pause menu",
+    text: "The same page, one press of Esc away.",
+    alt: "The pause menu with a Daily Races button",
+  },
+];
+---
+
+<Base
+  title="ACE Daily Portal: acevo.gg daily races inside Assetto Corsa EVO"
+  description="A free mod that puts the acevo.gg daily races in Assetto Corsa EVO's menus. Find a race, register with your car and join the server without leaving the game."
+>
+  <section class="hero wrap">
+    <h1>Daily races, inside the game.</h1>
+    <p class="lead">
+      ACE Daily Portal puts the acevo.gg daily races in Assetto Corsa EVO's own menus. Find a race, register and join
+      the server without leaving the game.
+    </p>
+    <div class="actions">
+      <a class="button primary" href={DOWNLOAD}>Download{release && ` ${release.version}`}</a>
+      <a class="button" href={url("install/")}>How to install</a>
+    </div>
+    <p class="note">
+      Free, for Windows and the Steam version of the game{release && `. ${release.size}`}. Unofficial fan project.
+    </p>
+  </section>
+
+  <figure class="stage">
+    <Image
+      src={portal}
+      widths={[640, 1024, 1440, 1920]}
+      sizes="(min-width: 1240px) 1200px, 100vw"
+      alt="The Daily Races page in the game: upcoming races on the left, and the selected race with its track, car, practice servers and a register button"
+      loading="eager"
+      fetchpriority="high"
+    />
+  </figure>
+
+  <section class="wrap">
+    <h2>From the menu to the grid</h2>
+    <ol class="rows">
+      <li>
+        <span class="row-key">Find</span>
+        <div>
+          <h3>See what's coming up</h3>
+          <p>Start times, classes, conditions, session lengths and how many drivers are already in.</p>
+        </div>
+      </li>
+      <li>
+        <span class="row-key">Register</span>
+        <div>
+          <h3>Pick your car and press one button</h3>
+          <p>Your car is on the race page. Change it there, register, or withdraw if your plans change.</p>
+        </div>
+      </li>
+      <li>
+        <span class="row-key">Join</span>
+        <div>
+          <h3>Go straight to the server</h3>
+          <p>You get an alert when your server opens. Join race and practice servers from the main menu.</p>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <section class="wrap">
+    <h2>Wherever you are in the game</h2>
+    <div class="places">
+      {
+        places.map((p) => (
+          <figure>
+            <Image src={p.image} widths={[480, 800, 1200]} sizes="(min-width: 760px) 580px, 100vw" alt={p.alt} />
+            <figcaption>
+              <strong>{p.name}</strong>
+              {p.text}
+            </figcaption>
+          </figure>
+        ))
+      }
+    </div>
+  </section>
+
+  <section class="wrap split">
+    <h2>Easy to check, easy to remove</h2>
+    <div class="prose">
+      <p>
+        You sign in on Steam's own page, so the mod never sees your password. Your acevo.gg session is encrypted on your
+        PC and only sent to acevo.gg. There is no tracking, and nothing is sent to the developer.
+      </p>
+      <p>
+        The exe isn't signed, so Windows may warn you about it. <a href={REPO}>All the code is public</a>, every release
+        comes with a checksum, and the <a href={url("install/#windows-warning")}>install guide</a> shows what you'll see.
+        To remove the mod, run the same file again and pick Uninstall.
+      </p>
+    </div>
+  </section>
+
+  <section class="wrap">
+    <a class="register" href={DOWNLOAD}>Download</a>
+    <p class="note">
+      {release ? <a href={LATEST}>What's new in {release.version}</a> : <a href={LATEST}>What's new</a>}
+    </p>
+  </section>
+</Base>

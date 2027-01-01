@@ -1,0 +1,66 @@
+---
+import "@fontsource/rajdhani/600.css";
+import "@fontsource/rajdhani/700.css";
+import "@fontsource/barlow/400.css";
+import "@fontsource/barlow/600.css";
+import "../styles.css";
+import { getImage } from "astro:assets";
+import portal from "../../../docs/portal.jpg";
+import { DOWNLOAD, REPO, url } from "../lib/site";
+
+interface Props {
+  title: string;
+  description: string;
+}
+const { title, description } = Astro.props;
+const share = await getImage({ src: portal, width: 1200, height: 675, format: "jpg" });
+const here = Astro.url.pathname.replace(/\/?$/, "/");
+const nav = [
+  { href: url("install/"), label: "Install" },
+  { href: url("help/"), label: "Help" },
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#151717" />
+    <link rel="icon" href={url("favicon.ico")} />
+    <link rel="canonical" href={new URL(here, Astro.site)} />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={new URL(here, Astro.site)} />
+    <meta property="og:image" content={new URL(share.src, Astro.site)} />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top wrap">
+      <a class="brand" href={url()}>ACE Daily Portal</a>
+      <nav aria-label="Main">
+        {nav.map((n) => <a href={n.href} aria-current={here === n.href ? "page" : undefined}>{n.label}</a>)}
+        <a href={REPO}>GitHub</a>
+        <a class="nav-download" href={DOWNLOAD}>Download</a>
+      </nav>
+    </header>
+    <main id="main"><slot /></main>
+    <footer class="wrap">
+      <p>
+        ACE Daily Portal is a free fan project under the MIT license. It is not an official acevo.gg, SimGrid, KUNOS
+        Simulazioni or 505 Games app. Assetto Corsa is a trademark of its owner.
+      </p>
+      <p class="foot-links">
+        <a href={url("install/")}>Install</a>
+        <a href={url("help/")}>Help</a>
+        <a href={url("help/#privacy")}>Privacy</a>
+        <a href={REPO}>Source code</a>
+        <a href="https://www.overtake.gg/downloads/ace-daily-portal.90577/">OverTake</a>
+      </p>
+    </footer>
+  </body>
+</html>

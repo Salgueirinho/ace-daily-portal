@@ -1,0 +1,102 @@
+---
+import Screen from "../components/Screen.astro";
+import Base from "../layouts/Base.astro";
+import { CHECKSUMS, DOWNLOAD, latestRelease, url } from "../lib/site";
+
+const release = await latestRelease();
+---
+
+<Base
+  title="Install ACE Daily Portal"
+  description="How to install ACE Daily Portal step by step: the Windows warning, the Steam launch option, signing in, updating and uninstalling."
+>
+  <article class="wrap guide">
+    <h1>Install</h1>
+    <p class="lead">
+      You need Windows and the Steam version of Assetto Corsa EVO, started at least once. Close the game before you
+      begin.
+    </p>
+
+    <ol class="steps">
+      <li>
+        <h2>Download the file</h2>
+        <p>
+          Get <strong>DailyPortal.exe</strong>{release && ` (version ${release.version}, ${release.size})`}. Your browser
+          may say the file isn't commonly downloaded. If it does, choose to keep it.
+        </p>
+        <p><a class="button primary" href={DOWNLOAD}>Download DailyPortal.exe</a></p>
+      </li>
+
+      <li id="windows-warning">
+        <h2>Get past the Windows warning</h2>
+        <p>
+          Run the file. Windows may show "Windows protected your PC", because the exe isn't signed with a paid
+          certificate. Click <strong>More info</strong>, check that the app is DailyPortal.exe, then click
+          <strong>Run anyway</strong>.
+        </p>
+        <div class="pair">
+          <Screen name="smartscreen-1" alt="Windows protected your PC, with a More info link" caption="Click More info" />
+          <Screen
+            name="smartscreen-2"
+            alt="The same window showing the app DailyPortal.exe, an unknown publisher and a Run anyway button"
+            caption="Then Run anyway"
+          />
+        </div>
+        <details>
+          <summary>Check the file first</summary>
+          <p>
+            Each release has a <a href={CHECKSUMS}>SHA256SUMS.txt</a> file. Open PowerShell in your downloads folder and
+            run this:
+          </p>
+          <pre><code>(Get-FileHash .\DailyPortal.exe).Hash.ToLower()</code></pre>
+          <p>If the result matches the code in SHA256SUMS.txt, you have the exact file from the release.</p>
+        </details>
+      </li>
+
+      <li>
+        <h2>Add the Steam launch option</h2>
+        <p>This lets the mod start and close with the game. If Steam is closed, it's added for you.</p>
+        <p>If Steam is open, a window gives you two choices:</p>
+        <ul>
+          <li>
+            <strong>Paste it yourself.</strong> Press <strong>Copy</strong>, then <strong>Open in Steam</strong>. Go to
+            Properties, then General, and paste the line in <strong>Launch Options</strong>, replacing what's there. The
+            line keeps any options you already had. Then press <strong>Done, I pasted it</strong>.
+          </li>
+          <li>
+            <strong>Let setup do it.</strong> Exit Steam completely, then press <strong>Try again</strong>.
+          </li>
+        </ul>
+        <Screen
+          name="launch-options"
+          alt="The setup window with the line to copy, and the Copy, Open in Steam, Done and Try again buttons"
+        />
+      </li>
+
+      <li>
+        <h2>Start the game and sign in</h2>
+        <p>
+          Start Assetto Corsa EVO from Steam and pick <strong>Daily Races</strong> in the main menu. Sign in with Steam:
+          a browser window opens on Steam's own page, and closes when you're done.
+        </p>
+        <Screen name="sign-in" alt="The Steam sign-in page in its own browser window" />
+        <p>That's it. Pick a race and register.</p>
+      </li>
+    </ol>
+
+    <h2 id="update">Update</h2>
+    <p>
+      Right-click the mod's icon by the Windows clock, pick <strong>Install version …</strong>, then restart the game.
+      You can also run a newer DailyPortal.exe and pick <strong>Repair / update</strong>.
+    </p>
+
+    <h2 id="uninstall">Uninstall</h2>
+    <p>
+      Close the game, run DailyPortal.exe again and pick <strong>Uninstall</strong>. Your acevo.gg session stays on your
+      PC. To delete that too, remove this folder:
+    </p>
+    <pre><code>%LOCALAPPDATA%\ACE Daily Portal</code></pre>
+
+    <p class="next">Something not working? <a href={url("help/")}>See the fixes</a>.</p>
+  </article>
+</Base>
