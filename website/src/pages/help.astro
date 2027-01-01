@@ -1,0 +1,91 @@
+---
+import Base from "../layouts/Base.astro";
+import { LATEST, NEW_ISSUE, url } from "../lib/site";
+---
+
+<Base
+  title="Help and privacy: ACE Daily Portal"
+  description="Fixes for common ACE Daily Portal problems, how to report a bug, and what the app connects to and stores."
+>
+  <article class="wrap guide">
+    <h1>Help</h1>
+    <p class="lead">
+      First, check you have the <a href={LATEST}>latest version</a>. Then look for your message below.
+    </p>
+
+    <section class="fixes">
+      <h2>During setup</h2>
+      <h3>"AC EVO's install folder was not found"</h3>
+      <p>
+        Check that the game is installed from Steam, then run DailyPortal.exe again. Version 1.3.0 and later look for
+        Steam and the game on any drive.
+      </p>
+
+      <h3>"…\Saved Games\ACE does not exist yet"</h3>
+      <p>
+        Start the game once from Steam so it creates the folder, then run DailyPortal.exe again. If you moved your Saved
+        Games folder to another drive, you need version 1.3.1 or later.
+      </p>
+
+      <h3>"Steam is running, so the launch option cannot be changed"</h3>
+      <p>
+        Nothing is wrong. Paste the line yourself or exit Steam, as shown in the
+        <a href={url("install/")}>install guide</a>.
+      </p>
+
+      <h2>In the game</h2>
+      <h3>There is no Daily Races button</h3>
+      <p>
+        This can happen after a game update. Close the game, run DailyPortal.exe and pick
+        <strong>Repair / update</strong>. This also turns <strong>Start with game</strong> back on.
+      </p>
+
+      <h3>I can't join a server from the pitlane</h3>
+      <p>
+        Servers can only be joined from the main menu. During a session you can still check races, register and withdraw.
+      </p>
+
+      <h3>"The companion could not start"</h3>
+      <p>
+        It may already be running: look for its icon by the Windows clock, including under the small arrow. If it isn't
+        there, another program may be using the same port. Restart your PC and try again.
+      </p>
+
+      <h3 id="sign-out">How do I sign out or change account?</h3>
+      <p>
+        Open Daily Races and pick <strong>Sign out</strong> in the top right corner. You can also right-click the icon by
+        the clock and pick <strong>Sign out of acevo.gg</strong>. Races you've registered for stay registered. If you
+        don't see either, install the latest version.
+      </p>
+    </section>
+
+    <h2 id="report">Report a bug</h2>
+    <p>
+      <a href={NEW_ISSUE}>Open an issue on GitHub</a> with your version, what you did and a screenshot of the message.
+      The log helps too: right-click the icon by the clock and pick <strong>Open logs folder</strong>. Read it before
+      you post it, because issues are public.
+    </p>
+
+    <h2 id="privacy">Privacy</h2>
+    <p>The app has no analytics or telemetry, and nothing is sent to its developer. It connects to:</p>
+    <dl>
+      <dt>acevo.gg</dt>
+      <dd>
+        To load the races and, once you sign in, to register or withdraw for you. Your session is stored only on your PC,
+        encrypted for your Windows account, and only sent to acevo.gg.
+      </dd>
+      <dt>cdn.thesimgrid.com</dt>
+      <dd>To download race pictures. This is acevo.gg's image host.</dd>
+      <dt>api.github.com and github.com</dt>
+      <dd>To check for a newer version, and to download it when you choose to.</dd>
+    </dl>
+    <p>
+      You sign in on Steam's own page, so the app never sees your password. These services see your IP address, as with
+      any website, and their own privacy policies apply.
+    </p>
+    <p>
+      This website has no analytics or cookies of its own. GitHub hosts it, and may log visitors' IP addresses for
+      security.
+    </p>
+  </article>
+</Base>

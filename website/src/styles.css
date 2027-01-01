@@ -1,0 +1,152 @@
+/* Colours are the portal's own: see src/ui/game/portal.css. */
+:root {
+  color-scheme: dark;
+  --ground: #232626;
+  --panel: #151717;
+  --line: #3b4141;
+  --text: #ffffff;
+  --soft: #c9d1d1;
+  --label: #adb8b8;
+  --yellow: #ffdb4a;
+  --red: #bd0000;
+  --head: "Rajdhani", "Arial Narrow", sans-serif;
+  --gutter: clamp(1rem, 4vw, 2.5rem);
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 1.5rem; }
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--soft);
+  font: 400 1.0625rem/1.6 "Barlow", system-ui, sans-serif;
+}
+img { display: block; max-width: 100%; height: auto; }
+a { color: var(--text); text-underline-offset: 0.2em; text-decoration-color: var(--label); }
+a:hover { text-decoration-color: var(--yellow); }
+:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
+strong { color: var(--text); font-weight: 600; }
+
+h1, h2, h3 { margin: 0; color: var(--text); font-family: var(--head); font-weight: 700; line-height: 1.1; text-wrap: balance; }
+h1 { font-size: clamp(2.75rem, 8vw, 5.25rem); line-height: 0.95; letter-spacing: -0.01em; }
+h2 { font-size: clamp(1.75rem, 4vw, 2.5rem); }
+h3 { font-size: 1.375rem; }
+p { margin: 0 0 1rem; }
+
+.wrap { width: 100%; max-width: calc(1200px + 2 * var(--gutter)); margin-inline: auto; padding-inline: var(--gutter); }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 1rem; top: 1rem; z-index: 1; padding: 0.5rem 1rem; background: var(--panel); }
+
+/* ---- header and footer ---- */
+
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; padding-block: 1.25rem; }
+.brand { font: 700 1.5rem/1 var(--head); text-decoration: none; }
+.top nav { display: flex; align-items: center; gap: clamp(0.9rem, 3vw, 1.75rem); }
+.top nav a { padding-block: 0.5rem; text-decoration: none; border-bottom: 2px solid transparent; }
+.top nav a:hover, .top nav a[aria-current] { border-color: var(--text); }
+footer { margin-top: 5rem; padding-block: 2rem 3rem; color: var(--label); font-size: 0.9375rem; }
+footer p { max-width: 70ch; }
+.foot-links { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; }
+
+/* ---- buttons ---- */
+
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.button {
+  display: inline-block;
+  padding: 0.8rem 1.5rem;
+  background: #4a5252;
+  color: var(--text);
+  font: 700 1.1875rem/1.2 var(--head);
+  text-decoration: none;
+}
+.button:hover { background: #5b6464; }
+.button.primary { background: var(--red); }
+.button.primary:hover { background: #d90a0a; }
+/* The portal's own Register bar. */
+.register {
+  display: block;
+  padding: clamp(1.25rem, 4vw, 2.25rem);
+  background: var(--red);
+  font: 700 clamp(1.75rem, 5vw, 2.5rem)/1 var(--head);
+  text-align: center;
+  text-decoration: none;
+}
+.register:hover { background: #d90a0a; }
+.note { margin-top: 1rem; color: var(--label); font-size: 0.9375rem; }
+
+/* ---- home ---- */
+
+.hero { padding-block: clamp(2rem, 7vw, 5rem) clamp(2rem, 5vw, 3.5rem); }
+.lead { max-width: 56ch; margin: 1.25rem 0 1.75rem; font-size: clamp(1.125rem, 2vw, 1.3125rem); }
+.stage { max-width: 1200px; margin: 0 auto; }
+main > section:not(.hero) { padding-top: clamp(3.5rem, 9vw, 6.5rem); }
+
+.rows { margin: 1.75rem 0 0; padding: 0; list-style: none; }
+.rows li {
+  display: grid;
+  grid-template-columns: 9rem 1fr;
+  align-items: center;
+  margin-bottom: 4px;
+  padding: 1.25rem 1.5rem;
+  background: var(--panel);
+}
+.rows p { margin: 0.25rem 0 0; }
+.row-key { color: var(--yellow); font: 700 1.625rem/1 var(--head); }
+
+.places { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2rem 1.5rem; margin-top: 1.75rem; }
+.places figure { margin: 0; }
+.places figcaption { margin-top: 0.75rem; }
+.places strong { display: block; font: 700 1.25rem/1.3 var(--head); }
+
+.split { display: grid; grid-template-columns: 2fr 3fr; gap: 1.5rem 3rem; }
+.prose p:last-child { margin: 0; }
+
+/* ---- guides ---- */
+
+.guide { padding-top: clamp(1.5rem, 5vw, 3.5rem); }
+.guide h1 { font-size: clamp(2.5rem, 7vw, 4rem); }
+.guide > :not(h1) { max-width: 760px; }
+.guide h2 { margin: 3.5rem 0 1rem; font-size: 2rem; }
+.guide h3 { margin: 1.75rem 0 0.4rem; }
+.guide ul { padding-left: 1.2rem; }
+.guide li { margin-bottom: 0.6rem; }
+.steps { margin: 2.5rem 0 0; padding: 0; list-style: none; counter-reset: step; }
+.steps > li { position: relative; margin: 0; padding: 0 0 2.75rem 4rem; counter-increment: step; }
+.steps > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: -0.15rem;
+  width: 2.5rem;
+  background: var(--panel);
+  color: var(--yellow);
+  font: 700 1.5rem/2.5rem var(--head);
+  text-align: center;
+}
+.steps > li > h2 { margin: 0 0 0.75rem; font-size: 1.75rem; }
+.pair { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; margin: 1.5rem 0; }
+.screen { margin: 1.25rem 0; }
+.pair .screen { margin: 0; }
+.screen figcaption { margin-top: 0.5rem; color: var(--label); font-size: 0.9375rem; }
+.screen-missing { margin: 1.25rem 0; padding: 1.5rem; border: 2px dashed var(--yellow); }
+code { font: 0.9375rem/1.5 Consolas, ui-monospace, monospace; }
+pre { margin: 0 0 1rem; padding: 0.9rem 1.1rem; overflow-x: auto; background: var(--panel); color: var(--text); }
+details { margin-top: 1rem; padding: 0.9rem 1.1rem; border: 1px solid var(--line); }
+details pre { margin-block: 0.75rem; }
+details p:last-child { margin: 0; }
+summary { color: var(--text); font-weight: 600; cursor: pointer; }
+summary + p { margin-top: 0.75rem; }
+dt { color: var(--text); font-weight: 600; }
+dd { margin: 0 0 1rem; }
+.next { margin-top: 3rem; }
+
+@media (max-width: 760px) {
+  .places, .split { grid-template-columns: 1fr; }
+  .rows li { grid-template-columns: 1fr; gap: 0.6rem; padding: 1.1rem 1.25rem; }
+  .steps > li { padding-left: 3.25rem; }
+}
+@media (max-width: 480px) {
+  .nav-download { display: none; }
+  .pair { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

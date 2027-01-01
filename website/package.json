@@ -1,0 +1,19 @@
+{
+  "name": "ace-daily-portal-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bunx --bun astro dev",
+    "build": "bunx --bun astro build",
+    "check": "bunx --bun astro check"
+  },
+  "dependencies": {
+    "@fontsource/barlow": "^6.0.3",
+    "@fontsource/rajdhani": "^6.0.0",
+    "astro": "^7.5.8"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "typescript": "6"
+  }
+}
