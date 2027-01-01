@@ -19,9 +19,26 @@ describe("aceSavedGamesCandidates", () => {
     expect(aceSavedGamesCandidates("linux", { ACE_SAVED_GAMES_DIR: "/tmp/ace" }, ["/steam"])).toEqual(["/tmp/ace"]);
   });
 
-  test("Windows looks under USERPROFILE first", () => {
-    const candidates = aceSavedGamesCandidates("win32", { USERPROFILE: "C:\\Users\\me" }, []);
+  const moved = (hive: string, key: string, name: string) =>
+    hive === "HKCU" && key.endsWith("\\User Shell Folders") && name === "{4C5C32FF-BB9D-43B0-B5B4-2D72E54EAAA4}"
+      ? "I:\\JMC\\Parties enregistrées"
+      : null;
+
+  test("Windows looks under USERPROFILE when Saved Games was not moved", () => {
+    const candidates = aceSavedGamesCandidates("win32", { USERPROFILE: "C:\\Users\\me" }, [], () => null);
     expect(candidates[0]).toBe(join("C:\\Users\\me", "Saved Games", "ACE"));
+  });
+
+  test("Windows looks where Saved Games was moved to, then under USERPROFILE", () => {
+    const candidates = aceSavedGamesCandidates("win32", { USERPROFILE: "C:\\Users\\me" }, [], moved);
+    expect(candidates.slice(0, 2)).toEqual([
+      join("I:\\JMC\\Parties enregistrées", "ACE"),
+      join("C:\\Users\\me", "Saved Games", "ACE"),
+    ]);
+  });
+
+  test("ACE_SAVED_GAMES_DIR wins over a moved Saved Games", () => {
+    expect(aceSavedGamesCandidates("win32", { ACE_SAVED_GAMES_DIR: "D:\\ACE" }, [], moved)).toEqual(["D:\\ACE"]);
   });
 
   test("Linux looks in every Steam library's Proton prefix before the home folder", () => {
